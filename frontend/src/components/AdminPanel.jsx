@@ -166,6 +166,7 @@ export function AdminPanel({
     { id: 'notice-flyers', icon: '📢', label: '11. NOTICE FLYERS', badge: 0 },
     { id: 'chatbot-logs', icon: '💬', label: '12. CHATBOT LOGS', badge: unreadChatCount },
     { id: 'policies', icon: '📜', label: '13. TERMS & WALLET SAFETY', badge: 0 },
+    { id: 'working-hours', icon: '🕒', label: '14. WORKING HOURS & GO LIVE', badge: 0 },
   ];
 
   const getTokenDraft = (key, item, isBuy) => {
@@ -618,7 +619,7 @@ export function AdminPanel({
         <div className="px-2.5 py-2 mb-2 border-b border-gold-500/20 flex items-center justify-between gap-2">
           <div>
             <div className="text-xs font-bold text-gold-400 uppercase tracking-wider">S$TT Admin Control</div>
-            <div className="text-[11px] text-slate-400">All 13 Management Modules</div>
+            <div className="text-[11px] text-slate-400">All 14 Management Modules</div>
           </div>
           <button
             onClick={() => setActiveModule('update-rates')}
@@ -652,6 +653,21 @@ export function AdminPanel({
                 <span>{m.icon}</span>
                 <span className="truncate uppercase">{m.label}</span>
               </span>
+              {m.id === 'working-hours' && (
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${
+                    platformStatus.isEffectivelyLive
+                      ? 'bg-emerald-500 text-white'
+                      : 'bg-rose-600 text-white'
+                  }`}
+                >
+                  {platformStatus.adminAfterHoursOverride
+                    ? 'LIVE ON'
+                    : platformStatus.isWorkingHours
+                    ? 'OPEN'
+                    : 'CLOSED'}
+                </span>
+              )}
               {m.badge > 0 && (
                 <span
                   className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold shrink-0 inline-flex items-center gap-1 ${
@@ -2972,6 +2988,91 @@ export function AdminPanel({
                       ))}
                     </div>
                   )}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* 14. WORKING HOURS & GO LIVE */}
+          {activeModule === 'working-hours' && (() => {
+            const isOverride = Boolean(platformStatus.adminAfterHoursOverride);
+            const isLive = Boolean(platformStatus.isEffectivelyLive);
+            const isRegularOpen = Boolean(platformStatus.isWorkingHours);
+            return (
+              <div className="space-y-5 text-xs">
+                <h2 className="text-xl font-bold text-navy-900 uppercase">
+                  14. WORKING HOURS &amp; GO LIVE CONTROL
+                </h2>
+
+                <div
+                  className={`rounded-2xl border-2 p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                    isLive
+                      ? 'bg-emerald-50 border-emerald-400'
+                      : 'bg-rose-50 border-rose-300'
+                  }`}
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wide ${
+                          isOverride
+                            ? 'bg-amber-500 text-navy-950'
+                            : isLive
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-rose-600 text-white'
+                        }`}
+                      >
+                        {isOverride
+                          ? '⚡ LIVE OVERRIDE ACTIVE (Sunday / After-Hours Open)'
+                          : isRegularOpen
+                          ? '🟢 WEBSITE LIVE (Regular Working Hours)'
+                          : '⛔ WEBSITE CLOSED (Sunday Off / After Hours)'}
+                      </span>
+                    </div>
+                    <div className="text-sm font-bold text-navy-900">
+                      Current Server Time: <span className="font-mono">{platformStatus.currentTimeLabel}</span>
+                    </div>
+                    <div className="text-slate-700 font-medium">
+                      Standard Window:{' '}
+                      <strong>{platformStatus.workingHoursWindow || 'Mon–Sat 11:30 AM – 7:00 PM IST'}</strong>
+                    </div>
+                  </div>
+
+                  <button
+                    onClick={onToggleAfterHoursOverride}
+                    className={`px-5 py-3 rounded-xl font-extrabold text-sm shadow-lg transition shrink-0 ${
+                      isOverride
+                        ? 'bg-rose-700 hover:bg-rose-800 text-white'
+                        : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                    }`}
+                  >
+                    {isOverride
+                      ? '⛔ Turn Off Go Live (Resume Normal Schedule)'
+                      : '🟢 Go Live Now (Open on Sunday / After Hours)'}
+                  </button>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-gold-500/40 p-5 shadow-sm space-y-3">
+                  <h3 className="text-base font-bold text-navy-900 border-b pb-2">
+                    Operating Schedule &amp; Sunday Override Behavior
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                      <div className="font-bold text-navy-900">Monday – Saturday</div>
+                      <div className="text-emerald-700 font-extrabold font-mono">11:30 AM – 7:00 PM IST</div>
+                      <div className="text-slate-600">Automatically Live during this window.</div>
+                    </div>
+                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                      <div className="font-bold text-navy-900">Sunday &amp; After-Hours</div>
+                      <div className="text-rose-700 font-extrabold">Closed by Default</div>
+                      <div className="text-slate-600">
+                        Use <strong>Go Live Now</strong> above if Admin wants to accept orders or work on Sundays / late hours.
+                      </div>
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-navy-900 text-slate-200 border border-gold-500/30">
+                    When <strong className="text-gold-300">Go Live</strong> is enabled, clients immediately see Live BUY/SELL rates and can submit BUY, SELL, and Domestic Transfer orders even on Sundays or outside 11:30 AM – 7:00 PM IST.
+                  </div>
                 </div>
               </div>
             );
