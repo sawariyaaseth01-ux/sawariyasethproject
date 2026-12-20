@@ -6,10 +6,12 @@ class ClientLoginRequest(BaseModel):
     username: str = Field(..., min_length=1)
     password: str = Field(..., min_length=1)
     pin: Optional[str] = Field(default=None)
+    source: str = "Web Portal"
 
 
 class ClientPinLoginRequest(BaseModel):
     pin: str = Field(..., pattern=r"^\d{4}$")
+    source: str = "Web Portal"
 
 
 class ClientCompleteFirstSetupRequest(BaseModel):
@@ -21,6 +23,7 @@ class ClientCompleteFirstSetupRequest(BaseModel):
 
 class ClientPinUnlockRequest(BaseModel):
     pin: str = Field(..., pattern=r"^\d{4}$")
+    source: str = "Web Portal"
 
 
 class ClientChangePasswordRequest(BaseModel):

@@ -59,6 +59,7 @@ export default function App() {
   const [groups, setGroups] = useState([]);
   const [tokens, setTokens] = useState([]);
   const [attendanceLogs, setAttendanceLogs] = useState([]);
+  const [liveClients, setLiveClients] = useState([]);
 
   // Modals & Toasts
   const [toasts, setToasts] = useState([]);
@@ -97,6 +98,7 @@ export default function App() {
       if (data.groups) setGroups(data.groups);
       if (data.tokens) setTokens(data.tokens);
       if (data.attendanceLogs) setAttendanceLogs(data.attendanceLogs);
+      if (data.liveClients) setLiveClients(data.liveClients);
     }
   }, []);
 
@@ -187,6 +189,8 @@ export default function App() {
       if (!mobileAppLocked && isClientInactivityExpired()) {
         localStorage.setItem(CLIENT_PIN_LOCKED_KEY, '1');
         setMobileAppLocked(true);
+      } else if (!mobileAppLocked && document.visibilityState === 'visible') {
+        api.clientHeartbeat(isMobileViewport ? 'Mobile App' : 'Web Portal').catch(() => {});
       }
     };
 
@@ -194,7 +198,12 @@ export default function App() {
     events.forEach((ev) => window.addEventListener(ev, recordActivity, { passive: true }));
     window.addEventListener('focus', checkTimeout);
     document.addEventListener('visibilitychange', checkTimeout);
-    const timer = setInterval(checkTimeout, 30000);
+    const timer = setInterval(() => {
+      if (!mobileAppLocked && isClientInactivityExpired()) {
+        localStorage.setItem(CLIENT_PIN_LOCKED_KEY, '1');
+        setMobileAppLocked(true);
+      }
+    }, 30000);
 
     return () => {
       events.forEach((ev) => window.removeEventListener(ev, recordActivity));
@@ -202,7 +211,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', checkTimeout);
       clearInterval(timer);
     };
-  }, [role, clientUser, mobileAppLocked]);
+  }, [role, clientUser, mobileAppLocked, isMobileViewport]);
 
   const handleLogout = () => {
     if (role === 'client' && getStoredToken()) {
@@ -221,12 +230,14 @@ export default function App() {
     setDomesticTransfers([]);
     setChatMessages([]);
     setAttendanceLogs([]);
+    setLiveClients([]);
     showToast('Signed out securely.', 'info');
   };
 
   const handleClientLogin = async (payload) => {
     try {
-      const res = await api.clientLogin(payload);
+      const source = isMobileViewport ? 'Mobile App' : 'Web Portal';
+      const res = await api.clientLogin({ ...payload, source });
       setAuthSession(res.access_token, 'client');
       touchClientActivity();
       setMobileAppLocked(false);
@@ -245,7 +256,8 @@ export default function App() {
 
   const handleClientPinLogin = async (pin) => {
     try {
-      const res = await api.clientPinLogin(pin);
+      const source = isMobileViewport ? 'Mobile App' : 'Web Portal';
+      const res = await api.clientPinLogin(pin, source);
       setAuthSession(res.access_token, 'client');
       touchClientActivity();
       setMobileAppLocked(false);
@@ -375,7 +387,8 @@ export default function App() {
           mobileAppLocked={mobileAppLocked}
           onUnlockMobilePin={async (pin) => {
             try {
-              await api.clientPinUnlock(pin);
+              const source = isMobileViewport ? 'Mobile App' : 'Web Portal';
+              await api.clientPinUnlock(pin, source);
               touchClientActivity();
               setMobileAppLocked(false);
               await refreshData('client');
@@ -561,6 +574,7 @@ export default function App() {
           flyers={flyers}
           chatMessages={chatMessages}
           attendanceLogs={attendanceLogs}
+          liveClients={liveClients}
           onToggleAfterHoursOverride={() =>
             wrapAction(
               () => api.toggleAfterHoursOverride(),

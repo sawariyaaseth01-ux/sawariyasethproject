@@ -21,7 +21,13 @@ from app.schemas import (
     ClientPinUnlockRequest,
 )
 from app.supabase_client import get_supabase
-from app.utils import record_attendance, serialize_client, ttl_invalidate
+from app.utils import (
+    mark_client_offline,
+    mark_client_online,
+    record_attendance,
+    serialize_client,
+    ttl_invalidate,
+)
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
@@ -56,11 +62,14 @@ def client_login(body: ClientLoginRequest):
         if not verify_secret(pin_val, client["pin_hash"]):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid 4-digit PIN.")
 
+    src = (body.source or "Web Portal").strip() or "Web Portal"
     record_attendance(
         sb,
         client,
-        "First-Time Login (Web Portal)" if first_login else "Login (Web Portal)",
+        f"First-Time Login ({src})" if first_login else f"Login ({src})",
     )
+    if not first_login:
+        mark_client_online(client, src)
     token = create_access_token(
         {
             "sub": client["id"],
@@ -94,8 +103,10 @@ def client_pin_login(body: ClientPinLoginRequest):
             detail="First-time login requires Username, Password, and 4-Digit PIN. Please use First-Time Login.",
         )
 
+    src = (body.source or "Web Portal").strip() or "Web Portal"
     sb.table("clients").update({"failed_pin_attempts": 0}).eq("id", client["id"]).execute()
-    record_attendance(sb, client, "Login (Web Portal)")
+    record_attendance(sb, client, f"Login ({src})")
+    mark_client_online(client, src)
     token = create_access_token(
         {
             "sub": client["id"],
@@ -144,12 +155,14 @@ def complete_first_setup(body: ClientCompleteFirstSetupRequest, client: dict = D
     }).eq("id", client["id"]).execute().data[0]
     ttl_invalidate(f"auth_client:{client['id']}")
     record_attendance(sb, updated, "Completed First-Login Setup")
+    mark_client_online(updated, "Web Portal")
     return {"client": serialize_client(updated)}
 
 
 @router.post("/client/logout")
 def client_logout(client: dict = Depends(get_current_client)):
     sb = get_supabase()
+    mark_client_offline(client["id"])
     record_attendance(sb, client, "Sign Out")
     return {"ok": True}
 
@@ -158,8 +171,10 @@ def client_logout(client: dict = Depends(get_current_client)):
 def client_pin_unlock(body: ClientPinUnlockRequest, client: dict = Depends(get_current_client)):
     sb = get_supabase()
     if verify_secret(body.pin, client["pin_hash"]):
+        src = (body.source or "Web Portal").strip() or "Web Portal"
         sb.table("clients").update({"failed_pin_attempts": 0}).eq("id", client["id"]).execute()
-        record_attendance(sb, client, "PIN Re-entry (Web Portal)")
+        record_attendance(sb, client, f"PIN Re-entry ({src})")
+        mark_client_online(client, src)
         return {"unlocked": True, "client": serialize_client(client)}
 
     attempts = int(client.get("failed_pin_attempts") or 0) + 1

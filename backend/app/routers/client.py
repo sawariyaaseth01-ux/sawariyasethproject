@@ -19,6 +19,7 @@ from app.utils import (
     format_ist_label,
     format_ist_short_time,
     get_platform_status_dict,
+    mark_client_online,
     require_platform_live,
     run_parallel,
     serialize_buy_order,
@@ -98,8 +99,16 @@ def update_client_profile(body: ClientProfileUpdateRequest, client: dict = Depen
     return {"client": serialize_client(client)}
 
 
+@router.post("/heartbeat")
+def client_heartbeat(body: dict | None = None, client: dict = Depends(get_current_client)):
+    src = ((body or {}).get("source") or "Web Portal").strip() or "Web Portal"
+    mark_client_online(client, src)
+    return {"ok": True}
+
+
 @router.get("/bootstrap")
 def get_client_bootstrap(client: dict = Depends(get_current_client)):
+    mark_client_online(client, "Web Portal")
     data = run_parallel({
         "platformStatus": get_platform_status_dict,
         "products": list_products,

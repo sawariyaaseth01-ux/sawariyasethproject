@@ -26,6 +26,7 @@ from app.utils import (
     format_ist_label,
     format_ist_short_time,
     get_attendance_logs,
+    get_live_clients,
     get_platform_status_dict,
     mark_attendance_read,
     run_parallel,
@@ -75,6 +76,7 @@ def admin_bootstrap():
         "flyers": data["flyers"]["flyers"],
         "chatMessages": data["chats"]["messages"],
         "attendanceLogs": data["attendance"]["logs"],
+        "liveClients": data["attendance"]["liveClients"],
     }
 
 
@@ -912,12 +914,12 @@ def admin_mark_chat_read(client_code: str):
     return {"ok": True}
 
 
-# ---------------- 15. ATTENDANCE ----------------
+# ---------------- 13. ATTENDANCE ----------------
 
 @router.get("/attendance")
 def admin_list_attendance():
     sb = get_supabase()
-    return {"logs": get_attendance_logs(sb)}
+    return {"logs": get_attendance_logs(sb), "liveClients": get_live_clients()}
 
 
 @router.post("/attendance/mark-read")

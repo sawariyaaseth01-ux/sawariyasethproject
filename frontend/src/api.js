@@ -51,10 +51,12 @@ async function request(path, options = {}) {
 export const api = {
   // Auth
   clientLogin: (payload) => request('/api/auth/client/login', { method: 'POST', body: JSON.stringify(payload) }),
-  clientPinLogin: (pin) => request('/api/auth/client/pin-login', { method: 'POST', body: JSON.stringify({ pin }) }),
+  clientPinLogin: (pin, source = 'Web Portal') =>
+    request('/api/auth/client/pin-login', { method: 'POST', body: JSON.stringify({ pin, source }) }),
   clientCompleteFirstSetup: (payload) =>
     request('/api/auth/client/complete-first-setup', { method: 'POST', body: JSON.stringify(payload) }),
-  clientPinUnlock: (pin) => request('/api/auth/client/pin-unlock', { method: 'POST', body: JSON.stringify({ pin }) }),
+  clientPinUnlock: (pin, source = 'Web Portal') =>
+    request('/api/auth/client/pin-unlock', { method: 'POST', body: JSON.stringify({ pin, source }) }),
   clientChangePassword: (new_password) =>
     request('/api/auth/client/change-password', { method: 'POST', body: JSON.stringify({ new_password }) }),
   clientChangePin: (payload) =>
@@ -70,6 +72,8 @@ export const api = {
 
   // Client
   getClientBootstrap: () => request('/api/client/bootstrap'),
+  clientHeartbeat: (source = 'Web Portal') =>
+    request('/api/client/heartbeat', { method: 'POST', body: JSON.stringify({ source }) }),
   getStarred: () => request('/api/client/starred'),
   addStarred: (productId) => request(`/api/client/starred/${productId}`, { method: 'POST' }),
   removeStarred: (productId) => request(`/api/client/starred/${productId}`, { method: 'DELETE' }),

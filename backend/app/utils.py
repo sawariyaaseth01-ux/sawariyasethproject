@@ -311,9 +311,55 @@ def serialize_domestic_transfer(d: dict) -> dict:
 _ATTENDANCE_LOCK = threading.Lock()
 _ATTENDANCE_FALLBACK: list[dict] = []
 
+_ACTIVE_CLIENTS_LOCK = threading.Lock()
+_ACTIVE_CLIENTS: dict[str, dict] = {}
+LIVE_WINDOW_SECONDS = 45.0
+
 
 def _format_today_ist_label() -> str:
     return f"Today, {format_ist_short_time()}"
+
+
+def mark_client_online(client: dict, portal_mode: str = "Web Portal") -> None:
+    cid = client.get("id")
+    if not cid:
+        return
+    with _ACTIVE_CLIENTS_LOCK:
+        _ACTIVE_CLIENTS[cid] = {
+            "clientId": client.get("code") or cid,
+            "clientUuid": cid,
+            "clientName": client.get("username") or client.get("code") or "Client",
+            "phone": client.get("phone") or "",
+            "portalMode": portal_mode,
+            "lastSeenMono": pytime.monotonic(),
+            "lastSeen": _format_today_ist_label(),
+        }
+
+
+def mark_client_offline(client_id: str) -> None:
+    if not client_id:
+        return
+    with _ACTIVE_CLIENTS_LOCK:
+        _ACTIVE_CLIENTS.pop(client_id, None)
+
+
+def get_live_clients() -> list[dict]:
+    now_m = pytime.monotonic()
+    with _ACTIVE_CLIENTS_LOCK:
+        stale = [k for k, v in _ACTIVE_CLIENTS.items() if now_m - v["lastSeenMono"] > LIVE_WINDOW_SECONDS]
+        for k in stale:
+            _ACTIVE_CLIENTS.pop(k, None)
+        return [
+            {
+                "clientId": v["clientId"],
+                "clientUuid": v["clientUuid"],
+                "clientName": v["clientName"],
+                "phone": v["phone"],
+                "portalMode": v["portalMode"],
+                "lastSeen": v["lastSeen"],
+            }
+            for v in sorted(_ACTIVE_CLIENTS.values(), key=lambda x: x["lastSeenMono"], reverse=True)
+        ]
 
 
 def record_attendance(sb, client: dict, event: str) -> None:

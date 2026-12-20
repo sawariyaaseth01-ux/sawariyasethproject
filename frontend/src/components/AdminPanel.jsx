@@ -22,6 +22,7 @@ export function AdminPanel({
   flyers,
   chatMessages,
   attendanceLogs = [],
+  liveClients = [],
   onToggleAfterHoursOverride,
   onUpdatePolicies,
   onUpdateProductRates,
@@ -155,6 +156,7 @@ export function AdminPanel({
   const unreadSaleCount = unreadSaleOrders.length;
   const unreadChatCount = chatMessages.filter((m) => m.sender === 'user' && m.unreadByAdmin).length;
   const unreadAttendanceCount = attendanceLogs.filter((a) => a.unreadByAdmin).length;
+  const liveClientCount = liveClients.length;
 
   const modules = [
     { id: 'update-rates', icon: '📈', label: '1. UPDATE RATES', badge: 0 },
@@ -169,9 +171,9 @@ export function AdminPanel({
     { id: 'upload-token', icon: '🎫', label: '10. UPLOAD NEW TOKEN', badge: 0 },
     { id: 'notice-flyers', icon: '📢', label: '11. NOTICE FLYERS', badge: 0 },
     { id: 'chatbot-logs', icon: '💬', label: '12. CHATBOT LOGS', badge: unreadChatCount },
-    { id: 'policies', icon: '📜', label: '13. TERMS & WALLET SAFETY', badge: 0 },
-    { id: 'working-hours', icon: '🕒', label: '14. WORKING HOURS & GO LIVE', badge: 0 },
-    { id: 'attendance', icon: '🟢', label: '15. ATTENDANCE', badge: unreadAttendanceCount },
+    { id: 'attendance', icon: '🟢', label: '13. ATTENDANCE', badge: liveClientCount > 0 ? liveClientCount : unreadAttendanceCount },
+    { id: 'policies', icon: '📜', label: '14. TERMS & WALLET SAFETY', badge: 0 },
+    { id: 'working-hours', icon: '🕒', label: '15. WORKING HOURS & GO LIVE', badge: 0 },
   ];
 
   const getTokenDraft = (key, item, isBuy) => {
@@ -3062,7 +3064,7 @@ export function AdminPanel({
             return (
               <div className="space-y-5 text-xs">
                 <h2 className="text-xl font-bold text-navy-900 uppercase">
-                  13. TERMS &amp; WALLET SAFETY MEASURES
+                  14. TERMS &amp; WALLET SAFETY MEASURES
                 </h2>
 
                 {/* Terms & Conditions Card */}
@@ -3284,7 +3286,7 @@ export function AdminPanel({
             return (
               <div className="space-y-5 text-xs">
                 <h2 className="text-xl font-bold text-navy-900 uppercase">
-                  14. WORKING HOURS &amp; GO LIVE CONTROL
+                  15. WORKING HOURS &amp; GO LIVE CONTROL
                 </h2>
 
                 <div
@@ -3361,53 +3363,160 @@ export function AdminPanel({
             );
           })()}
 
-          {/* 15. ATTENDANCE */}
-          {activeModule === 'attendance' && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-xl font-bold text-navy-900 uppercase">
-                  15. ATTENDANCE (CLIENT ACTIVITY)
-                </h2>
-                {unreadAttendanceCount > 0 && onMarkAttendanceRead && (
-                  <button
-                    onClick={onMarkAttendanceRead}
-                    className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow"
-                  >
-                    ✔ Mark All Seen
-                  </button>
-                )}
-              </div>
+          {/* 13. ATTENDANCE */}
+          {activeModule === 'attendance' && (() => {
+            const liveByUuid = Object.fromEntries(liveClients.map((lc) => [lc.clientUuid || lc.clientId, lc]));
+            const latestEventFor = (clientObj, matchFn) =>
+              attendanceLogs.find(
+                (a) =>
+                  ((clientObj.uuid && a.clientId === clientObj.uuid) || a.clientName === clientObj.username) &&
+                  matchFn(a.event || '')
+              )?.time || '—';
 
-              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-navy-950 text-gold-300 font-bold">
-                    <tr>
-                      <th className="px-4 py-3">Client</th>
-                      <th className="px-4 py-3">Event</th>
-                      <th className="px-4 py-3">Time</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {attendanceLogs.length === 0 ? (
-                      <tr>
-                        <td colSpan={3} className="px-4 py-8 text-center text-slate-400">
-                          No client login or sign out activity recorded yet.
-                        </td>
-                      </tr>
-                    ) : (
-                      attendanceLogs.map((row) => (
-                        <tr key={row.id} className={row.unreadByAdmin ? 'bg-emerald-50/40' : 'hover:bg-slate-50'}>
-                          <td className="px-4 py-3 font-bold text-navy-900">{row.clientName}</td>
-                          <td className="px-4 py-3 text-slate-700 font-medium">{row.event}</td>
-                          <td className="px-4 py-3 font-mono text-slate-500">{row.time}</td>
+            return (
+              <div className="space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-xl font-bold text-navy-900 uppercase">
+                    13. ATTENDANCE &amp; LIVE CLIENT TRACKING
+                  </h2>
+                  {unreadAttendanceCount > 0 && onMarkAttendanceRead && (
+                    <button
+                      onClick={onMarkAttendanceRead}
+                      className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow"
+                    >
+                      ✔ Mark All Seen
+                    </button>
+                  )}
+                </div>
+
+                {/* Currently Live on Portal Now */}
+                <div className="bg-white rounded-2xl border border-emerald-300 p-4 shadow-sm space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                    <div className="font-bold text-navy-900 text-sm flex items-center gap-2">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                      <span>Currently Live on Portal Now ({liveClients.length})</span>
+                    </div>
+                    <span className="text-[11px] font-semibold text-emerald-700">Real-Time Presence</span>
+                  </div>
+                  {liveClients.length === 0 ? (
+                    <div className="text-slate-400 py-2">No clients currently live on the portal right now.</div>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {liveClients.map((lc) => (
+                        <div
+                          key={lc.clientUuid || lc.clientId}
+                          className="px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-300 flex items-center gap-2"
+                        >
+                          <span className="w-2 h-2 rounded-full bg-emerald-600 animate-ping" />
+                          <div>
+                            <div className="font-bold text-navy-900">
+                              {lc.clientName}{' '}
+                              {lc.phone && <span className="text-slate-500 font-normal">({lc.phone})</span>}
+                            </div>
+                            <div className="text-[10px] text-emerald-800 font-semibold">
+                              LIVE ({lc.portalMode}) • Active {lc.lastSeen}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Per-Client Summary: Login, PIN Re-entry, Logout & Live Status */}
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                  <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-bold text-navy-900 uppercase">
+                    Client Session Summary (Login / PIN Re-entry / Logout / Live Status)
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-navy-950 text-gold-300 font-bold">
+                        <tr>
+                          <th className="px-4 py-3">Client</th>
+                          <th className="px-4 py-3">Portal Status</th>
+                          <th className="px-4 py-3">Login Time</th>
+                          <th className="px-4 py-3">PIN Re-entry Time</th>
+                          <th className="px-4 py-3">Logout Time</th>
                         </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {clients.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} className="px-4 py-6 text-center text-slate-400">
+                              No clients registered yet.
+                            </td>
+                          </tr>
+                        ) : (
+                          clients.map((c) => {
+                            const liveInfo = liveByUuid[c.uuid] || liveByUuid[c.id];
+                            const loginTime = latestEventFor(c, (ev) => ev.toLowerCase().includes('login'));
+                            const pinReentryTime = latestEventFor(c, (ev) => ev.toLowerCase().includes('pin re-entry'));
+                            const logoutTime = latestEventFor(c, (ev) => ev.toLowerCase().includes('sign out'));
+                            return (
+                              <tr key={c.id} className={liveInfo ? 'bg-emerald-50/40' : 'hover:bg-slate-50'}>
+                                <td className="px-4 py-3 font-bold text-navy-900">
+                                  {c.username}{' '}
+                                  {c.phone && <span className="text-slate-400 font-normal">({c.phone})</span>}
+                                </td>
+                                <td className="px-4 py-3">
+                                  {liveInfo ? (
+                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold border border-emerald-300">
+                                      <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse" />
+                                      Live Now ({liveInfo.portalMode})
+                                    </span>
+                                  ) : (
+                                    <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-500 font-semibold">
+                                      Offline
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3 font-mono text-slate-700">{loginTime}</td>
+                                <td className="px-4 py-3 font-mono text-slate-700">{pinReentryTime}</td>
+                                <td className="px-4 py-3 font-mono text-slate-700">{logoutTime}</td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Activity Log Feed */}
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                  <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-bold text-navy-900 uppercase">
+                    Recent Client Activity Log
+                  </div>
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-navy-950 text-gold-300 font-bold">
+                      <tr>
+                        <th className="px-4 py-3">Client</th>
+                        <th className="px-4 py-3">Event</th>
+                        <th className="px-4 py-3">Time</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {attendanceLogs.length === 0 ? (
+                        <tr>
+                          <td colSpan={3} className="px-4 py-8 text-center text-slate-400">
+                            No client login, PIN re-entry, or sign out activity recorded yet.
+                          </td>
+                        </tr>
+                      ) : (
+                        attendanceLogs.map((row) => (
+                          <tr key={row.id} className={row.unreadByAdmin ? 'bg-emerald-50/40' : 'hover:bg-slate-50'}>
+                            <td className="px-4 py-3 font-bold text-navy-900">{row.clientName}</td>
+                            <td className="px-4 py-3 text-slate-700 font-medium">{row.event}</td>
+                            <td className="px-4 py-3 font-mono text-slate-500">{row.time}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
       </section>
 
