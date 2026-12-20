@@ -1,0 +1,649 @@
+import re
+import uuid
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+
+from app.auth import ensure_pin_unique, get_current_client, hash_secret
+from app.schemas import (
+    BuyOrderCreateRequest,
+    ChatPostRequest,
+    ClientCitySubmitRequest,
+    ClientProfileUpdateRequest,
+    DomesticTransferCreateRequest,
+    SellOrderCreateRequest,
+    SevenFieldToken,
+    TextMessageRequest,
+)
+from app.routers.public import list_active_flyers, list_products
+from app.supabase_client import get_supabase, upload_file_to_storage
+from app.utils import (
+    format_ist_label,
+    format_ist_short_time,
+    get_platform_status_dict,
+    require_platform_live,
+    run_parallel,
+    serialize_buy_order,
+    serialize_client,
+    serialize_domestic_transfer,
+    serialize_sell_order,
+    ttl_invalidate,
+)
+
+router = APIRouter(prefix="/api/client", tags=["Client Portal"])
+
+
+def _next_order_code(sb, table: str, prefix: str, start_num: int) -> str:
+    rows = sb.table(table).select("id").execute().data or []
+    max_num = start_num - 1
+    for r in rows:
+        m = re.match(rf"^{re.escape(prefix)}(\d+)$", r["id"])
+        if m:
+            max_num = max(max_num, int(m.group(1)))
+    return f"{prefix}{max_num + 1}"
+
+
+@router.get("/starred")
+def get_starred_products(client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    rows = (
+        sb.table("client_starred_products")
+        .select("product_id")
+        .eq("client_id", client["id"])
+        .order("created_at", desc=True)
+        .execute()
+        .data
+        or []
+    )
+    return {"starredProductIds": [r["product_id"] for r in rows]}
+
+
+@router.post("/starred/{product_id}")
+def add_starred_product(product_id: str, client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    sb.table("client_starred_products").upsert(
+        {"client_id": client["id"], "product_id": product_id},
+        on_conflict="client_id,product_id",
+    ).execute()
+    return get_starred_products(client)
+
+
+@router.delete("/starred/{product_id}")
+def remove_starred_product(product_id: str, client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    sb.table("client_starred_products").delete().eq("client_id", client["id"]).eq("product_id", product_id).execute()
+    return get_starred_products(client)
+
+
+@router.put("/profile")
+def update_client_profile(body: ClientProfileUpdateRequest, client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    updates: dict = {}
+    if body.email is not None and body.email.strip():
+        updates["email"] = body.email.strip()
+    if body.phone is not None and body.phone.strip():
+        updates["phone"] = body.phone.strip()
+    if body.password is not None and body.password.strip():
+        updates["password_hash"] = hash_secret(body.password)
+    if body.pin is not None and body.pin.strip():
+        pin_val = body.pin.strip()
+        if not re.match(r"^\d{4}$", pin_val):
+            raise HTTPException(status_code=400, detail="PIN must be exactly 4 numeric digits.")
+        ensure_pin_unique(sb, pin_val, exclude_client_id=client["id"])
+        updates["pin_hash"] = hash_secret(pin_val)
+
+    if updates:
+        res = sb.table("clients").update(updates).eq("id", client["id"]).execute()
+        ttl_invalidate(f"auth_client:{client['id']}")
+        if res.data:
+            return {"client": serialize_client(res.data[0])}
+    return {"client": serialize_client(client)}
+
+
+@router.get("/bootstrap")
+def get_client_bootstrap(client: dict = Depends(get_current_client)):
+    data = run_parallel({
+        "platformStatus": get_platform_status_dict,
+        "products": list_products,
+        "flyers": list_active_flyers,
+        "starred": lambda: get_starred_products(client),
+        "orders": lambda: get_client_orders(client),
+        "chat": lambda: get_client_chat(client),
+    })
+    return {
+        "platformStatus": data["platformStatus"],
+        "products": data["products"],
+        "flyers": data["flyers"],
+        "starredProductIds": data["starred"]["starredProductIds"],
+        "buyOrders": data["orders"]["buyOrders"],
+        "sellOrders": data["orders"]["sellOrders"],
+        "domesticTransfers": data["orders"]["domesticTransfers"],
+        "chatMessages": data["chat"]["messages"],
+    }
+
+
+@router.get("/orders")
+def get_client_orders(client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    res = run_parallel({
+        "buys": lambda: (
+            sb.table("buy_orders")
+            .select("*")
+            .eq("client_id", client["id"])
+            .order("created_at", desc=True)
+            .execute()
+            .data
+            or []
+        ),
+        "sells": lambda: (
+            sb.table("sell_orders")
+            .select("*")
+            .eq("client_id", client["id"])
+            .order("created_at", desc=True)
+            .execute()
+            .data
+            or []
+        ),
+        "dts": lambda: (
+            sb.table("domestic_transfers")
+            .select("*")
+            .eq("client_id", client["id"])
+            .order("created_at", desc=True)
+            .execute()
+            .data
+            or []
+        ),
+    })
+    return {
+        "buyOrders": [serialize_buy_order(o) for o in res["buys"]],
+        "sellOrders": [serialize_sell_order(s) for s in res["sells"]],
+        "domesticTransfers": [serialize_domestic_transfer(d) for d in res["dts"]],
+    }
+
+
+@router.post("/buy-orders")
+def create_buy_order(body: BuyOrderCreateRequest, client: dict = Depends(get_current_client)):
+    require_platform_live()
+    sb = get_supabase()
+
+    prod_res = sb.table("products").select("*").eq("id", body.product_id).limit(1).execute()
+    if not prod_res.data:
+        raise HTTPException(status_code=404, detail="Product not found.")
+    prod = prod_res.data[0]
+    if not prod.get("is_live") or prod.get("buy_suspended"):
+        raise HTTPException(status_code=403, detail="Buying is currently suspended for this product.")
+
+    slab_res = (
+        sb.table("product_slabs")
+        .select("*")
+        .eq("id", body.slab_id)
+        .eq("product_id", prod["id"])
+        .eq("side", "buy")
+        .limit(1)
+        .execute()
+    )
+    if not slab_res.data:
+        raise HTTPException(status_code=400, detail="Invalid buy slab selected.")
+    slab = slab_res.data[0]
+
+    if body.quantity < float(slab["min_qty"]) or body.quantity > float(slab["max_qty"]):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Quantity must be within {slab['range_text']}. Please select the correct slab.",
+        )
+
+    rate = round(float(prod["base_buy_rate"]) + float(slab["offset_value"]), 2)
+    total_amount = round(body.quantity * rate, 2)
+    order_id = _next_order_code(sb, "buy_orders", "ORD-", 5002)
+    created_label = format_ist_label()
+    slab_label = f"{slab['label']} ({slab['range_text']})"
+
+    if prod["id"] == "aed":
+        row = {
+            "id": order_id,
+            "client_id": client["id"],
+            "client_name": client["username"],
+            "product_id": "aed",
+            "product_name": prod["name"],
+            "slab_label": slab_label,
+            "quantity": body.quantity,
+            "rate": rate,
+            "total_amount": total_amount,
+            "pickup_city": (body.pickup_city or "").strip() or "Dubai (DXB)",
+            "token_id": "",
+            "token_summary": "Awaiting Admin Ex-Delhi Inquiry & 7-Field Token Issuance",
+            "status": "Pending Sale",
+            "unread_by_admin": True,
+            "created_at_label": created_label,
+        }
+        inserted = sb.table("buy_orders").insert(row).execute().data[0]
+        return {"order": serialize_buy_order(inserted)}
+
+    # Auto-assign open token from sequential pool
+    tok_res = sb.table("tokens").select("*").eq("status", "Open").order("created_at", desc=False).limit(1).execute()
+    if not tok_res.data:
+        raise HTTPException(status_code=409, detail="No Open Tokens available in Admin pool right now. Please wait.")
+    open_tok = tok_res.data[0]
+    sb.table("tokens").update({"status": "Assigned", "returned_star": False}).eq("id", open_tok["id"]).execute()
+
+    token_summary = (
+        f"Serial: {open_tok['serial_number']} | {open_tok['denomination']} | "
+        f"Holder: {open_tok['holder_name']} ({open_tok['mobile']}) | {open_tok['city']}"
+    )
+    row = {
+        "id": order_id,
+        "client_id": client["id"],
+        "client_name": client["username"],
+        "product_id": prod["id"],
+        "product_name": prod["name"],
+        "slab_label": slab_label,
+        "quantity": body.quantity,
+        "rate": rate,
+        "total_amount": total_amount,
+        "token_id": open_tok["id"],
+        "token_summary": token_summary,
+        "status": "Unsettled Sale",
+        "unread_by_admin": True,
+        "created_at_label": created_label,
+    }
+    inserted = sb.table("buy_orders").insert(row).execute().data[0]
+    return {"order": serialize_buy_order(inserted)}
+
+
+def _get_client_buy_order(sb, order_id: str, client_id: str) -> dict:
+    res = sb.table("buy_orders").select("*").eq("id", order_id).eq("client_id", client_id).limit(1).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    return res.data[0]
+
+
+@router.post("/buy-orders/{order_id}/receipt")
+async def upload_buy_order_receipt(
+    order_id: str,
+    file: UploadFile = File(...),
+    client: dict = Depends(get_current_client),
+):
+    sb = get_supabase()
+    ord_row = _get_client_buy_order(sb, order_id, client["id"])
+    filename, url = await upload_file_to_storage(file, f"buy_receipts/{order_id}")
+    updates: dict = {
+        "payment_receipt_uploaded": True,
+        "payment_receipt_file_name": filename,
+        "payment_receipt_url": url,
+        "unread_by_admin": True,
+    }
+    if ord_row["product_id"] == "aed" and ord_row["status"] == "Pending Sale":
+        updates["status"] = "Unsettled Sale"
+    updated = sb.table("buy_orders").update(updates).eq("id", order_id).execute().data[0]
+    return {"order": serialize_buy_order(updated)}
+
+
+@router.post("/buy-orders/{order_id}/scanner")
+async def upload_buy_order_scanner(
+    order_id: str,
+    wallet_address: str = Form(...),
+    embedded_address: str = Form(""),
+    file: UploadFile = File(...),
+    client: dict = Depends(get_current_client),
+):
+    sb = get_supabase()
+    _get_client_buy_order(sb, order_id, client["id"])
+    entered = wallet_address.strip()
+    decoded = embedded_address.strip()
+    if not entered:
+        raise HTTPException(status_code=400, detail="Wallet address is required.")
+    if decoded and decoded.lower() != entered.lower():
+        raise HTTPException(
+            status_code=400,
+            detail=f'Wallet Address mismatch! Scanner QR contains "{decoded}" which does not match your entered address.',
+        )
+    filename, url = await upload_file_to_storage(file, f"scanners/{order_id}")
+    updated = sb.table("buy_orders").update({
+        "scanner_uploaded": True,
+        "scanner_file_name": filename,
+        "scanner_url": url,
+        "entered_wallet_address": entered,
+        "scanner_embedded_address": decoded or entered,
+        "unread_by_admin": True,
+    }).eq("id", order_id).execute().data[0]
+    return {"order": serialize_buy_order(updated)}
+
+
+@router.post("/buy-orders/{order_id}/city")
+def submit_aed_buy_city(order_id: str, body: ClientCitySubmitRequest, client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    ord_row = _get_client_buy_order(sb, order_id, client["id"])
+    convo = list(ord_row.get("aed_conversation") or [])
+    note = body.client_city_note.strip()
+    city = body.india_payment_city.strip()
+    convo.append({"sender": "Client", "text": f"India Payment City: {city}{' — ' + note if note else ''}"})
+    updates: dict = {
+        "india_payment_city": city,
+        "client_city_note": note,
+        "aed_conversation": convo,
+        "unread_by_admin": True,
+    }
+    if city.lower() in ("delhi", "new delhi"):
+        updates["charges"] = "₹0 (Ex-Delhi Rate)"
+        updates["client_agreed"] = True
+    updated = sb.table("buy_orders").update(updates).eq("id", order_id).execute().data[0]
+    return {"order": serialize_buy_order(updated)}
+
+
+@router.post("/buy-orders/{order_id}/reply")
+def reply_aed_buy_order(order_id: str, body: TextMessageRequest, client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    ord_row = _get_client_buy_order(sb, order_id, client["id"])
+    convo = list(ord_row.get("aed_conversation") or [])
+    convo.append({"sender": "Client", "text": body.text.strip()})
+    updated = sb.table("buy_orders").update({"aed_conversation": convo, "unread_by_admin": True}).eq("id", order_id).execute().data[0]
+    return {"order": serialize_buy_order(updated)}
+
+
+@router.post("/buy-orders/{order_id}/agree")
+def agree_aed_buy_order(order_id: str, client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    ord_row = _get_client_buy_order(sb, order_id, client["id"])
+    convo = list(ord_row.get("aed_conversation") or [])
+    convo.append({"sender": "Client", "text": "Agreed to pay charges & conditions. Ready for 7-field token."})
+    updated = sb.table("buy_orders").update({
+        "client_agreed": True,
+        "aed_conversation": convo,
+        "unread_by_admin": True,
+    }).eq("id", order_id).execute().data[0]
+    return {"order": serialize_buy_order(updated)}
+
+
+@router.post("/buy-orders/{order_id}/destination-token")
+def submit_aed_buy_destination_token(order_id: str, body: SevenFieldToken, client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    _get_client_buy_order(sb, order_id, client["id"])
+    updated = sb.table("buy_orders").update({
+        "destination_token": body.model_dump(),
+        "unread_by_admin": True,
+    }).eq("id", order_id).execute().data[0]
+    return {"order": serialize_buy_order(updated)}
+
+
+# ---------------- SELL ORDERS ----------------
+
+@router.post("/sell-orders")
+def create_sell_order(body: SellOrderCreateRequest, client: dict = Depends(get_current_client)):
+    status_info = require_platform_live()
+    sb = get_supabase()
+
+    prod_res = sb.table("products").select("*").eq("id", body.product_id).limit(1).execute()
+    if not prod_res.data:
+        raise HTTPException(status_code=404, detail="Product not found.")
+    prod = prod_res.data[0]
+    if not prod.get("is_live") or prod.get("buy_suspended") or prod.get("sell_suspended"):
+        raise HTTPException(status_code=403, detail="Rates for this product are currently suspended by Admin.")
+
+    slab_res = (
+        sb.table("product_slabs")
+        .select("*")
+        .eq("id", body.slab_id)
+        .eq("product_id", prod["id"])
+        .eq("side", "sell")
+        .limit(1)
+        .execute()
+    )
+    if not slab_res.data:
+        raise HTTPException(status_code=400, detail="Invalid sell slab selected.")
+    slab = slab_res.data[0]
+    if body.quantity < float(slab["min_qty"]) or body.quantity > float(slab["max_qty"]):
+        raise HTTPException(status_code=400, detail="Please enter a quantity matching the selected SELL Slab.")
+
+    city = body.city.strip()
+    if body.settlement_mode == "Cash in India":
+        supported = [c.lower() for c in status_info.get("supportedIndianCities", [])]
+        if city.lower() not in supported:
+            raise HTTPException(
+                status_code=400,
+                detail=f'Sorry! "{city or "This city"}" is not in our supported India cash list. DXB token cannot be generated. Please contact helpline first.',
+            )
+
+    rate = round(float(prod["base_sell_rate"]) + float(slab["offset_value"]), 2)
+    total_inr = round(body.quantity * rate, 2)
+    sell_id = _next_order_code(sb, "sell_orders", "SELL-", 3002)
+
+    row = {
+        "id": sell_id,
+        "client_id": client["id"],
+        "client_name": client["username"],
+        "product_id": prod["id"],
+        "type": f"{prod['name']} — SELL",
+        "slab_label": f"{slab['label']} ({slab['range_text']})",
+        "amount_foreign": body.quantity,
+        "rate": rate,
+        "total_inr": total_inr,
+        "settlement_mode": body.settlement_mode,
+        "city": city or "Bank/UPI",
+        "inr_token_details": body.inr_token_details.strip() or "Will submit 7-field receiving token after Admin reply",
+        "dxb_token_issued": "Pending Admin Reply",
+        "unread_by_admin": True,
+        "status": "Pending Purchase",
+        "created_at_label": format_ist_label(),
+    }
+    inserted = sb.table("sell_orders").insert(row).execute().data[0]
+    return {"order": serialize_sell_order(inserted)}
+
+
+def _get_client_sell_order(sb, sell_id: str, client_id: str) -> dict:
+    res = sb.table("sell_orders").select("*").eq("id", sell_id).eq("client_id", client_id).limit(1).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Sell order not found.")
+    return res.data[0]
+
+
+@router.post("/sell-orders/{sell_id}/reply")
+def reply_sell_order(sell_id: str, body: TextMessageRequest, client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    row = _get_client_sell_order(sb, sell_id, client["id"])
+    convo = list(row.get("aed_conversation") or [])
+    convo.append({"sender": "Client", "text": body.text.strip()})
+    updated = sb.table("sell_orders").update({"aed_conversation": convo, "unread_by_admin": True}).eq("id", sell_id).execute().data[0]
+    return {"order": serialize_sell_order(updated)}
+
+
+@router.post("/sell-orders/{sell_id}/agree")
+def agree_sell_order(sell_id: str, client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    row = _get_client_sell_order(sb, sell_id, client["id"])
+    convo = list(row.get("aed_conversation") or [])
+    convo.append({"sender": "Client", "text": "Agreed to pay charges & conditions. Ready for 7-field token."})
+    updated = sb.table("sell_orders").update({
+        "client_agreed": True,
+        "aed_conversation": convo,
+        "unread_by_admin": True,
+    }).eq("id", sell_id).execute().data[0]
+    return {"order": serialize_sell_order(updated)}
+
+
+@router.post("/sell-orders/{sell_id}/receipt")
+async def upload_sell_order_receipt(
+    sell_id: str,
+    file: UploadFile = File(...),
+    client: dict = Depends(get_current_client),
+):
+    sb = get_supabase()
+    _get_client_sell_order(sb, sell_id, client["id"])
+    filename, url = await upload_file_to_storage(file, f"sell_receipts/{sell_id}")
+    updated = sb.table("sell_orders").update({
+        "payment_receipt_uploaded": True,
+        "payment_receipt_file_name": filename,
+        "payment_receipt_url": url,
+        "unread_by_admin": True,
+    }).eq("id", sell_id).execute().data[0]
+    return {"order": serialize_sell_order(updated)}
+
+
+@router.post("/sell-orders/{sell_id}/destination-token")
+def submit_sell_destination_token(sell_id: str, body: SevenFieldToken, client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    _get_client_sell_order(sb, sell_id, client["id"])
+    updated = sb.table("sell_orders").update({
+        "destination_token": body.model_dump(),
+        "unread_by_admin": True,
+    }).eq("id", sell_id).execute().data[0]
+    return {"order": serialize_sell_order(updated)}
+
+
+# ---------------- DOMESTIC TRANSFERS ----------------
+
+@router.post("/domestic-transfers")
+def create_domestic_transfer(body: DomesticTransferCreateRequest, client: dict = Depends(get_current_client)):
+    require_platform_live()
+    if not body.amount_inr and not body.weight_kg.strip():
+        raise HTTPException(status_code=400, detail="Enter either Amount (INR) or Weight (kg).")
+    sb = get_supabase()
+    dt_id = _next_order_code(sb, "domestic_transfers", "DT-", 702)
+    row = {
+        "id": dt_id,
+        "client_id": client["id"],
+        "client_name": client["username"],
+        "from_city": body.from_city.strip(),
+        "to_city": body.to_city.strip(),
+        "amount_inr": body.amount_inr,
+        "weight_kg": body.weight_kg.strip(),
+        "status": "Requested",
+        "unread_by_admin": True,
+        "created_at_label": format_ist_label(),
+    }
+    inserted = sb.table("domestic_transfers").insert(row).execute().data[0]
+    return {"transfer": serialize_domestic_transfer(inserted)}
+
+
+def _get_client_dt(sb, dt_id: str, client_id: str) -> dict:
+    res = sb.table("domestic_transfers").select("*").eq("id", dt_id).eq("client_id", client_id).limit(1).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Domestic transfer not found.")
+    return res.data[0]
+
+
+@router.post("/domestic-transfers/{dt_id}/agree")
+def agree_domestic_transfer(dt_id: str, client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    _get_client_dt(sb, dt_id, client["id"])
+    updated = sb.table("domestic_transfers").update({
+        "client_agreed": True,
+        "status": "Agreed",
+        "unread_by_admin": True,
+    }).eq("id", dt_id).execute().data[0]
+    return {"transfer": serialize_domestic_transfer(updated)}
+
+
+@router.post("/domestic-transfers/{dt_id}/receipt")
+async def upload_domestic_receipt(
+    dt_id: str,
+    file: UploadFile = File(...),
+    client: dict = Depends(get_current_client),
+):
+    sb = get_supabase()
+    _get_client_dt(sb, dt_id, client["id"])
+    filename, url = await upload_file_to_storage(file, f"dt_receipts/{dt_id}")
+    updated = sb.table("domestic_transfers").update({
+        "payment_receipt_uploaded": True,
+        "payment_receipt_file_name": filename,
+        "payment_receipt_url": url,
+        "unread_by_admin": True,
+    }).eq("id", dt_id).execute().data[0]
+    return {"transfer": serialize_domestic_transfer(updated)}
+
+
+@router.post("/domestic-transfers/{dt_id}/destination-token")
+def submit_domestic_destination_token(dt_id: str, body: SevenFieldToken, client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    _get_client_dt(sb, dt_id, client["id"])
+    updated = sb.table("domestic_transfers").update({
+        "destination_token": body.model_dump(),
+        "unread_by_admin": True,
+    }).eq("id", dt_id).execute().data[0]
+    return {"transfer": serialize_domestic_transfer(updated)}
+
+
+# ---------------- CHATBOT ----------------
+
+@router.get("/chat")
+def get_client_chat(client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    rows = (
+        sb.table("chat_messages")
+        .select("*")
+        .eq("client_id", client["id"])
+        .order("created_at", desc=False)
+        .execute()
+        .data
+        or []
+    )
+    if not rows:
+        status_info = get_platform_status_dict()
+        greeting = (
+            "Welcome to S$TT. Our representatives will soon be available to help you. Please raise your query."
+            if status_info["isWorkingHours"]
+            else "Our representatives are not available currently. Please contact during the working hours (Monday to Saturday, 11:30 AM to 7:00 PM IST)."
+        )
+        msg = {
+            "id": f"MSG-{uuid.uuid4().hex[:8].upper()}",
+            "client_id": client["id"],
+            "client_name": client["username"],
+            "source": "Website",
+            "sender": "bot",
+            "text": greeting,
+            "timestamp_label": format_ist_short_time(),
+            "unread_by_admin": False,
+        }
+        inserted = sb.table("chat_messages").insert(msg).execute().data[0]
+        rows = [inserted]
+
+    return {
+        "messages": [
+            {
+                "id": m["id"],
+                "clientId": client["code"],
+                "clientName": m["client_name"],
+                "source": m["source"],
+                "sender": m["sender"],
+                "text": m["text"],
+                "timestamp": m.get("timestamp_label") or "",
+                "unreadByAdmin": bool(m.get("unread_by_admin", False)),
+            }
+            for m in rows
+        ]
+    }
+
+
+@router.post("/chat")
+def post_client_chat(body: ChatPostRequest, client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    status_info = get_platform_status_dict()
+    now_lbl = format_ist_short_time()
+
+    user_msg = {
+        "id": f"MSG-{uuid.uuid4().hex[:8].upper()}",
+        "client_id": client["id"],
+        "client_name": client["username"],
+        "source": body.source,
+        "sender": "user",
+        "text": body.text.strip(),
+        "timestamp_label": now_lbl,
+        "unread_by_admin": True,
+    }
+    sb.table("chat_messages").insert(user_msg).execute()
+
+    if not status_info["isWorkingHours"]:
+        bot_msg = {
+            "id": f"MSG-{uuid.uuid4().hex[:8].upper()}",
+            "client_id": client["id"],
+            "client_name": client["username"],
+            "source": body.source,
+            "sender": "bot",
+            "text": (
+                "Our representatives are not available currently. Please contact during the working hours. "
+                "If you have any problem, then please leave your WhatsApp number — soon if any representative "
+                "or admin will be available, he will directly contact you on your WhatsApp number."
+            ),
+            "timestamp_label": now_lbl,
+            "unread_by_admin": False,
+        }
+        sb.table("chat_messages").insert(bot_msg).execute()
+
+    return get_client_chat(client)

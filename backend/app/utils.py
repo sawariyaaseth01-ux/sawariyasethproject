@@ -1,0 +1,307 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, time
+import threading
+import time as pytime
+from zoneinfo import ZoneInfo
+from fastapi import HTTPException
+
+from app.supabase_client import get_supabase
+
+_CACHE_LOCK = threading.Lock()
+_TTL_CACHE: dict[str, tuple[float, object]] = {}
+
+
+def ttl_get(key: str):
+    with _CACHE_LOCK:
+        entry = _TTL_CACHE.get(key)
+        if not entry:
+            return None
+        expires_at, value = entry
+        if pytime.monotonic() > expires_at:
+            _TTL_CACHE.pop(key, None)
+            return None
+        return value
+
+
+def ttl_set(key: str, value: object, ttl_seconds: float) -> None:
+    with _CACHE_LOCK:
+        _TTL_CACHE[key] = (pytime.monotonic() + ttl_seconds, value)
+
+
+def ttl_invalidate(*prefixes: str) -> None:
+    with _CACHE_LOCK:
+        if not prefixes:
+            _TTL_CACHE.clear()
+            return
+        for k in list(_TTL_CACHE.keys()):
+            if any(k.startswith(p) for p in prefixes):
+                _TTL_CACHE.pop(k, None)
+
+
+def run_parallel(tasks: dict) -> dict:
+    """Runs zero-arg callables concurrently and returns {name: result}."""
+    results = {}
+    with ThreadPoolExecutor(max_workers=min(12, max(1, len(tasks)))) as pool:
+        futures = {name: pool.submit(fn) for name, fn in tasks.items()}
+        for name, fut in futures.items():
+            results[name] = fut.result()
+    return results
+
+IST_TZ = ZoneInfo("Asia/Kolkata")
+
+DEFAULT_TERMS_CONDITIONS = [
+    {"title": "Operating Hours:", "text": "Our service operates Monday through Saturday from 11:30 AM to 7:00 PM IST. We are closed on Sundays and National Holidays."},
+    {"title": "After-Hours Purchases:", "text": "Purchases cannot be made outside of operating hours, including on Sundays and holidays."},
+    {"title": "Token Payments:", "text": "An admin-issued Token: submit your purchase request (Pending Purchase), receive the Raja Token from Admin, upload your paid token image to move the order to Unsettled Purchase, and await Admin payment confirmation for final completion (Completed Purchase)."},
+    {"title": "Pending Purchases & Refunds:", "text": "If your order moves to a \"pending\" status after payment due to server issues or unforeseen circumstances, refunds will be processed within a maximum of 24 hours, regardless of Sundays or National Holidays."},
+    {"title": "Referral-Only Access:", "text": "This platform is 100% secure and operates strictly on a referral basis; outside clients are not accepted."},
+    {"title": "Selling Products to Us:", "text": "To sell your products to us at our displayed rates, you must first contact your upline referral. We are fully committed to honoring our listed prices, provided your upline confirms the transaction and guarantees the product's authenticity. Without upline confirmation, we will not purchase any products."},
+    {"title": "Privacy:", "text": "We maintain strict confidentiality and never disclose your personal details or transaction history to third parties."},
+    {"title": "Customer Support:", "text": "For purchase issues or inquiries, chat bot is there to help you out. If chat bot is not able to help you, you can go for WhatsApp helpline chat during working hours only. Phone calls are not accepted on the helpline chat; however, for major issues, a senior representative will call you directly to resolve the matter."},
+    {"title": "Disputes:", "text": "In the event of any dispute, we reserve all rights, and our decision shall be final."},
+]
+
+DEFAULT_WALLET_SAFETY = [
+    {"title": "Keep your wallet private:", "text": "Never share or make your wallet details public on any platform."},
+    {"title": "Use a dedicated device:", "text": "Store your wallet on a device that is not used for general internet browsing or other online activities."},
+    {"title": "Beware of unrealistic offers:", "text": "Stay away from fraudsters who try to lure you in with unusually high returns or rates that seem too good to be true."},
+    {"title": "Keep software updated:", "text": "Use trusted, secure wallets and always keep your software up to date to protect against hackers."},
+    {"title": "Avoid in-person deals with strangers:", "text": "Do not conduct face-to-face (\"table-to-table\") transactions with unknown individuals."},
+    {"title": "Verify wallet address requests:", "text": "Do not share your wallet address—even with a friend—if they suddenly ask for it for the first time to receive a deposit from an unknown source."},
+    {"title": "Ignore suspicious prompts:", "text": "Never click \"Yes,\" \"No,\" or approve any prompt if someone asks you to check or verify a small test transfer."},
+    {"title": "Stay vigilant:", "text": "Your own awareness and presence of mind are the best defenses for keeping your wallet safe."},
+]
+
+
+def now_ist() -> datetime:
+    return datetime.now(IST_TZ)
+
+
+def format_ist_label(dt: datetime | None = None) -> str:
+    d = dt or now_ist()
+    return d.strftime("%d %b, %I:%M %p IST").lstrip("0")
+
+
+def format_ist_short_time(dt: datetime | None = None) -> str:
+    d = dt or now_ist()
+    return d.strftime("%I:%M %p IST").lstrip("0")
+
+
+def parse_hhmm(hhmm: str) -> time:
+    parts = (hhmm or "11:30").split(":")
+    return time(int(parts[0]), int(parts[1]))
+
+
+def get_platform_status_dict() -> dict:
+    settings_row = ttl_get("platform_settings")
+    if settings_row is None:
+        sb = get_supabase()
+        res = sb.table("platform_settings").select("*").eq("id", 1).limit(1).execute()
+        settings_row = res.data[0] if res.data else {
+            "working_hours_start": "11:30",
+            "working_hours_end": "19:00",
+            "working_days": [0, 1, 2, 3, 4, 5],
+            "admin_after_hours_override": False,
+            "supported_indian_cities": [
+                "Mumbai", "Delhi", "Jaipur", "Ahmedabad", "Surat",
+                "Indore", "Bhopal", "Udaipur", "Chittorgarh", "Jodhpur",
+            ],
+        }
+        ttl_set("platform_settings", settings_row, 10.0)
+
+    dt = now_ist()
+    start_t = parse_hhmm(settings_row.get("working_hours_start", "11:30"))
+    end_t = parse_hhmm(settings_row.get("working_hours_end", "19:00"))
+    working_days = settings_row.get("working_days", [0, 1, 2, 3, 4, 5])
+    current_t = dt.time()
+
+    # TEMP TESTING OVERRIDE (2026-12-20 Sunday only): revert to `dt.weekday() in working_days` to roll back
+    is_working_hours = ((dt.weekday() in working_days) or dt.date().isoformat() == "2026-12-20") and (start_t <= current_t <= end_t)
+    override = bool(settings_row.get("admin_after_hours_override", False))
+    is_effectively_live = is_working_hours or override
+
+    day_label = dt.strftime("%a %I:%M %p IST")
+    status_word = "Open" if is_working_hours else ("Live Override" if override else "Closed")
+
+    return {
+        "isWorkingHours": is_working_hours,
+        "adminAfterHoursOverride": override,
+        "isEffectivelyLive": is_effectively_live,
+        "currentTimeLabel": f"{day_label} ({status_word})",
+        "workingHoursWindow": "Mon–Sat 11:30 AM – 7:00 PM IST",
+        "supportedIndianCities": settings_row.get("supported_indian_cities", []),
+        "termsConditions": settings_row.get("terms_conditions") or DEFAULT_TERMS_CONDITIONS,
+        "walletSafety": settings_row.get("wallet_safety") or DEFAULT_WALLET_SAFETY,
+    }
+
+
+def require_platform_live() -> dict:
+    status_info = get_platform_status_dict()
+    if not status_info["isEffectivelyLive"]:
+        raise HTTPException(
+            status_code=403,
+            detail="Purchases and orders cannot be made outside operating hours (Mon–Sat 11:30 AM to 7:00 PM IST).",
+        )
+    return status_info
+
+
+def serialize_product(prod: dict, slabs: list[dict]) -> dict:
+    prod_slabs = [s for s in slabs if s["product_id"] == prod["id"]]
+    buy_slabs = sorted([s for s in prod_slabs if s["side"] == "buy"], key=lambda x: x["sort_order"])
+    sell_slabs = sorted([s for s in prod_slabs if s["side"] == "sell"], key=lambda x: x["sort_order"])
+
+    def map_slab(s: dict) -> dict:
+        return {
+            "id": s["id"],
+            "label": s["label"],
+            "min": int(s["min_qty"]),
+            "max": int(s["max_qty"]),
+            "rangeText": s["range_text"],
+            "offset": float(s["offset_value"]),
+        }
+
+    return {
+        "id": prod["id"],
+        "name": prod["name"],
+        "shortName": prod["short_name"],
+        "isLive": bool(prod["is_live"]),
+        "buyEnabled": bool(prod["buy_enabled"]),
+        "sellEnabled": bool(prod["sell_enabled"]),
+        "buySuspended": bool(prod["buy_suspended"]),
+        "sellSuspended": bool(prod["sell_suspended"]),
+        "baseBuyRate": float(prod["base_buy_rate"]),
+        "baseSellRate": float(prod["base_sell_rate"]),
+        "buyRobotMode": bool(prod["buy_robot_mode"]),
+        "sellRobotMode": bool(prod["sell_robot_mode"]),
+        "directSellOpen": bool(prod["direct_sell_open"]),
+        "sellNote": prod.get("sell_note") or "",
+        "disclaimer": prod.get("disclaimer") or "",
+        "buySlabs": [map_slab(s) for s in buy_slabs],
+        "sellSlabs": [map_slab(s) for s in sell_slabs],
+    }
+
+
+def serialize_client(c: dict) -> dict:
+    return {
+        "id": c["code"],
+        "uuid": c["id"],
+        "username": c["username"],
+        "email": c.get("email") or "",
+        "phone": c.get("phone") or "",
+        "referredBy": c.get("referred_by") or "",
+        "groupName": c.get("group_name") or "",
+        "status": c.get("status") or "Active",
+        "twoFactorEnabled": bool(c.get("two_factor_enabled", False)),
+        "firstLoginCompleted": bool(c.get("first_login_completed", False)),
+        "mustChangePassword": bool(c.get("must_change_password", False)),
+    }
+
+
+def serialize_buy_order(o: dict) -> dict:
+    return {
+        "id": o["id"],
+        "clientId": o["client_id"],
+        "clientName": o["client_name"],
+        "productId": o["product_id"],
+        "productName": o["product_name"],
+        "slabLabel": o["slab_label"],
+        "quantity": float(o["quantity"]),
+        "rate": float(o["rate"]),
+        "totalAmount": float(o["total_amount"]),
+        "pickupCity": o.get("pickup_city") or "",
+        "indiaPaymentCity": o.get("india_payment_city") or "",
+        "clientCityNote": o.get("client_city_note") or "",
+        "tokenId": o.get("token_id") or "",
+        "tokenSummary": o.get("token_summary") or "",
+        "status": o["status"],
+        "unreadByAdmin": bool(o.get("unread_by_admin", False)),
+        "charges": o.get("charges") or "",
+        "adminNote": o.get("admin_note") or "",
+        "aedConversation": o.get("aed_conversation") or [],
+        "clientAgreed": bool(o.get("client_agreed", False)),
+        "originToken": o.get("origin_token"),
+        "paymentReceiptUploaded": bool(o.get("payment_receipt_uploaded", False)),
+        "paymentReceiptFileName": o.get("payment_receipt_file_name") or "",
+        "paymentReceiptPreviewUrl": o.get("payment_receipt_url") or "",
+        "paymentConfirmedByAdmin": bool(o.get("payment_confirmed_by_admin", False)),
+        "scannerUploaded": bool(o.get("scanner_uploaded", False)),
+        "scannerFileName": o.get("scanner_file_name") or "",
+        "scannerPreviewUrl": o.get("scanner_url") or "",
+        "scannerEmbeddedAddress": o.get("scanner_embedded_address") or "",
+        "enteredWalletAddress": o.get("entered_wallet_address") or "",
+        "destinationToken": o.get("destination_token"),
+        "adminReceivedTokenPhotoName": o.get("admin_received_token_photo_name") or "",
+        "adminReceivedTokenPhotoUrl": o.get("admin_received_token_photo_url") or "",
+        "officeIntimated": bool(o.get("office_intimated", False)),
+        "deliveryScreenshotUploaded": bool(o.get("delivery_screenshot_uploaded", False)),
+        "deliveryScreenshotFileName": o.get("delivery_screenshot_file_name") or "",
+        "deliveryScreenshotPreviewUrl": o.get("delivery_screenshot_url") or "",
+        "createdAt": o.get("created_at_label") or "",
+    }
+
+
+def serialize_sell_order(s: dict) -> dict:
+    return {
+        "id": s["id"],
+        "clientId": s["client_id"],
+        "clientName": s["client_name"],
+        "productId": s["product_id"],
+        "type": s["type"],
+        "slabLabel": s["slab_label"],
+        "amountForeign": float(s["amount_foreign"]),
+        "rate": float(s["rate"]),
+        "totalInr": float(s["total_inr"]),
+        "settlementMode": s.get("settlement_mode") or "",
+        "city": s.get("city") or "",
+        "inrTokenDetails": s.get("inr_token_details") or "",
+        "dxbTokenIssued": s.get("dxb_token_issued") or "",
+        "charges": s.get("charges") or "",
+        "adminNote": s.get("admin_note") or "",
+        "aedConversation": s.get("aed_conversation") or [],
+        "unreadByAdmin": bool(s.get("unread_by_admin", False)),
+        "clientAgreed": bool(s.get("client_agreed", False)),
+        "originToken": s.get("origin_token"),
+        "paymentReceiptUploaded": bool(s.get("payment_receipt_uploaded", False)),
+        "paymentReceiptFileName": s.get("payment_receipt_file_name") or "",
+        "paymentReceiptPreviewUrl": s.get("payment_receipt_url") or "",
+        "paymentConfirmedByAdmin": bool(s.get("payment_confirmed_by_admin", False)),
+        "destinationToken": s.get("destination_token"),
+        "adminReceivedTokenPhotoName": s.get("admin_received_token_photo_name") or "",
+        "adminReceivedTokenPhotoUrl": s.get("admin_received_token_photo_url") or "",
+        "officeIntimated": bool(s.get("office_intimated", False)),
+        "deliveryScreenshotUploaded": bool(s.get("delivery_screenshot_uploaded", False)),
+        "deliveryScreenshotFileName": s.get("delivery_screenshot_file_name") or "",
+        "deliveryScreenshotPreviewUrl": s.get("delivery_screenshot_url") or "",
+        "status": s["status"],
+        "createdAt": s.get("created_at_label") or "",
+    }
+
+
+def serialize_domestic_transfer(d: dict) -> dict:
+    return {
+        "id": d["id"],
+        "clientId": d["client_id"],
+        "clientName": d["client_name"],
+        "fromCity": d["from_city"],
+        "toCity": d["to_city"],
+        "amountInr": float(d.get("amount_inr") or 0),
+        "weightKg": d.get("weight_kg") or "",
+        "charges": d.get("charges") or "",
+        "adminNote": d.get("admin_note") or "",
+        "status": d["status"],
+        "unreadByAdmin": bool(d.get("unread_by_admin", False)),
+        "clientAgreed": bool(d.get("client_agreed", False)),
+        "originToken": d.get("origin_token"),
+        "paymentReceiptUploaded": bool(d.get("payment_receipt_uploaded", False)),
+        "paymentReceiptFileName": d.get("payment_receipt_file_name") or "",
+        "paymentReceiptPreviewUrl": d.get("payment_receipt_url") or "",
+        "paymentConfirmedByAdmin": bool(d.get("payment_confirmed_by_admin", False)),
+        "destinationToken": d.get("destination_token"),
+        "delhiOfficeIntimated": bool(d.get("delhi_office_intimated", False)),
+        "deliveryScreenshotUploaded": bool(d.get("delivery_screenshot_uploaded", False)),
+        "deliveryScreenshotFileName": d.get("delivery_screenshot_file_name") or "",
+        "deliveryScreenshotPreviewUrl": d.get("delivery_screenshot_url") or "",
+        "adminReceivedTokenPhotoName": d.get("admin_received_token_photo_name") or "",
+        "adminReceivedTokenPhotoUrl": d.get("admin_received_token_photo_url") or "",
+        "createdAt": d.get("created_at_label") or "",
+    }

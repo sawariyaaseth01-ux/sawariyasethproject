@@ -1,0 +1,81 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Custom scrollbar & metallic gold shimmer accents */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: #0B192C; }
+::-webkit-scrollbar-thumb { background: #B58F22; border-radius: 9999px; }
+
+/* Remove up/down number spinner arrows from Amount inputs */
+input.no-spinner::-webkit-outer-spin-button,
+input.no-spinner::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input.no-spinner {
+  -moz-appearance: textfield;
+}
+
+.gold-gradient {
+  background: linear-gradient(135deg, #F3D06B 0%, #D4AF37 50%, #9E7B1C 100%);
+}
+
+.gold-text {
+  background: linear-gradient(135deg, #F8E39B 0%, #D4AF37 60%, #B58F22 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.navy-card-glow {
+  box-shadow: 0 10px 30px -5px rgba(6, 14, 26, 0.45), 0 0 0 1px rgba(212, 175, 55, 0.25);
+}
+
+.mobile-bezel {
+  box-shadow: 0 25px 60px -12px rgba(6, 14, 26, 0.75), 0 0 0 10px #0F2537, 0 0 0 12px #D4AF37;
+}
+
+@keyframes goldenBlink {
+  0%, 100% {
+    box-shadow: 0 0 0 1px rgba(243, 208, 107, 0.65), 0 0 14px rgba(212, 175, 55, 0.55);
+    background-color: rgba(212, 175, 55, 0.16);
+  }
+  50% {
+    box-shadow: 0 0 0 2px rgba(248, 227, 155, 0.98), 0 0 24px rgba(243, 208, 107, 0.9);
+    background-color: rgba(212, 175, 55, 0.34);
+  }
+}
+
+.golden-blink {
+  animation: goldenBlink 1.35s infinite ease-in-out;
+}
+
+@keyframes ratePulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(1.06); }
+}
+
+.rate-blink {
+  animation: ratePulse 1.1s infinite ease-in-out;
+  display: inline-block;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+
+@keyframes flyerMarquee {
+  0% { transform: translateX(100%); }
+  100% { transform: translateX(-100%); }
+}
+
+.flyer-marquee-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5rem;
+  white-space: nowrap;
+  will-change: transform;
+  animation: flyerMarquee 16s linear infinite;
+}
+
+.flyer-marquee-wrap:hover .flyer-marquee-track {
+  animation-play-state: paused;
+}

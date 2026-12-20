@@ -1,0 +1,219 @@
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+
+const TOKEN_KEY = 'sstw_auth_token';
+const ROLE_KEY = 'sstw_auth_role';
+
+export function getStoredToken() {
+  return localStorage.getItem(TOKEN_KEY) || '';
+}
+
+export function getStoredRole() {
+  return localStorage.getItem(ROLE_KEY) || '';
+}
+
+export function setAuthSession(token, role) {
+  localStorage.setItem(TOKEN_KEY, token);
+  localStorage.setItem(ROLE_KEY, role);
+}
+
+export function clearAuthSession() {
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(ROLE_KEY);
+}
+
+async function request(path, options = {}) {
+  const token = getStoredToken();
+  const headers = { ...(options.headers || {}) };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  if (!(options.body instanceof FormData) && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers,
+  });
+
+  const contentType = res.headers.get('content-type') || '';
+  const data = contentType.includes('application/json') ? await res.json() : await res.text();
+
+  if (!res.ok) {
+    const detail = (data && data.detail) || (typeof data === 'string' && data) || `Request failed (${res.status})`;
+    const err = new Error(detail);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+export const api = {
+  // Auth
+  clientLogin: (payload) => request('/api/auth/client/login', { method: 'POST', body: JSON.stringify(payload) }),
+  clientPinLogin: (pin) => request('/api/auth/client/pin-login', { method: 'POST', body: JSON.stringify({ pin }) }),
+  clientCompleteFirstSetup: (payload) =>
+    request('/api/auth/client/complete-first-setup', { method: 'POST', body: JSON.stringify(payload) }),
+  clientPinUnlock: (pin) => request('/api/auth/client/pin-unlock', { method: 'POST', body: JSON.stringify({ pin }) }),
+  clientChangePassword: (new_password) =>
+    request('/api/auth/client/change-password', { method: 'POST', body: JSON.stringify({ new_password }) }),
+  clientChangePin: (payload) =>
+    request('/api/auth/client/change-pin', { method: 'POST', body: JSON.stringify(payload) }),
+  adminLogin: (payload) => request('/api/auth/admin/login', { method: 'POST', body: JSON.stringify(payload) }),
+  getMe: () => request('/api/auth/me'),
+
+  // Platform
+  getPlatformStatus: () => request('/api/platform/status'),
+  getProducts: () => request('/api/platform/products'),
+  getFlyers: () => request('/api/platform/flyers'),
+
+  // Client
+  getClientBootstrap: () => request('/api/client/bootstrap'),
+  getStarred: () => request('/api/client/starred'),
+  addStarred: (productId) => request(`/api/client/starred/${productId}`, { method: 'POST' }),
+  removeStarred: (productId) => request(`/api/client/starred/${productId}`, { method: 'DELETE' }),
+  updateClientProfile: (payload) => request('/api/client/profile', { method: 'PUT', body: JSON.stringify(payload) }),
+  getClientOrders: () => request('/api/client/orders'),
+  createBuyOrder: (payload) => request('/api/client/buy-orders', { method: 'POST', body: JSON.stringify(payload) }),
+  uploadBuyReceipt: (orderId, file) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return request(`/api/client/buy-orders/${orderId}/receipt`, { method: 'POST', body: fd });
+  },
+  uploadBuyScanner: (orderId, file, walletAddress, embeddedAddress) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('wallet_address', walletAddress);
+    fd.append('embedded_address', embeddedAddress || '');
+    return request(`/api/client/buy-orders/${orderId}/scanner`, { method: 'POST', body: fd });
+  },
+  submitAedBuyCity: (orderId, payload) =>
+    request(`/api/client/buy-orders/${orderId}/city`, { method: 'POST', body: JSON.stringify(payload) }),
+  replyAedBuy: (orderId, text) =>
+    request(`/api/client/buy-orders/${orderId}/reply`, { method: 'POST', body: JSON.stringify({ text }) }),
+  agreeAedBuy: (orderId) => request(`/api/client/buy-orders/${orderId}/agree`, { method: 'POST' }),
+  submitAedBuyDestinationToken: (orderId, token) =>
+    request(`/api/client/buy-orders/${orderId}/destination-token`, { method: 'POST', body: JSON.stringify(token) }),
+
+  createSellOrder: (payload) => request('/api/client/sell-orders', { method: 'POST', body: JSON.stringify(payload) }),
+  replySellOrder: (sellId, text) =>
+    request(`/api/client/sell-orders/${sellId}/reply`, { method: 'POST', body: JSON.stringify({ text }) }),
+  agreeSellOrder: (sellId) => request(`/api/client/sell-orders/${sellId}/agree`, { method: 'POST' }),
+  uploadSellReceipt: (sellId, file) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return request(`/api/client/sell-orders/${sellId}/receipt`, { method: 'POST', body: fd });
+  },
+  submitSellDestinationToken: (sellId, token) =>
+    request(`/api/client/sell-orders/${sellId}/destination-token`, { method: 'POST', body: JSON.stringify(token) }),
+
+  createDomesticTransfer: (payload) =>
+    request('/api/client/domestic-transfers', { method: 'POST', body: JSON.stringify(payload) }),
+  agreeDomesticTransfer: (dtId) => request(`/api/client/domestic-transfers/${dtId}/agree`, { method: 'POST' }),
+  uploadDomesticReceipt: (dtId, file) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return request(`/api/client/domestic-transfers/${dtId}/receipt`, { method: 'POST', body: fd });
+  },
+  submitDomesticDestinationToken: (dtId, token) =>
+    request(`/api/client/domestic-transfers/${dtId}/destination-token`, { method: 'POST', body: JSON.stringify(token) }),
+
+  getClientChat: () => request('/api/client/chat'),
+  postClientChat: (text, source = 'Website') =>
+    request('/api/client/chat', { method: 'POST', body: JSON.stringify({ text, source }) }),
+
+  // Admin
+  getAdminBootstrap: () => request('/api/admin/bootstrap'),
+  toggleAfterHoursOverride: () => request('/api/admin/platform/after-hours-override', { method: 'POST' }),
+  updatePolicies: (payload) =>
+    request('/api/admin/platform/policies', { method: 'PUT', body: JSON.stringify(payload) }),
+  updateProductRates: (productId, payload) =>
+    request(`/api/admin/products/${productId}/rates`, { method: 'PUT', body: JSON.stringify(payload) }),
+  toggleProductSuspend: (productId, field) =>
+    request(`/api/admin/products/${productId}/suspend`, { method: 'PUT', body: JSON.stringify({ field }) }),
+  editProduct: (productId, payload) =>
+    request(`/api/admin/products/${productId}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  createProduct: (payload) => request('/api/admin/products', { method: 'POST', body: JSON.stringify(payload) }),
+
+  adminListOrders: () => request('/api/admin/orders'),
+  dismissBuyAlerts: () => request('/api/admin/buy-orders/dismiss-alerts', { method: 'POST' }),
+  confirmBuyPayment: (orderId) => request(`/api/admin/buy-orders/${orderId}/confirm-payment`, { method: 'POST' }),
+  completeBuyOrder: (orderId, file) => {
+    const fd = new FormData();
+    if (file) fd.append('file', file);
+    return request(`/api/admin/buy-orders/${orderId}/complete`, { method: 'POST', body: fd });
+  },
+  cancelBuyOrder: (orderId) => request(`/api/admin/buy-orders/${orderId}/cancel`, { method: 'POST' }),
+  adminReplyBuyOrder: (orderId, payload) =>
+    request(`/api/admin/buy-orders/${orderId}/reply`, { method: 'POST', body: JSON.stringify(payload) }),
+  adminIssueBuyToken: (orderId, token) =>
+    request(`/api/admin/buy-orders/${orderId}/issue-token`, { method: 'POST', body: JSON.stringify(token) }),
+  adminUploadBuyReceivedPhoto: (orderId, file) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return request(`/api/admin/buy-orders/${orderId}/received-token-photo`, { method: 'POST', body: fd });
+  },
+  adminIntimateBuyOffice: (orderId) => request(`/api/admin/buy-orders/${orderId}/intimate-office`, { method: 'POST' }),
+
+  adminReplySellOrder: (sellId, payload) =>
+    request(`/api/admin/sell-orders/${sellId}/reply`, { method: 'POST', body: JSON.stringify(payload) }),
+  adminIssueSellToken: (sellId, token) =>
+    request(`/api/admin/sell-orders/${sellId}/issue-token`, { method: 'POST', body: JSON.stringify(token) }),
+  adminConfirmSellReceipt: (sellId) => request(`/api/admin/sell-orders/${sellId}/confirm-receipt`, { method: 'POST' }),
+  adminUploadSellReceivedPhoto: (sellId, file) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return request(`/api/admin/sell-orders/${sellId}/received-token-photo`, { method: 'POST', body: fd });
+  },
+  adminIntimateSellOffice: (sellId) => request(`/api/admin/sell-orders/${sellId}/intimate-office`, { method: 'POST' }),
+  adminCompleteSellOrder: (sellId, file) => {
+    const fd = new FormData();
+    if (file) fd.append('file', file);
+    return request(`/api/admin/sell-orders/${sellId}/complete`, { method: 'POST', body: fd });
+  },
+
+  adminReplyDomesticTransfer: (dtId, payload) =>
+    request(`/api/admin/domestic-transfers/${dtId}/reply`, { method: 'POST', body: JSON.stringify(payload) }),
+  adminIssueDomesticToken: (dtId, token) =>
+    request(`/api/admin/domestic-transfers/${dtId}/issue-token`, { method: 'POST', body: JSON.stringify(token) }),
+  adminConfirmDomesticReceipt: (dtId) =>
+    request(`/api/admin/domestic-transfers/${dtId}/confirm-receipt`, { method: 'POST' }),
+  adminUploadDomesticReceivedPhoto: (dtId, file) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return request(`/api/admin/domestic-transfers/${dtId}/received-token-photo`, { method: 'POST', body: fd });
+  },
+  adminIntimateDomesticOffice: (dtId) =>
+    request(`/api/admin/domestic-transfers/${dtId}/intimate-office`, { method: 'POST' }),
+  adminCompleteDomesticTransfer: (dtId, file) => {
+    const fd = new FormData();
+    if (file) fd.append('file', file);
+    return request(`/api/admin/domestic-transfers/${dtId}/complete`, { method: 'POST', body: fd });
+  },
+
+  adminListClients: () => request('/api/admin/clients'),
+  adminCreateClient: (payload) => request('/api/admin/clients', { method: 'POST', body: JSON.stringify(payload) }),
+  adminUpdateClient: (code, payload) =>
+    request(`/api/admin/clients/${code}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  adminToggleClientLock: (code) => request(`/api/admin/clients/${code}/toggle-lock`, { method: 'POST' }),
+  adminChangeClientPassword: (code, password) =>
+    request(`/api/admin/clients/${code}/change-password`, { method: 'POST', body: JSON.stringify({ password }) }),
+  adminResetClientPin: (code, pin) =>
+    request(`/api/admin/clients/${code}/reset-pin`, { method: 'POST', body: JSON.stringify({ pin }) }),
+
+  adminListGroups: () => request('/api/admin/groups'),
+  adminCreateGroup: (payload) => request('/api/admin/groups', { method: 'POST', body: JSON.stringify(payload) }),
+
+  adminListTokens: () => request('/api/admin/tokens'),
+  adminCreateToken: (payload) => request('/api/admin/tokens', { method: 'POST', body: JSON.stringify(payload) }),
+  adminUpdateToken: (id, payload) => request(`/api/admin/tokens/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+
+  adminListFlyers: () => request('/api/admin/flyers'),
+  adminCreateFlyer: (payload) => request('/api/admin/flyers', { method: 'POST', body: JSON.stringify(payload) }),
+  adminDeleteFlyer: (id) => request(`/api/admin/flyers/${id}`, { method: 'DELETE' }),
+
+  adminListChats: () => request('/api/admin/chats'),
+  adminReplyChat: (clientCode, text) =>
+    request(`/api/admin/chats/${clientCode}/reply`, { method: 'POST', body: JSON.stringify({ text }) }),
+  adminMarkChatRead: (clientCode) => request(`/api/admin/chats/${clientCode}/mark-read`, { method: 'POST' }),
+};

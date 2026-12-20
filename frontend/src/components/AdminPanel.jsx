@@ -1,0 +1,3347 @@
+import React, { useState } from 'react';
+import {
+  copyTextToClipboard,
+  downloadTokenOrProofImage,
+  format7FieldTokenText,
+  formatINR,
+  getSlabEffectiveRate,
+  shareTokenOrProofViaWhatsApp,
+  shareTokenTextViaWhatsApp,
+} from '../utils/helpers';
+import { ModalShell } from './Modals';
+
+export function AdminPanel({
+  platformStatus,
+  products,
+  buyOrders,
+  sellOrders,
+  domesticTransfers,
+  clients,
+  groups,
+  tokens,
+  flyers,
+  chatMessages,
+  onToggleAfterHoursOverride,
+  onUpdatePolicies,
+  onUpdateProductRates,
+  onToggleProductSuspend,
+  onSaveEditedProduct,
+  onCreateProduct,
+  onDismissBuyAlerts,
+  onConfirmBuyPayment,
+  onCompleteBuyOrder,
+  onCancelBuyOrder,
+  onReplyBuyOrder,
+  onIssueBuyToken,
+  onUploadBuyReceivedPhoto,
+  onIntimateBuyOffice,
+  onReplySellOrder,
+  onIssueSellToken,
+  onConfirmSellReceipt,
+  onUploadSellReceivedPhoto,
+  onIntimateSellOffice,
+  onCompleteSellOrder,
+  onReplyDomesticTransfer,
+  onIssueDomesticToken,
+  onConfirmDomesticReceipt,
+  onUploadDomesticReceivedPhoto,
+  onIntimateDomesticOffice,
+  onCompleteDomesticTransfer,
+  onCreateClient,
+  onUpdateClient,
+  onToggleClientLock,
+  onChangeClientPassword,
+  onResetClientPin,
+  onCreateGroup,
+  onCreateToken,
+  onUpdateToken,
+  onCreateFlyer,
+  onDeleteFlyer,
+  onReplyChat,
+  onMarkChatRead,
+  onOpenTokenModal,
+  onOpenPhotoModal,
+  onLogout,
+  showToast,
+}) {
+  const [activeModule, setActiveModule] = useState('update-rates');
+  const [usdtSaleFilter, setUsdtSaleFilter] = useState('All');
+  const [aedSaleFilter, setAedSaleFilter] = useState('All');
+  const [usdtPurchaseFilter, setUsdtPurchaseFilter] = useState('Pending Purchase');
+  const [aedPurchaseFilter, setAedPurchaseFilter] = useState('Pending Purchase');
+  const [clientTab, setClientTab] = useState('Active Clients');
+  const [expandedProductId, setExpandedProductId] = useState(null);
+  const [editingProductId, setEditingProductId] = useState(null);
+  const [editProdDraft, setEditProdDraft] = useState(null);
+  const [rateDrafts, setRateDrafts] = useState({});
+
+  const [newProdName, setNewProdName] = useState('');
+  const [newProdBuy, setNewProdBuy] = useState('100.00');
+  const [newProdSell, setNewProdSell] = useState('98.50');
+  const [newProdBuySlabs, setNewProdBuySlabs] = useState([
+    { range_text: '50000 – above', sign: '+', offset: '0.00' },
+    { range_text: '10000 – 49999', sign: '+', offset: '0.05' },
+  ]);
+  const [newProdSellSlabs, setNewProdSellSlabs] = useState([
+    { range_text: '50000 – above', sign: '-', offset: '0.00' },
+    { range_text: '10000 – 49999', sign: '-', offset: '0.10' },
+  ]);
+
+  // Add New Client & Group Creation states (WITH 4-Digit PIN)
+  const [ncUsername, setNcUsername] = useState('');
+  const [ncPassword, setNcPassword] = useState('Welcome@123');
+  const [ncConfirm, setNcConfirm] = useState('Welcome@123');
+  const [ncPin, setNcPin] = useState('');
+  const [ncEmail, setNcEmail] = useState('');
+  const [ncPhone, setNcPhone] = useState('');
+  const [ncReferred, setNcReferred] = useState('');
+  const [ncGroup, setNcGroup] = useState(groups[0]?.name || '');
+
+  const [ngName, setNgName] = useState('');
+  const [ngMobile, setNgMobile] = useState('');
+  const [ngEmail, setNgEmail] = useState('');
+  const [ngGroupName, setNgGroupName] = useState('');
+
+  // Upload Token Pool form
+  const [tokDenom, setTokDenom] = useState('');
+  const [tokSerial, setTokSerial] = useState('');
+  const [tokName, setTokName] = useState('');
+  const [tokMobile, setTokMobile] = useState('');
+  const [tokCity, setTokCity] = useState('');
+  const [tokAmount, setTokAmount] = useState('');
+  const [tokRemarks, setTokRemarks] = useState('');
+
+  // Flyers form
+  const [flyTitle, setFlyTitle] = useState('');
+  const [flyChannel, setFlyChannel] = useState('Both');
+  const [flySection, setFlySection] = useState('All Sections');
+  const [flyMessage, setFlyMessage] = useState('');
+
+  // Chat state
+  const [selectedChatClientCode, setSelectedChatClientCode] = useState(clients[0]?.id || '');
+  const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
+  const [adminChatInput, setAdminChatInput] = useState('');
+  const [drawerChatInput, setDrawerChatInput] = useState('');
+
+  // Order dynamic drafts
+  const [replyDrafts, setReplyDrafts] = useState({});
+  const [tokenIssueDrafts, setTokenIssueDrafts] = useState({});
+  const [editingOriginTokenIds, setEditingOriginTokenIds] = useState({});
+
+  // Client & Token management modals
+  const [clientModal, setClientModal] = useState(null); // { mode: 'view'|'edit'|'password'|'pin', client }
+  const [tokenPoolModal, setTokenPoolModal] = useState(null); // { mode: 'view'|'edit', token }
+
+  // Policies edit drafts
+  const [editingTerms, setEditingTerms] = useState(false);
+  const [editingSafety, setEditingSafety] = useState(false);
+  const [termsDraft, setTermsDraft] = useState([]);
+  const [safetyDraft, setSafetyDraft] = useState([]);
+
+  const unreadDtCount = domesticTransfers.filter((d) => d.unreadByAdmin).length;
+  const usdtBuyOrders = buyOrders.filter((o) => o.productId !== 'aed');
+  const aedBuyOrders = buyOrders.filter((o) => o.productId === 'aed');
+  const usdtSellOrders = sellOrders.filter((s) => s.productId !== 'aed');
+  const aedSellOrders = sellOrders.filter((s) => s.productId === 'aed');
+
+  const unreadUsdtSaleCount = usdtBuyOrders.filter((o) => o.unreadByAdmin).length;
+  const unreadAedSaleCount = aedBuyOrders.filter((o) => o.unreadByAdmin).length;
+  const unreadUsdtPurchaseCount = usdtSellOrders.filter((s) => s.unreadByAdmin).length;
+  const unreadAedPurchaseCount = aedSellOrders.filter((s) => s.unreadByAdmin).length;
+  const unreadSaleOrders = buyOrders.filter((o) => o.unreadByAdmin);
+  const unreadSaleCount = unreadSaleOrders.length;
+  const unreadChatCount = chatMessages.filter((m) => m.sender === 'user' && m.unreadByAdmin).length;
+
+  const modules = [
+    { id: 'update-rates', icon: '📈', label: '1. UPDATE RATES', badge: 0 },
+    { id: 'products', icon: '📦', label: '2. PRODUCTS', badge: 0 },
+    { id: 'domestic-transfers', icon: '🚚', label: '3. DOMESTIC TRANSFERS', badge: unreadDtCount },
+    { id: 'usdt-sale', icon: '💰', label: '4. USDT SALE', badge: unreadUsdtSaleCount },
+    { id: 'usdt-purchase', icon: '🛒', label: '5. USDT PURCHASE', badge: unreadUsdtPurchaseCount },
+    { id: 'aed-sale', icon: '🇦🇪', label: '6. AED SALE', badge: unreadAedSaleCount },
+    { id: 'aed-purchase', icon: '💱', label: '7. AED PURCHASE', badge: unreadAedPurchaseCount },
+    { id: 'add-client', icon: '➕', label: '8. ADD NEW CLIENT', badge: 0 },
+    { id: 'clients-list', icon: '👥', label: '9. LIST OF CLIENTS', badge: 0 },
+    { id: 'upload-token', icon: '🎫', label: '10. UPLOAD NEW TOKEN', badge: 0 },
+    { id: 'notice-flyers', icon: '📢', label: '11. NOTICE FLYERS', badge: 0 },
+    { id: 'chatbot-logs', icon: '💬', label: '12. CHATBOT LOGS', badge: unreadChatCount },
+    { id: 'policies', icon: '📜', label: '13. TERMS & WALLET SAFETY', badge: 0 },
+  ];
+
+  const getTokenDraft = (key, item, isBuy) => {
+    if (tokenIssueDrafts[key]) return tokenIssueDrafts[key];
+    if (item.originToken) return item.originToken;
+    return {
+      denomination: '',
+      serial: '',
+      name: '',
+      mobile: '',
+      city: isBuy ? item.indiaPaymentCity || 'Delhi' : item.fromCity || 'Dubai (DXB)',
+      amount: isBuy ? formatINR(item.totalAmount) : item.amountForeign ? `${item.amountForeign} AED` : '',
+      remark: '',
+    };
+  };
+
+  const setTokenField = (key, item, isBuy, field, val) => {
+    const base = getTokenDraft(key, item, isBuy);
+    setTokenIssueDrafts((prev) => ({
+      ...prev,
+      [key]: { ...base, [field]: val },
+    }));
+  };
+
+  const prefillFromOpenPool = (key, item, isBuy) => {
+    const openTok = tokens.find((t) => t.status === 'Open');
+    if (!openTok) {
+      showToast('No Open Tokens left in pool—enter token fields manually.', 'warning');
+      return;
+    }
+    setTokenIssueDrafts((prev) => ({
+      ...prev,
+      [key]: {
+        denomination: openTok.denomination,
+        serial: openTok.serialNumber,
+        name: openTok.name,
+        mobile: openTok.mobile,
+        city: openTok.city,
+        amount: openTok.amount,
+        remark: openTok.remarks,
+      },
+    }));
+    showToast(`Pre-filled from Open Token ${openTok.serialNumber}`, 'info');
+  };
+
+  const renderAdminAedTwoWayTokenSection = (kind, item) => {
+    const isBuy = kind === 'buy';
+    const key = `${kind}-${item.id}`;
+    const tokenDirectionLabel = isBuy ? `${item.indiaPaymentCity || 'Delhi'} Payment Token` : 'DXB Handover Token';
+    const destLabel = isBuy ? item.pickupCity || 'Dubai (DXB)' : item.city || 'India';
+    const isCompleted = item.status === 'Completed Sale' || item.status === 'Completed Purchase';
+    const canIssueToken = Boolean(
+      item.clientAgreed || item.aedConversation?.length > 0 || item.adminNote || item.indiaPaymentCity || !isBuy
+    );
+    const replyState = replyDrafts[key] || { charges: item.charges || '', note: item.adminNote || '' };
+    const tokDraft = getTokenDraft(key, item, isBuy);
+
+    return (
+      <div className="space-y-2.5 pt-1">
+        {isBuy && (
+          <div className="p-2 rounded-xl bg-amber-50 border border-amber-300 text-navy-950 flex flex-wrap justify-between items-center gap-2">
+            <span>
+              📍 <strong>Client India Payment City:</strong>{' '}
+              {item.indiaPaymentCity ? (
+                <>
+                  <span className="text-emerald-800 font-bold">{item.indiaPaymentCity}</span>
+                  {item.clientCityNote ? ` (${item.clientCityNote})` : ''}
+                </>
+              ) : (
+                <span className="text-rose-700 font-bold">Not confirmed yet (Rates are Ex-Delhi)</span>
+              )}
+            </span>
+          </div>
+        )}
+
+        {item.aedConversation?.length > 0 && (
+          <div className="p-2.5 rounded-xl bg-white border border-slate-200 space-y-1 max-h-28 overflow-y-auto">
+            <div className="font-bold text-navy-900 text-[11px]">💬 Conversation Log:</div>
+            {item.aedConversation.map((m, idx) => (
+              <div
+                key={idx}
+                className={`px-2 py-1 rounded text-[11px] ${
+                  m.sender === 'Admin' ? 'bg-amber-50 text-navy-950 font-semibold' : 'bg-sky-50 text-sky-950'
+                }`}
+              >
+                <strong>{m.sender}:</strong> {m.text}
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end bg-slate-50 p-2.5 rounded-xl border">
+          <div>
+            <label className="block font-semibold mb-1">Extra Charges (INR)</label>
+            <input
+              value={replyState.charges}
+              onChange={(e) => setReplyDrafts((p) => ({ ...p, [key]: { ...replyState, charges: e.target.value } }))}
+              placeholder="e.g., ₹0 (Delhi) / ₹1,500"
+              className="w-full px-3 py-1.5 border rounded-xl bg-white"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Reply / Note from Admin</label>
+            <input
+              value={replyState.note}
+              onChange={(e) => setReplyDrafts((p) => ({ ...p, [key]: { ...replyState, note: e.target.value } }))}
+              placeholder="Ask city in India (Ex-Delhi) or reply..."
+              className="w-full px-3 py-1.5 border rounded-xl bg-white"
+            />
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {isBuy && (
+              <button
+                onClick={() =>
+                  onReplyBuyOrder(item.id, { charges: replyState.charges, admin_note: '', quick_ask_city: true })
+                }
+                className="px-3 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 font-bold border border-amber-300"
+              >
+                ⚡ Ask City (Ex-Delhi)
+              </button>
+            )}
+            <button
+              onClick={() =>
+                isBuy
+                  ? onReplyBuyOrder(item.id, { charges: replyState.charges, admin_note: replyState.note, quick_ask_city: false })
+                  : onReplySellOrder(item.id, { charges: replyState.charges, admin_note: replyState.note, quick_ask_city: false })
+              }
+              className="flex-1 px-4 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold"
+            >
+              Send Admin Reply
+            </button>
+          </div>
+        </div>
+
+        {canIssueToken ? (
+          <>
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+              {item.originToken && !editingOriginTokenIds[key] ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">✔ SENT</span>
+                    <span className="font-bold text-navy-900">{tokenDirectionLabel}:</span>
+                    <span className="font-mono font-bold">{item.originToken.serial}</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      onClick={() =>
+                        onOpenTokenModal({ title: `${tokenDirectionLabel} (${item.id})`, token: item.originToken })
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 font-bold"
+                    >
+                      View
+                    </button>
+                    <button
+                      onClick={() =>
+                        shareTokenTextViaWhatsApp(
+                          format7FieldTokenText(item.originToken),
+                          `${tokenDirectionLabel} (${item.id})`,
+                          showToast
+                        )
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold"
+                    >
+                      📲 Share via WhatsApp
+                    </button>
+                    <button
+                      onClick={() => setEditingOriginTokenIds((p) => ({ ...p, [key]: true }))}
+                      className="px-2.5 py-1 rounded-lg bg-navy-900 text-gold-300 font-bold"
+                    >
+                      Edit
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="flex flex-wrap justify-between items-center gap-2">
+                    <span className="font-bold text-navy-900">Issue 7-Field {tokenDirectionLabel}</span>
+                    <button
+                      onClick={() => prefillFromOpenPool(key, item, isBuy)}
+                      className="px-2.5 py-1 rounded-lg bg-navy-900 text-gold-300 font-bold text-[11px]"
+                    >
+                      Pre-fill from Open Token Pool
+                    </button>
+                  </div>
+                  <div className="space-y-1.5 max-w-md">
+                    <input
+                      value={tokDraft.denomination}
+                      onChange={(e) => setTokenField(key, item, isBuy, 'denomination', e.target.value)}
+                      placeholder="1. Denomination (e.g., ₹10 / AED 5 Note)"
+                      className="w-full px-3 py-1.5 border rounded-lg bg-white"
+                    />
+                    <input
+                      value={tokDraft.serial}
+                      onChange={(e) => setTokenField(key, item, isBuy, 'serial', e.target.value)}
+                      placeholder="2. Serial Number"
+                      className="w-full px-3 py-1.5 border rounded-lg bg-white font-mono"
+                    />
+                    <input
+                      value={tokDraft.name}
+                      onChange={(e) => setTokenField(key, item, isBuy, 'name', e.target.value)}
+                      placeholder="3. Name"
+                      className="w-full px-3 py-1.5 border rounded-lg bg-white"
+                    />
+                    <input
+                      value={tokDraft.mobile}
+                      onChange={(e) => setTokenField(key, item, isBuy, 'mobile', e.target.value)}
+                      placeholder="4. Mobile Number"
+                      className="w-full px-3 py-1.5 border rounded-lg bg-white"
+                    />
+                    <input
+                      value={tokDraft.city}
+                      onChange={(e) => setTokenField(key, item, isBuy, 'city', e.target.value)}
+                      placeholder="5. City"
+                      className="w-full px-3 py-1.5 border rounded-lg bg-white"
+                    />
+                    <input
+                      value={tokDraft.amount}
+                      onChange={(e) => setTokenField(key, item, isBuy, 'amount', e.target.value)}
+                      placeholder="6. Amount"
+                      className="w-full px-3 py-1.5 border rounded-lg bg-white"
+                    />
+                    <input
+                      value={tokDraft.remark}
+                      onChange={(e) => setTokenField(key, item, isBuy, 'remark', e.target.value)}
+                      placeholder="7. Remark"
+                      className="w-full px-3 py-1.5 border rounded-lg bg-white"
+                    />
+                    <button
+                      onClick={async () => {
+                        const ok = isBuy
+                          ? await onIssueBuyToken(item.id, tokDraft)
+                          : await onIssueSellToken(item.id, tokDraft);
+                        if (ok) setEditingOriginTokenIds((p) => ({ ...p, [key]: false }));
+                      }}
+                      className="px-4 py-2 rounded-xl gold-gradient text-navy-950 font-bold"
+                    >
+                      Approve &amp; Issue Token to Client
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2">
+                <div className="font-bold text-navy-900">Client Paid Token Photo:</div>
+                {item.paymentReceiptUploaded ? (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-2 rounded-lg border">
+                      <span className="font-mono truncate">✔ {item.paymentReceiptFileName}</span>
+                      <div className="flex flex-wrap gap-1">
+                        <button
+                          onClick={() =>
+                            onOpenPhotoModal({
+                              title: `Client Paid Token (${item.id})`,
+                              subtitle: `Uploaded by ${item.clientName}`,
+                              fileName: item.paymentReceiptFileName,
+                              previewUrl: item.paymentReceiptPreviewUrl,
+                            })
+                          }
+                          className="px-2 py-1 rounded bg-navy-900 text-gold-300 font-bold"
+                        >
+                          🔍 View
+                        </button>
+                        <button
+                          onClick={() =>
+                            downloadTokenOrProofImage(
+                              item.paymentReceiptFileName || `Paid_Token_${item.id}.png`,
+                              item.paymentReceiptPreviewUrl,
+                              `Client Paid Token (${item.id})`,
+                              `Uploaded by ${item.clientName}`,
+                              showToast
+                            )
+                          }
+                          className="px-2 py-1 rounded gold-gradient text-navy-950 font-bold"
+                        >
+                          ⬇️ Download
+                        </button>
+                        <button
+                          onClick={() =>
+                            shareTokenOrProofViaWhatsApp(
+                              `Client Paid Token (${item.id})`,
+                              `Uploaded by ${item.clientName}`,
+                              item.paymentReceiptFileName || `Paid_Token_${item.id}.png`,
+                              item.paymentReceiptPreviewUrl,
+                              showToast
+                            )
+                          }
+                          className="px-2 py-1 rounded bg-emerald-600 text-white font-bold"
+                        >
+                          📲 Share via WhatsApp
+                        </button>
+                      </div>
+                    </div>
+                    {!item.paymentConfirmedByAdmin ? (
+                      <button
+                        onClick={() =>
+                          isBuy ? onConfirmBuyPayment(item.id) : onConfirmSellReceipt(item.id)
+                        }
+                        className="w-full py-1.5 rounded-lg bg-emerald-600 text-white font-bold"
+                      >
+                        ✔ Satisfied &amp; Confirm Token Image Payment
+                      </button>
+                    ) : (
+                      <div className="text-emerald-800 font-bold">✔ Payment Confirmed by Admin</div>
+                    )}
+                  </>
+                ) : (
+                  <div className="text-slate-500">⏳ Awaiting client paid token photo...</div>
+                )}
+              </div>
+
+              <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
+                <div className="font-bold text-navy-900">Client Receiving Token ({destLabel}):</div>
+                {item.destinationToken ? (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-2 rounded-lg border">
+                      <span className="font-mono font-bold truncate">
+                        {item.destinationToken.serial} ({item.destinationToken.name})
+                      </span>
+                      <button
+                        onClick={() =>
+                          onOpenTokenModal({
+                            title: `Client Receiving Token (${item.id})`,
+                            token: item.destinationToken,
+                          })
+                        }
+                        className="px-2.5 py-1 rounded bg-navy-900 text-gold-300 font-bold shrink-0"
+                      >
+                        View 7 Fields
+                      </button>
+                    </div>
+                    <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
+                      <label className="px-3 py-1.5 rounded-lg gold-gradient text-navy-950 font-bold text-[11px] cursor-pointer inline-flex items-center gap-1">
+                        <span>🖼️ Upload Token Image</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) isBuy ? onUploadBuyReceivedPhoto(item.id, f) : onUploadSellReceivedPhoto(item.id, f);
+                          }}
+                          className="hidden"
+                        />
+                      </label>
+                      {item.adminReceivedTokenPhotoName && (
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono text-emerald-800 font-bold text-[11px]">
+                            ✔ {item.adminReceivedTokenPhotoName}
+                          </span>
+                          <button
+                            onClick={() =>
+                              onOpenPhotoModal({
+                                title: `Uploaded Token Image (${item.id})`,
+                                subtitle: 'Uploaded by Admin Desk',
+                                fileName: item.adminReceivedTokenPhotoName,
+                                previewUrl: item.adminReceivedTokenPhotoUrl,
+                              })
+                            }
+                            className="px-2 py-0.5 rounded bg-navy-900 text-gold-300 font-bold text-[10px]"
+                          >
+                            🔍 View
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-slate-500">⏳ Client has not submitted receiving token yet.</div>
+                )}
+              </div>
+            </div>
+
+            {item.paymentReceiptUploaded && item.paymentConfirmedByAdmin && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {!item.officeIntimated && !isCompleted && (
+                  <button
+                    onClick={() => (isBuy ? onIntimateBuyOffice(item.id) : onIntimateSellOffice(item.id))}
+                    className="px-3.5 py-1.5 rounded-xl bg-blue-600 text-white font-bold"
+                  >
+                    📞 Intimate {destLabel} Office to Pay on Token
+                  </button>
+                )}
+                {!isCompleted ? (
+                  <label className="px-3.5 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold cursor-pointer inline-flex items-center gap-1 shadow">
+                    <span>📤 Upload {isBuy ? 'AED' : 'INR'} Token Image &amp; Move to Completed</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) isBuy ? onCompleteBuyOrder(item.id, f) : onCompleteSellOrder(item.id, f);
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-emerald-700 font-bold">
+                      🎉 Completed ({item.deliveryScreenshotFileName || 'Proof Uploaded'})
+                    </span>
+                    <button
+                      onClick={() =>
+                        onOpenPhotoModal({
+                          title: `Completed Token Proof (${item.id})`,
+                          subtitle: 'AED Settlement Completed',
+                          fileName: item.deliveryScreenshotFileName || `delivery_proof_${item.id}.png`,
+                          previewUrl: item.deliveryScreenshotPreviewUrl,
+                        })
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-navy-900 text-gold-300 font-bold text-[11px]"
+                    >
+                      🔍 View
+                    </button>
+                    <button
+                      onClick={() =>
+                        shareTokenOrProofViaWhatsApp(
+                          `Completed Token Proof (${item.id})`,
+                          'AED Settlement Completed',
+                          item.deliveryScreenshotFileName || `delivery_proof_${item.id}.png`,
+                          item.deliveryScreenshotPreviewUrl,
+                          showToast
+                        )
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold text-[11px]"
+                    >
+                      📲 Share via WhatsApp
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="text-slate-500 italic">Send a reply / Ex-Delhi city check to client above to proceed...</div>
+        )}
+      </div>
+    );
+  };
+
+  const activeDrawerClient = clients.find((c) => c.id === selectedChatClientCode) || clients[0];
+  const activeDrawerMsgs = activeDrawerClient
+    ? chatMessages.filter((m) => !m.clientId || m.clientId === activeDrawerClient.id)
+    : [];
+
+  return (
+    <div className="flex-1 flex flex-col lg:flex-row bg-slate-100 relative">
+      {/* Left Admin Sidebar */}
+      <aside className="w-full lg:w-64 bg-navy-950 text-white border-r border-gold-500/30 p-3 shrink-0 flex flex-col">
+        <div className="px-2.5 py-2 mb-2 border-b border-gold-500/20 flex items-center justify-between gap-2">
+          <div>
+            <div className="text-xs font-bold text-gold-400 uppercase tracking-wider">S$TT Admin Control</div>
+            <div className="text-[11px] text-slate-400">All 13 Management Modules</div>
+          </div>
+          <button
+            onClick={() => setActiveModule('update-rates')}
+            className={`px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition flex items-center gap-1 border shrink-0 ${
+              activeModule === 'update-rates'
+                ? 'gold-gradient text-navy-950 border-gold-300 shadow'
+                : 'bg-navy-800 hover:bg-navy-700 text-gold-300 border-gold-500/40'
+            }`}
+          >
+            <span>🏠</span>
+            <span>Home</span>
+          </button>
+        </div>
+        <nav className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-1 gap-1 flex-1">
+          {modules.map((m) => (
+            <button
+              key={m.id}
+              onClick={() => {
+                setActiveModule(m.id);
+                if (m.id === 'chatbot-logs' && selectedChatClientCode) {
+                  onMarkChatRead(selectedChatClientCode);
+                }
+              }}
+              className={`text-left px-3 py-2.5 rounded-xl text-xs font-bold uppercase transition flex items-center justify-between gap-2 ${
+                activeModule === m.id
+                  ? 'gold-gradient text-navy-950 font-extrabold shadow'
+                  : 'text-slate-200 hover:bg-navy-800'
+              }`}
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <span>{m.icon}</span>
+                <span className="truncate uppercase">{m.label}</span>
+              </span>
+              {m.badge > 0 && (
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold shrink-0 inline-flex items-center gap-1 ${
+                    activeModule === m.id ? 'bg-navy-950 text-gold-300' : 'bg-rose-600 text-white animate-pulse'
+                  }`}
+                >
+                  <span>🔔</span>
+                  <span>{m.badge}</span>
+                </span>
+              )}
+            </button>
+          ))}
+        </nav>
+
+        <div className="pt-3 mt-3 border-t border-gold-500/20">
+          <button
+            onClick={onLogout}
+            className="w-full py-2 rounded-xl bg-rose-950/80 hover:bg-rose-900 text-rose-200 border border-rose-500/40 text-xs font-bold"
+          >
+            🚪 Admin Sign Out
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <section className="flex-1 p-4 sm:p-6 overflow-y-auto">
+        <div className="max-w-5xl mx-auto space-y-4">
+          {unreadSaleCount > 0 && (
+            <div className="bg-amber-50 border-2 border-gold-500 rounded-2xl p-3.5 shadow-lg flex flex-wrap items-center justify-between gap-3 golden-blink">
+              <div className="flex items-center gap-3">
+                <span className="w-10 h-10 rounded-xl bg-rose-600 text-white flex items-center justify-center text-lg shadow animate-bounce shrink-0">
+                  🔔
+                </span>
+                <div>
+                  <div className="text-xs font-extrabold uppercase tracking-wider text-rose-700">
+                    Immediate Sale Notification ({unreadSaleCount} New {unreadSaleCount === 1 ? 'Sale' : 'Sales'})
+                  </div>
+                  <div className="text-xs text-navy-950 font-semibold mt-0.5">
+                    Latest: <strong>{unreadSaleOrders[0].clientName}</strong> placed{' '}
+                    <strong>{unreadSaleOrders[0].id}</strong> ({unreadSaleOrders[0].productName} •{' '}
+                    {formatINR(unreadSaleOrders[0].totalAmount)})
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setActiveModule(unreadSaleOrders[0].productId === 'aed' ? 'aed-sale' : 'usdt-sale')}
+                  className="px-4 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold text-xs shadow"
+                >
+                  Open {unreadSaleOrders[0].productId === 'aed' ? 'AED Sale' : 'USDT Sale'} ({unreadSaleCount}) →
+                </button>
+                <button
+                  onClick={onDismissBuyAlerts}
+                  className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold text-xs"
+                >
+                  ✔ Dismiss Alert
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 1. UPDATE RATES */}
+          {activeModule === 'update-rates' && (
+            <div className="space-y-4">
+              <h2 className="text-xl font-bold text-navy-900 uppercase">
+                1. UPDATE RATES (Live Rate &amp; Suspension Control)
+              </h2>
+              <div className="space-y-3">
+                {products.map((p) => {
+                  const draft = rateDrafts[p.id] || {
+                    buy: p.baseBuyRate,
+                    sell: p.baseSellRate,
+                  };
+                  return (
+                    <div
+                      key={p.id}
+                      className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs"
+                    >
+                      <div>
+                        <div className="font-bold text-navy-900 text-sm">{p.name}</div>
+                        <div className="text-slate-500">Robot slabs auto-recalculate on save</div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div>
+                          <span className="block text-[10px] font-bold text-slate-500 uppercase">BUY</span>
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={draft.buy}
+                            onChange={(e) =>
+                              setRateDrafts((r) => ({ ...r, [p.id]: { ...draft, buy: e.target.value } }))
+                            }
+                            className="w-24 px-2.5 py-1.5 border rounded-xl font-mono font-bold"
+                          />
+                        </div>
+                        <div>
+                          <span className="block text-[10px] font-bold text-slate-500 uppercase">SELL</span>
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={draft.sell}
+                            onChange={(e) =>
+                              setRateDrafts((r) => ({ ...r, [p.id]: { ...draft, sell: e.target.value } }))
+                            }
+                            className="w-24 px-2.5 py-1.5 border rounded-xl font-mono font-bold"
+                          />
+                        </div>
+                        <button
+                          onClick={() =>
+                            onUpdateProductRates(p.id, Number(draft.buy), Number(draft.sell))
+                          }
+                          className="px-3.5 py-2 rounded-xl gold-gradient text-navy-950 font-bold mt-3"
+                        >
+                          Update Live
+                        </button>
+                        <button
+                          onClick={() => onToggleProductSuspend(p.id, 'buy_suspended')}
+                          className={`px-3 py-2 rounded-xl font-bold mt-3 border ${
+                            p.buySuspended
+                              ? 'bg-rose-600 text-white border-rose-700'
+                              : 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                          }`}
+                        >
+                          {p.buySuspended
+                            ? '⛔ Rates Suspended (Click to Resume)'
+                            : '● Rates Live (Click to Suspend)'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 2. PRODUCTS */}
+          {activeModule === 'products' && (
+            <div className="space-y-5">
+              <h2 className="text-xl font-bold text-navy-900 uppercase">
+                2. PRODUCTS (Slabs, Robot Settings &amp; Live Control)
+              </h2>
+              <div className="space-y-2.5">
+                {products.map((p) => {
+                  const isExpanded = expandedProductId === p.id;
+                  const isEditing = editingProductId === p.id && editProdDraft;
+                  return (
+                    <div
+                      key={p.id}
+                      className={`bg-white rounded-2xl border ${
+                        isExpanded ? 'border-gold-500' : 'border-slate-200'
+                      } shadow-sm overflow-hidden text-xs`}
+                    >
+                      <div className="p-3.5 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
+                        <button
+                          onClick={() => {
+                            setExpandedProductId(isExpanded ? null : p.id);
+                            setEditingProductId(null);
+                            setEditProdDraft(null);
+                          }}
+                          className="flex items-center gap-2 text-left font-bold text-navy-900 text-sm"
+                        >
+                          <span>{isExpanded ? '▼' : '▶'}</span>
+                          <span>{p.name}</span>
+                          <span className="text-[11px] font-normal text-slate-500">
+                            ({p.buySlabs.length} BUY Slabs • {p.sellSlabs.length} SELL Slabs — Click to view)
+                          </span>
+                        </button>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full font-bold ${
+                              p.isLive ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                            }`}
+                          >
+                            {p.isLive ? '● LIVE' : '● SUSPENDED'}
+                          </span>
+                          <button
+                            onClick={() => onToggleProductSuspend(p.id, 'is_live')}
+                            className={`px-3 py-1 rounded-xl font-bold border ${
+                              p.isLive
+                                ? 'bg-rose-50 text-rose-800 border-rose-300 hover:bg-rose-100'
+                                : 'gold-gradient text-navy-950 border-gold-500'
+                            }`}
+                          >
+                            {p.isLive ? 'Suspend / Hide' : 'Go Live'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {isExpanded && (
+                        <div className="p-4 border-t space-y-4">
+                          <div className="flex justify-between items-center">
+                            <div className="font-bold text-navy-900">
+                              Configured Slabs &amp; Automated Robot Offsets
+                            </div>
+                            {!isEditing ? (
+                              <button
+                                onClick={() => {
+                                  setEditingProductId(p.id);
+                                  setEditProdDraft({
+                                    name: p.name,
+                                    baseBuyRate: p.baseBuyRate,
+                                    baseSellRate: p.baseSellRate,
+                                    buySlabs: p.buySlabs.map((s) => ({ ...s })),
+                                    sellSlabs: p.sellSlabs.map((s) => ({ ...s })),
+                                  });
+                                }}
+                                className="px-3 py-1.5 rounded-xl bg-navy-900 text-gold-300 font-bold"
+                              >
+                                ✏️ Edit Slabs &amp; Robot
+                              </button>
+                            ) : (
+                              <div className="flex gap-1.5">
+                                <button
+                                  onClick={async () => {
+                                    await onSaveEditedProduct(p.id, editProdDraft);
+                                    setEditingProductId(null);
+                                    setEditProdDraft(null);
+                                  }}
+                                  className="px-3 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold"
+                                >
+                                  Save Changes
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    setEditingProductId(null);
+                                    setEditProdDraft(null);
+                                  }}
+                                  className="px-3 py-1.5 rounded-xl bg-slate-100 font-semibold"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          {isEditing && (
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-3 rounded-xl bg-slate-50 border">
+                              <div>
+                                <label className="font-semibold">Product Name</label>
+                                <input
+                                  value={editProdDraft.name}
+                                  onChange={(e) => setEditProdDraft((d) => ({ ...d, name: e.target.value }))}
+                                  className="w-full px-2.5 py-1.5 border rounded-lg bg-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="font-semibold uppercase">BUY Rate</label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  value={editProdDraft.baseBuyRate}
+                                  onChange={(e) => setEditProdDraft((d) => ({ ...d, baseBuyRate: e.target.value }))}
+                                  className="w-full px-2.5 py-1.5 border rounded-lg bg-white font-mono"
+                                />
+                              </div>
+                              <div>
+                                <label className="font-semibold uppercase">SELL Rate</label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  value={editProdDraft.baseSellRate}
+                                  onChange={(e) => setEditProdDraft((d) => ({ ...d, baseSellRate: e.target.value }))}
+                                  className="w-full px-2.5 py-1.5 border rounded-lg bg-white font-mono"
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div className="space-y-1.5">
+                              <div className="flex justify-between items-center font-bold text-navy-900 uppercase">
+                                <span>BUY SLABS (₹{Number(p.baseBuyRate).toFixed(2)})</span>
+                                {isEditing && (
+                                  <button
+                                    onClick={() =>
+                                      setEditProdDraft((d) => ({
+                                        ...d,
+                                        buySlabs: [
+                                          ...d.buySlabs,
+                                          {
+                                            label: `SLAB ${d.buySlabs.length + 1}`,
+                                            min: 100,
+                                            max: 499,
+                                            rangeText: '100 – 499',
+                                            offset: 0.1,
+                                          },
+                                        ],
+                                      }))
+                                    }
+                                    className="text-[11px] px-2 py-0.5 rounded bg-navy-900 text-gold-300"
+                                  >
+                                    + Add Slab
+                                  </button>
+                                )}
+                              </div>
+                              {(isEditing ? editProdDraft.buySlabs : p.buySlabs).map((s, idx) => (
+                                <div
+                                  key={s.id || idx}
+                                  className="p-2 rounded-lg bg-slate-50 border flex items-center justify-between gap-2"
+                                >
+                                  {isEditing ? (
+                                    <>
+                                      <input
+                                        value={s.rangeText}
+                                        onChange={(e) => {
+                                          const next = [...editProdDraft.buySlabs];
+                                          next[idx] = { ...next[idx], rangeText: e.target.value };
+                                          setEditProdDraft((d) => ({ ...d, buySlabs: next }));
+                                        }}
+                                        className="flex-1 px-2 py-1 border rounded bg-white"
+                                      />
+                                      <select
+                                        value={Number(s.offset) >= 0 ? '+' : '-'}
+                                        onChange={(e) => {
+                                          const next = [...editProdDraft.buySlabs];
+                                          const mag = Math.abs(Number(next[idx].offset) || 0);
+                                          next[idx] = { ...next[idx], offset: e.target.value === '-' ? -mag : mag };
+                                          setEditProdDraft((d) => ({ ...d, buySlabs: next }));
+                                        }}
+                                        className="px-1.5 py-1 border rounded bg-white font-bold"
+                                      >
+                                        <option value="+">+ Plus</option>
+                                        <option value="-">- Minus</option>
+                                      </select>
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        value={Math.abs(Number(s.offset) || 0)}
+                                        onChange={(e) => {
+                                          const next = [...editProdDraft.buySlabs];
+                                          const sign = Number(next[idx].offset) < 0 ? -1 : 1;
+                                          next[idx] = {
+                                            ...next[idx],
+                                            offset: sign * Math.abs(parseFloat(e.target.value) || 0),
+                                          };
+                                          setEditProdDraft((d) => ({ ...d, buySlabs: next }));
+                                        }}
+                                        className="w-16 px-2 py-1 border rounded bg-white font-mono"
+                                      />
+                                    </>
+                                  ) : (
+                                    <>
+                                      <span>
+                                        <strong>{s.label}:</strong> {s.rangeText}
+                                      </span>
+                                      <span className="font-mono font-bold text-emerald-700">
+                                        {s.offset >= 0 ? '+' : ''}
+                                        {Number(s.offset).toFixed(2)} → ₹{getSlabEffectiveRate(p, s, false).toFixed(2)}
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+
+                            <div className="space-y-1.5">
+                              <div className="flex justify-between items-center font-bold text-navy-900 uppercase">
+                                <span>SELL SLABS (₹{Number(p.baseSellRate).toFixed(2)})</span>
+                                {isEditing && (
+                                  <button
+                                    onClick={() =>
+                                      setEditProdDraft((d) => ({
+                                        ...d,
+                                        sellSlabs: [
+                                          ...d.sellSlabs,
+                                          {
+                                            label: `SLAB ${d.sellSlabs.length + 1}`,
+                                            min: 100,
+                                            max: 9999,
+                                            rangeText: '100 – 9,999',
+                                            offset: -0.1,
+                                          },
+                                        ],
+                                      }))
+                                    }
+                                    className="text-[11px] px-2 py-0.5 rounded bg-navy-900 text-gold-300"
+                                  >
+                                    + Add Slab
+                                  </button>
+                                )}
+                              </div>
+                              {(isEditing ? editProdDraft.sellSlabs : p.sellSlabs).map((s, idx) => (
+                                <div
+                                  key={s.id || idx}
+                                  className="p-2 rounded-lg bg-slate-50 border flex items-center justify-between gap-2"
+                                >
+                                  {isEditing ? (
+                                    <>
+                                      <input
+                                        value={s.rangeText}
+                                        onChange={(e) => {
+                                          const next = [...editProdDraft.sellSlabs];
+                                          next[idx] = { ...next[idx], rangeText: e.target.value };
+                                          setEditProdDraft((d) => ({ ...d, sellSlabs: next }));
+                                        }}
+                                        className="flex-1 px-2 py-1 border rounded bg-white"
+                                      />
+                                      <select
+                                        value={Number(s.offset) >= 0 ? '+' : '-'}
+                                        onChange={(e) => {
+                                          const next = [...editProdDraft.sellSlabs];
+                                          const mag = Math.abs(Number(next[idx].offset) || 0);
+                                          next[idx] = { ...next[idx], offset: e.target.value === '-' ? -mag : mag };
+                                          setEditProdDraft((d) => ({ ...d, sellSlabs: next }));
+                                        }}
+                                        className="px-1.5 py-1 border rounded bg-white font-bold"
+                                      >
+                                        <option value="+">+ Plus</option>
+                                        <option value="-">- Minus</option>
+                                      </select>
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        value={Math.abs(Number(s.offset) || 0)}
+                                        onChange={(e) => {
+                                          const next = [...editProdDraft.sellSlabs];
+                                          const sign = Number(next[idx].offset) < 0 ? -1 : 1;
+                                          next[idx] = {
+                                            ...next[idx],
+                                            offset: sign * Math.abs(parseFloat(e.target.value) || 0),
+                                          };
+                                          setEditProdDraft((d) => ({ ...d, sellSlabs: next }));
+                                        }}
+                                        className="w-16 px-2 py-1 border rounded bg-white font-mono"
+                                      />
+                                    </>
+                                  ) : (
+                                    <>
+                                      <span>
+                                        <strong>{s.label}:</strong> {s.rangeText}
+                                      </span>
+                                      <span className="font-mono font-bold text-navy-900">
+                                        {s.offset >= 0 ? '+' : ''}
+                                        {Number(s.offset).toFixed(2)} → ₹{getSlabEffectiveRate(p, s, true).toFixed(2)}
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="bg-white rounded-2xl border border-gold-500/40 p-5 shadow-sm space-y-3 text-xs">
+                <h3 className="text-base font-bold text-navy-900 border-b pb-2">
+                  Add New Product (Custom Slabs + Plus/Minus Robot)
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block font-semibold mb-1">Product Name</label>
+                    <input
+                      value={newProdName}
+                      onChange={(e) => setNewProdName(e.target.value)}
+                      placeholder="e.g., Euro Gold"
+                      className="w-full px-3 py-2 border rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1 uppercase">BUY Rate (₹)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={newProdBuy}
+                      onChange={(e) => setNewProdBuy(e.target.value)}
+                      className="w-full px-3 py-2 border rounded-xl font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1 uppercase">SELL Rate (₹)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={newProdSell}
+                      onChange={(e) => setNewProdSell(e.target.value)}
+                      className="w-full px-3 py-2 border rounded-xl font-mono"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between items-center font-bold uppercase">
+                      <span>BUY Slabs (Qty / Robot +/-)</span>
+                      <button
+                        onClick={() =>
+                          setNewProdBuySlabs((s) => [...s, { range_text: '100 – 999', sign: '+', offset: '0.10' }])
+                        }
+                        className="px-2 py-0.5 rounded bg-navy-900 text-gold-300"
+                      >
+                        + Slab
+                      </button>
+                    </div>
+                    {newProdBuySlabs.map((s, idx) => (
+                      <div key={idx} className="flex gap-1.5">
+                        <input
+                          value={s.range_text}
+                          onChange={(e) => {
+                            const n = [...newProdBuySlabs];
+                            n[idx] = { ...n[idx], range_text: e.target.value };
+                            setNewProdBuySlabs(n);
+                          }}
+                          className="flex-1 px-2.5 py-1.5 border rounded-lg"
+                        />
+                        <select
+                          value={s.sign}
+                          onChange={(e) => {
+                            const n = [...newProdBuySlabs];
+                            n[idx] = { ...n[idx], sign: e.target.value };
+                            setNewProdBuySlabs(n);
+                          }}
+                          className="px-2 py-1.5 border rounded-lg font-bold"
+                        >
+                          <option value="+">+ Plus</option>
+                          <option value="-">- Minus</option>
+                        </select>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={s.offset}
+                          onChange={(e) => {
+                            const n = [...newProdBuySlabs];
+                            n[idx] = { ...n[idx], offset: e.target.value };
+                            setNewProdBuySlabs(n);
+                          }}
+                          className="w-20 px-2 py-1.5 border rounded-lg font-mono"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between items-center font-bold uppercase">
+                      <span>SELL Slabs (Qty / Robot +/-)</span>
+                      <button
+                        onClick={() =>
+                          setNewProdSellSlabs((s) => [...s, { range_text: '100 – 999', sign: '-', offset: '0.15' }])
+                        }
+                        className="px-2 py-0.5 rounded bg-navy-900 text-gold-300"
+                      >
+                        + Slab
+                      </button>
+                    </div>
+                    {newProdSellSlabs.map((s, idx) => (
+                      <div key={idx} className="flex gap-1.5">
+                        <input
+                          value={s.range_text}
+                          onChange={(e) => {
+                            const n = [...newProdSellSlabs];
+                            n[idx] = { ...n[idx], range_text: e.target.value };
+                            setNewProdSellSlabs(n);
+                          }}
+                          className="flex-1 px-2.5 py-1.5 border rounded-lg"
+                        />
+                        <select
+                          value={s.sign}
+                          onChange={(e) => {
+                            const n = [...newProdSellSlabs];
+                            n[idx] = { ...n[idx], sign: e.target.value };
+                            setNewProdSellSlabs(n);
+                          }}
+                          className="px-2 py-1.5 border rounded-lg font-bold"
+                        >
+                          <option value="+">+ Plus</option>
+                          <option value="-">- Minus</option>
+                        </select>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={s.offset}
+                          onChange={(e) => {
+                            const n = [...newProdSellSlabs];
+                            n[idx] = { ...n[idx], offset: e.target.value };
+                            setNewProdSellSlabs(n);
+                          }}
+                          className="w-20 px-2 py-1.5 border rounded-lg font-mono"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <button
+                  onClick={async () => {
+                    if (!newProdName.trim()) {
+                      showToast('⚠️ Please enter a Product Name.', 'error');
+                      return;
+                    }
+                    const ok = await onCreateProduct({
+                      name: newProdName.trim(),
+                      base_buy_rate: parseFloat(newProdBuy) || 100,
+                      base_sell_rate: parseFloat(newProdSell) || 99,
+                      buy_slabs: newProdBuySlabs.map((s) => ({
+                        min_qty: 1,
+                        max_qty: 999999999,
+                        range_text: s.range_text,
+                        offset_value: (s.sign === '-' ? -1 : 1) * Math.abs(parseFloat(s.offset) || 0),
+                      })),
+                      sell_slabs: newProdSellSlabs.map((s) => ({
+                        min_qty: 1,
+                        max_qty: 999999999,
+                        range_text: s.range_text,
+                        offset_value: (s.sign === '-' ? -1 : 1) * Math.abs(parseFloat(s.offset) || 0),
+                      })),
+                    });
+                    if (ok) setNewProdName('');
+                  }}
+                  className="px-5 py-2.5 rounded-xl gold-gradient text-navy-950 font-bold shadow"
+                >
+                  Save &amp; Go Live
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 3. DOMESTIC TRANSFERS */}
+          {activeModule === 'domestic-transfers' && (
+            <div className="space-y-4">
+              <h2 className="text-xl font-bold text-navy-900 uppercase">
+                3. DOMESTIC TRANSFERS ({domesticTransfers.length} Inquiries)
+              </h2>
+              <div className="space-y-4">
+                {domesticTransfers.map((item) => {
+                  const dtKey = `dt-${item.id}`;
+                  const dtReply = replyDrafts[dtKey] || { charges: item.charges || '', note: item.adminNote || '' };
+                  const dtTok = getTokenDraft(dtKey, item, false);
+                  return (
+                    <div
+                      key={item.id}
+                      className={`bg-white rounded-2xl border ${
+                        item.unreadByAdmin ? 'border-rose-400' : 'border-slate-200'
+                      } p-4 shadow-sm space-y-3 text-xs`}
+                    >
+                      <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-2">
+                        <div>
+                          <span className="font-mono font-bold px-2 py-0.5 rounded bg-navy-900 text-gold-300">
+                            {item.id}
+                          </span>
+                          <strong className="text-sm text-navy-900 ml-1">{item.clientName}</strong>:{' '}
+                          <span className="font-bold text-navy-800">
+                            {item.fromCity} → {item.toCity}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {item.amountInr > 0 && (
+                            <span className="px-2.5 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 font-bold">
+                              Amount: {formatINR(item.amountInr)}
+                            </span>
+                          )}
+                          {item.weightKg && (
+                            <span className="px-2.5 py-0.5 rounded-lg bg-amber-50 text-amber-900 font-bold">
+                              Weight: {item.weightKg}
+                            </span>
+                          )}
+                          <span className="px-2.5 py-0.5 rounded-full bg-navy-900 text-gold-300 font-bold">
+                            {item.status}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+                        <div>
+                          <label className="block font-semibold mb-1">Charges (INR)</label>
+                          <input
+                            value={dtReply.charges}
+                            onChange={(e) =>
+                              setReplyDrafts((p) => ({ ...p, [dtKey]: { ...dtReply, charges: e.target.value } }))
+                            }
+                            placeholder="e.g., ₹1,250"
+                            className="w-full px-3 py-1.5 border rounded-xl"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold mb-1">Note from Admin</label>
+                          <input
+                            value={dtReply.note}
+                            onChange={(e) =>
+                              setReplyDrafts((p) => ({ ...p, [dtKey]: { ...dtReply, note: e.target.value } }))
+                            }
+                            placeholder="Pickup / delivery note..."
+                            className="w-full px-3 py-1.5 border rounded-xl"
+                          />
+                        </div>
+                        <button
+                          onClick={() =>
+                            onReplyDomesticTransfer(item.id, {
+                              charges: dtReply.charges,
+                              admin_note: dtReply.note,
+                            })
+                          }
+                          className="px-4 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold"
+                        >
+                          Send Quote Reply
+                        </button>
+                      </div>
+
+                      {item.clientAgreed && (
+                        <>
+                          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                            {item.originToken && !editingOriginTokenIds[dtKey] ? (
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">
+                                    ✔ SENT
+                                  </span>
+                                  <span className="font-bold text-navy-900">{item.fromCity} Token:</span>
+                                  <span className="font-mono font-bold">{item.originToken.serial}</span>
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  <button
+                                    onClick={() =>
+                                      onOpenTokenModal({
+                                        title: `${item.fromCity} Origin Token (${item.id})`,
+                                        token: item.originToken,
+                                      })
+                                    }
+                                    className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 font-bold"
+                                  >
+                                    View
+                                  </button>
+                                  <button
+                                    onClick={() =>
+                                      shareTokenTextViaWhatsApp(
+                                        format7FieldTokenText(item.originToken),
+                                        `${item.fromCity} Token (${item.id})`,
+                                        showToast
+                                      )
+                                    }
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold"
+                                  >
+                                    📲 Share via WhatsApp
+                                  </button>
+                                  <button
+                                    onClick={() => setEditingOriginTokenIds((p) => ({ ...p, [dtKey]: true }))}
+                                    className="px-2.5 py-1 rounded-lg bg-navy-900 text-gold-300 font-bold"
+                                  >
+                                    Edit
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <>
+                                <div className="flex justify-between items-center">
+                                  <span className="font-bold text-navy-900">
+                                    Issue {item.fromCity} Payment Token (7 Vertical Fields)
+                                  </span>
+                                  <button
+                                    onClick={() => prefillFromOpenPool(dtKey, item, false)}
+                                    className="px-2.5 py-1 rounded-lg bg-navy-900 text-gold-300 font-bold text-[11px]"
+                                  >
+                                    Pre-fill from Open Token Pool
+                                  </button>
+                                </div>
+                                <div className="space-y-1.5 max-w-md">
+                                  <input
+                                    value={dtTok.denomination}
+                                    onChange={(e) => setTokenField(dtKey, item, false, 'denomination', e.target.value)}
+                                    placeholder="1. Denomination (e.g., ₹10 Note)"
+                                    className="w-full px-3 py-1.5 border rounded-lg bg-white"
+                                  />
+                                  <input
+                                    value={dtTok.serial}
+                                    onChange={(e) => setTokenField(dtKey, item, false, 'serial', e.target.value)}
+                                    placeholder="2. Serial Number"
+                                    className="w-full px-3 py-1.5 border rounded-lg bg-white font-mono"
+                                  />
+                                  <input
+                                    value={dtTok.name}
+                                    onChange={(e) => setTokenField(dtKey, item, false, 'name', e.target.value)}
+                                    placeholder="3. Name"
+                                    className="w-full px-3 py-1.5 border rounded-lg bg-white"
+                                  />
+                                  <input
+                                    value={dtTok.mobile}
+                                    onChange={(e) => setTokenField(dtKey, item, false, 'mobile', e.target.value)}
+                                    placeholder="4. Mobile Number"
+                                    className="w-full px-3 py-1.5 border rounded-lg bg-white"
+                                  />
+                                  <input
+                                    value={dtTok.city}
+                                    onChange={(e) => setTokenField(dtKey, item, false, 'city', e.target.value)}
+                                    placeholder="5. City"
+                                    className="w-full px-3 py-1.5 border rounded-lg bg-white"
+                                  />
+                                  <input
+                                    value={dtTok.amount}
+                                    onChange={(e) => setTokenField(dtKey, item, false, 'amount', e.target.value)}
+                                    placeholder="6. Amount"
+                                    className="w-full px-3 py-1.5 border rounded-lg bg-white"
+                                  />
+                                  <input
+                                    value={dtTok.remark}
+                                    onChange={(e) => setTokenField(dtKey, item, false, 'remark', e.target.value)}
+                                    placeholder="7. Remark"
+                                    className="w-full px-3 py-1.5 border rounded-lg bg-white"
+                                  />
+                                  <button
+                                    onClick={async () => {
+                                      const ok = await onIssueDomesticToken(item.id, dtTok);
+                                      if (ok) setEditingOriginTokenIds((p) => ({ ...p, [dtKey]: false }));
+                                    }}
+                                    className="px-4 py-2 rounded-xl gold-gradient text-navy-950 font-bold"
+                                  >
+                                    Approve &amp; Issue Token to Client
+                                  </button>
+                                </div>
+                              </>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2">
+                              <div className="font-bold text-navy-900">Client Paid {item.fromCity} Token Image:</div>
+                              {item.paymentReceiptUploaded ? (
+                                <>
+                                  <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-2 rounded-lg border">
+                                    <span className="font-mono truncate">✔ {item.paymentReceiptFileName}</span>
+                                    <div className="flex flex-wrap gap-1">
+                                      <button
+                                        onClick={() =>
+                                          onOpenPhotoModal({
+                                            title: `Client Paid ${item.fromCity} Token (${item.id})`,
+                                            subtitle: `Uploaded by ${item.clientName}`,
+                                            fileName: item.paymentReceiptFileName,
+                                            previewUrl: item.paymentReceiptPreviewUrl,
+                                          })
+                                        }
+                                        className="px-2 py-1 rounded bg-navy-900 text-gold-300 font-bold"
+                                      >
+                                        🔍 View
+                                      </button>
+                                      <button
+                                        onClick={() =>
+                                          downloadTokenOrProofImage(
+                                            item.paymentReceiptFileName || `Paid_${item.id}.png`,
+                                            item.paymentReceiptPreviewUrl,
+                                            `Client Paid ${item.fromCity} Token (${item.id})`,
+                                            `Uploaded by ${item.clientName}`,
+                                            showToast
+                                          )
+                                        }
+                                        className="px-2 py-1 rounded gold-gradient text-navy-950 font-bold"
+                                      >
+                                        ⬇️ Download
+                                      </button>
+                                      <button
+                                        onClick={() =>
+                                          shareTokenOrProofViaWhatsApp(
+                                            `Client Paid ${item.fromCity} Token (${item.id})`,
+                                            `Uploaded by ${item.clientName}`,
+                                            item.paymentReceiptFileName || `Paid_${item.id}.png`,
+                                            item.paymentReceiptPreviewUrl,
+                                            showToast
+                                          )
+                                        }
+                                        className="px-2 py-1 rounded bg-emerald-600 text-white font-bold"
+                                      >
+                                        📲 Share via WhatsApp
+                                      </button>
+                                    </div>
+                                  </div>
+                                  {!item.paymentConfirmedByAdmin ? (
+                                    <button
+                                      onClick={() => onConfirmDomesticReceipt(item.id)}
+                                      className="w-full py-1.5 rounded-lg bg-emerald-600 text-white font-bold"
+                                    >
+                                      ✔ Satisfied &amp; Confirm {item.fromCity} Token Image Payment
+                                    </button>
+                                  ) : (
+                                    <div className="text-emerald-800 font-bold">✔ Payment Confirmed by Admin</div>
+                                  )}
+                                </>
+                              ) : (
+                                <div className="text-slate-500">⏳ Awaiting client paid token image...</div>
+                              )}
+                            </div>
+
+                            <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
+                              <div className="font-bold text-navy-900">Client {item.toCity} Receiver Token:</div>
+                              {item.destinationToken ? (
+                                <>
+                                  <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-2 rounded-lg border">
+                                    <span className="font-mono font-bold truncate">
+                                      {item.destinationToken.serial} ({item.destinationToken.name})
+                                    </span>
+                                    <button
+                                      onClick={() =>
+                                        onOpenTokenModal({
+                                          title: `${item.toCity} Receiver Token (${item.id})`,
+                                          token: item.destinationToken,
+                                        })
+                                      }
+                                      className="px-2.5 py-1 rounded bg-navy-900 text-gold-300 font-bold shrink-0"
+                                    >
+                                      View 7 Fields
+                                    </button>
+                                  </div>
+                                  <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
+                                    <label className="px-3 py-1.5 rounded-lg gold-gradient text-navy-950 font-bold text-[11px] cursor-pointer inline-flex items-center gap-1">
+                                      <span>🖼️ Upload Token Image</span>
+                                      <input
+                                        type="file"
+                                        accept="image/*"
+                                        onChange={(e) => {
+                                          const f = e.target.files?.[0];
+                                          if (f) onUploadDomesticReceivedPhoto(item.id, f);
+                                        }}
+                                        className="hidden"
+                                      />
+                                    </label>
+                                    {item.adminReceivedTokenPhotoName && (
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="font-mono text-emerald-800 font-bold text-[11px]">
+                                          ✔ {item.adminReceivedTokenPhotoName}
+                                        </span>
+                                        <button
+                                          onClick={() =>
+                                            onOpenPhotoModal({
+                                              title: `Uploaded Token Image (${item.id})`,
+                                              subtitle: 'Uploaded by Admin Desk',
+                                              fileName: item.adminReceivedTokenPhotoName,
+                                              previewUrl: item.adminReceivedTokenPhotoUrl,
+                                            })
+                                          }
+                                          className="px-2 py-0.5 rounded bg-navy-900 text-gold-300 font-bold text-[10px]"
+                                        >
+                                          🔍 View
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                </>
+                              ) : (
+                                <div className="text-slate-500">
+                                  ⏳ Client has not submitted {item.toCity} receiver token yet.
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          {item.paymentReceiptUploaded && item.paymentConfirmedByAdmin && (
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              {!item.delhiOfficeIntimated && item.status !== 'Completed' && (
+                                <button
+                                  onClick={() => onIntimateDomesticOffice(item.id)}
+                                  className="px-3.5 py-1.5 rounded-xl bg-blue-600 text-white font-bold"
+                                >
+                                  📞 Intimate {item.toCity} Office to Pay on Token
+                                </button>
+                              )}
+                              {item.status !== 'Completed' ? (
+                                <label className="px-3.5 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold cursor-pointer inline-flex items-center gap-1 shadow">
+                                  <span>📤 Upload Delivery Screenshot &amp; Complete</span>
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      if (f) onCompleteDomesticTransfer(item.id, f);
+                                    }}
+                                    className="hidden"
+                                  />
+                                </label>
+                              ) : (
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-emerald-700 font-bold">
+                                    🎉 Delivery Completed ({item.deliveryScreenshotFileName || 'Proof Uploaded'})
+                                  </span>
+                                  <button
+                                    onClick={() =>
+                                      onOpenPhotoModal({
+                                        title: `Admin Delivery Screenshot (${item.id})`,
+                                        subtitle: `${item.fromCity} → ${item.toCity}`,
+                                        fileName: item.deliveryScreenshotFileName || `delivery_proof_${item.id}.png`,
+                                        previewUrl: item.deliveryScreenshotPreviewUrl,
+                                      })
+                                    }
+                                    className="px-2.5 py-1 rounded-lg bg-navy-900 text-gold-300 font-bold text-[11px]"
+                                  >
+                                    🔍 View
+                                  </button>
+                                  <button
+                                    onClick={() =>
+                                      shareTokenOrProofViaWhatsApp(
+                                        `Admin Delivery Screenshot (${item.id})`,
+                                        `${item.fromCity} → ${item.toCity}`,
+                                        item.deliveryScreenshotFileName || `delivery_proof_${item.id}.png`,
+                                        item.deliveryScreenshotPreviewUrl,
+                                        showToast
+                                      )
+                                    }
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold text-[11px]"
+                                  >
+                                    📲 Share via WhatsApp
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 4. USDT SALE */}
+          {activeModule === 'usdt-sale' && (() => {
+            const filters = ['All', 'Pending Sale', 'Unsettled Sale', 'Completed Sale'];
+            const filteredOrders =
+              usdtSaleFilter === 'All' ? usdtBuyOrders : usdtBuyOrders.filter((o) => o.status === usdtSaleFilter);
+            return (
+              <div className="space-y-4">
+                <h2 className="text-xl font-bold text-navy-900 uppercase">4. USDT SALE (Client USDT BUY Orders)</h2>
+                <div className="flex flex-wrap gap-2">
+                  {filters.map((f) => (
+                    <button
+                      key={f}
+                      onClick={() => setUsdtSaleFilter(f)}
+                      className={`px-4 py-1.5 rounded-xl text-xs font-bold border ${
+                        usdtSaleFilter === f
+                          ? 'bg-navy-900 text-gold-300 border-gold-500'
+                          : 'bg-white text-slate-700 border-slate-300'
+                      }`}
+                    >
+                      {f}
+                    </button>
+                  ))}
+                </div>
+                <div className="space-y-3">
+                  {filteredOrders.length === 0 && (
+                    <div className="p-6 bg-white rounded-2xl border text-xs text-slate-500">
+                      No USDT Sale orders in &quot;{usdtSaleFilter}&quot;.
+                    </div>
+                  )}
+                  {filteredOrders.map((ord) => (
+                    <div
+                      key={ord.id}
+                      className={`bg-white rounded-2xl border ${
+                        ord.unreadByAdmin ? 'border-rose-400' : 'border-slate-200'
+                      } p-4 shadow-sm space-y-2.5 text-xs`}
+                    >
+                      <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-2">
+                        <div>
+                          <span className="font-mono font-bold px-2 py-0.5 rounded bg-navy-900 text-gold-300">
+                            {ord.id}
+                          </span>
+                          <strong className="text-sm text-navy-900 ml-1">{ord.clientName}</strong> —{' '}
+                          <span>
+                            {ord.productName} ({Number(ord.quantity).toLocaleString('en-IN')})
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-emerald-700 text-sm">{formatINR(ord.totalAmount)}</span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-slate-100 font-bold">{ord.status}</span>
+                        </div>
+                      </div>
+                      <div className="space-y-1.5">
+                        <div>
+                          <strong>Issued Token:</strong> <span className="font-mono">{ord.tokenSummary}</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <strong>Client Paid Token Receipt:</strong>
+                          {ord.paymentReceiptUploaded ? (
+                            <>
+                              <span className="text-emerald-700 font-bold">
+                                ✔ Uploaded ({ord.paymentReceiptFileName || 'receipt.jpg'})
+                              </span>
+                              <button
+                                onClick={() =>
+                                  onOpenPhotoModal({
+                                    title: `Client Paid Token Receipt (${ord.id})`,
+                                    subtitle: `Uploaded by ${ord.clientName}`,
+                                    fileName: ord.paymentReceiptFileName || 'receipt.jpg',
+                                    previewUrl: ord.paymentReceiptPreviewUrl,
+                                  })
+                                }
+                                className="px-2.5 py-0.5 rounded bg-navy-900 text-gold-300 font-bold text-[11px]"
+                              >
+                                🔍 View
+                              </button>
+                              <button
+                                onClick={() =>
+                                  downloadTokenOrProofImage(
+                                    ord.paymentReceiptFileName || `Receipt_${ord.id}.png`,
+                                    ord.paymentReceiptPreviewUrl,
+                                    `Client Paid Token (${ord.id})`,
+                                    `Uploaded by ${ord.clientName}`,
+                                    showToast
+                                  )
+                                }
+                                className="px-2.5 py-0.5 rounded gold-gradient text-navy-950 font-bold text-[11px]"
+                              >
+                                ⬇️ Download
+                              </button>
+                              <button
+                                onClick={() =>
+                                  shareTokenOrProofViaWhatsApp(
+                                    `Client Paid Token (${ord.id})`,
+                                    `Uploaded by ${ord.clientName}`,
+                                    ord.paymentReceiptFileName || `Receipt_${ord.id}.png`,
+                                    ord.paymentReceiptPreviewUrl,
+                                    showToast
+                                  )
+                                }
+                                className="px-2.5 py-0.5 rounded bg-emerald-600 text-white font-bold text-[11px]"
+                              >
+                                📲 Share via WhatsApp
+                              </button>
+                            </>
+                          ) : (
+                            <span className="text-slate-500">⏳ Awaiting client upload</span>
+                          )}
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <strong>Client QR Scanner &amp; Wallet:</strong>{' '}
+                              {ord.scannerUploaded ? (
+                                <>
+                                  ✅ Verified (<code className="font-mono font-bold text-navy-900">{ord.enteredWalletAddress}</code>)
+                                </>
+                              ) : (
+                                <span className="text-slate-500">⏳ Awaiting Client Scanner</span>
+                              )}
+                            </div>
+                            {ord.scannerUploaded && (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  onClick={() =>
+                                    onOpenPhotoModal({
+                                      title: `Client USDT QR Scanner (${ord.id})`,
+                                      subtitle: `Wallet: ${ord.enteredWalletAddress}`,
+                                      fileName: ord.scannerFileName || 'wallet_qr.png',
+                                      previewUrl: ord.scannerPreviewUrl,
+                                    })
+                                  }
+                                  className="px-2.5 py-1 rounded-lg bg-navy-900 text-gold-300 font-bold text-[11px]"
+                                >
+                                  🔍 View QR Scanner
+                                </button>
+                                <button
+                                  onClick={() =>
+                                    copyTextToClipboard(ord.enteredWalletAddress, 'Wallet Address', showToast)
+                                  }
+                                  className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-navy-900 font-bold text-[11px]"
+                                >
+                                  📋 Copy Address
+                                </button>
+                                <button
+                                  onClick={() =>
+                                    shareTokenOrProofViaWhatsApp(
+                                      `USDT QR Scanner - ${ord.id}`,
+                                      `Client: ${ord.clientName} • Wallet: ${ord.enteredWalletAddress}`,
+                                      ord.scannerFileName || 'usdt_qr_scanner.png',
+                                      ord.scannerPreviewUrl,
+                                      showToast
+                                    )
+                                  }
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px]"
+                                >
+                                  📲 Share QR &amp; Address on WhatsApp
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                          {ord.scannerUploaded && ord.scannerPreviewUrl && (
+                            <div className="flex items-center gap-3 pt-1">
+                              <img
+                                src={ord.scannerPreviewUrl}
+                                alt="Client Wallet QR Scanner"
+                                onClick={() =>
+                                  onOpenPhotoModal({
+                                    title: `Client USDT QR Scanner (${ord.id})`,
+                                    subtitle: `Wallet: ${ord.enteredWalletAddress}`,
+                                    fileName: ord.scannerFileName || 'wallet_qr.png',
+                                    previewUrl: ord.scannerPreviewUrl,
+                                  })
+                                }
+                                className="w-16 h-16 rounded-xl object-cover border-2 border-emerald-500 bg-white cursor-pointer shadow-sm"
+                              />
+                              <div className="text-[11px] text-slate-700">
+                                <div className="font-semibold text-navy-900">Scanner File: {ord.scannerFileName}</div>
+                                <div>Click thumbnail to enlarge or share directly to WhatsApp.</div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {ord.status !== 'Completed Sale' && ord.status !== 'Cancelled' ? (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          {!ord.paymentConfirmedByAdmin && (
+                            <button
+                              onClick={() => onConfirmBuyPayment(ord.id)}
+                              className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs"
+                            >
+                              ✔ Confirm Token Payment (Unlock Client Scanner)
+                            </button>
+                          )}
+                          <label className="px-3.5 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold text-xs shadow cursor-pointer inline-flex items-center gap-1">
+                            <span>📤 Upload Delivery Screenshot &amp; Complete</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) onCompleteBuyOrder(ord.id, f);
+                              }}
+                              className="hidden"
+                            />
+                          </label>
+                          <button
+                            onClick={() => onCancelBuyOrder(ord.id)}
+                            className="px-3.5 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold text-xs"
+                          >
+                            ✖ Cancel Order (Return Token ★)
+                          </button>
+                        </div>
+                      ) : ord.status === 'Completed Sale' ? (
+                        <div className="flex items-center gap-2 pt-1">
+                          <span className="text-emerald-700 font-bold">
+                            🎉 Delivery Proof Uploaded ({ord.deliveryScreenshotFileName || 'Proof Attached'})
+                          </span>
+                          <button
+                            onClick={() =>
+                              onOpenPhotoModal({
+                                title: `Admin Delivery Screenshot (${ord.id})`,
+                                subtitle: `Goods Delivered to ${ord.enteredWalletAddress}`,
+                                fileName: ord.deliveryScreenshotFileName || `delivery_proof_${ord.id}.png`,
+                                previewUrl: ord.deliveryScreenshotPreviewUrl,
+                              })
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-navy-900 text-gold-300 font-bold text-[11px]"
+                          >
+                            🔍 View Screenshot
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* 5. USDT PURCHASE */}
+          {activeModule === 'usdt-purchase' && (() => {
+            const filtered = usdtSellOrders.filter((s) => s.status === usdtPurchaseFilter);
+            return (
+              <div className="space-y-4">
+                <h2 className="text-xl font-bold text-navy-900 uppercase">
+                  5. USDT PURCHASE (Client USDT SELL Orders)
+                </h2>
+                <div className="flex gap-2">
+                  {['Pending Purchase', 'Completed Purchase'].map((tab) => (
+                    <button
+                      key={tab}
+                      onClick={() => setUsdtPurchaseFilter(tab)}
+                      className={`px-4 py-1.5 rounded-xl text-xs font-bold border ${
+                        usdtPurchaseFilter === tab
+                          ? 'bg-navy-900 text-gold-300 border-gold-500'
+                          : 'bg-white text-slate-700 border-slate-300'
+                      }`}
+                    >
+                      {tab}
+                    </button>
+                  ))}
+                </div>
+                <div className="space-y-3">
+                  {filtered.length === 0 && (
+                    <div className="p-6 bg-white rounded-2xl border text-xs text-slate-500">
+                      No USDT Purchase orders in &quot;{usdtPurchaseFilter}&quot;.
+                    </div>
+                  )}
+                  {filtered.map((item) => (
+                    <div key={item.id} className="bg-white rounded-2xl border p-4 shadow-sm space-y-2 text-xs">
+                      <div className="flex justify-between items-center border-b pb-2">
+                        <div>
+                          <span className="font-mono font-bold px-2 py-0.5 rounded bg-navy-900 text-gold-300">
+                            {item.id}
+                          </span>{' '}
+                          <strong className="ml-1">{item.clientName}</strong>
+                        </div>
+                        <span className="font-bold text-emerald-700">{formatINR(item.totalInr)}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* 6. AED SALE */}
+          {activeModule === 'aed-sale' && (() => {
+            const filters = ['All', 'Pending Sale', 'Unsettled Sale', 'Completed Sale'];
+            const filtered =
+              aedSaleFilter === 'All' ? aedBuyOrders : aedBuyOrders.filter((o) => o.status === aedSaleFilter);
+            return (
+              <div className="space-y-4">
+                <h2 className="text-xl font-bold text-navy-900 uppercase">
+                  6. AED SALE (Client AED BUY Orders — Ex-Delhi &amp; Two-Way Token)
+                </h2>
+                <div className="flex flex-wrap gap-2">
+                  {filters.map((f) => (
+                    <button
+                      key={f}
+                      onClick={() => setAedSaleFilter(f)}
+                      className={`px-4 py-1.5 rounded-xl text-xs font-bold border ${
+                        aedSaleFilter === f
+                          ? 'bg-navy-900 text-gold-300 border-gold-500'
+                          : 'bg-white text-slate-700 border-slate-300'
+                      }`}
+                    >
+                      {f}
+                    </button>
+                  ))}
+                </div>
+                <div className="space-y-3">
+                  {filtered.length === 0 && (
+                    <div className="p-6 bg-white rounded-2xl border text-xs text-slate-500">
+                      No AED Sale orders in &quot;{aedSaleFilter}&quot;.
+                    </div>
+                  )}
+                  {filtered.map((ord) => (
+                    <div
+                      key={ord.id}
+                      className={`bg-white rounded-2xl border ${
+                        ord.unreadByAdmin ? 'border-rose-400' : 'border-slate-200'
+                      } p-4 shadow-sm space-y-2.5 text-xs`}
+                    >
+                      <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-2">
+                        <div>
+                          <span className="font-mono font-bold px-2 py-0.5 rounded bg-navy-900 text-gold-300">
+                            {ord.id}
+                          </span>
+                          <strong className="text-sm text-navy-900 ml-1">{ord.clientName}</strong> —{' '}
+                          <span>
+                            {ord.productName} ({Number(ord.quantity).toLocaleString('en-IN')} AED)
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-emerald-700 text-sm">{formatINR(ord.totalAmount)}</span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-slate-100 font-bold">{ord.status}</span>
+                        </div>
+                      </div>
+                      {renderAdminAedTwoWayTokenSection('buy', ord)}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* 7. AED PURCHASE */}
+          {activeModule === 'aed-purchase' && (() => {
+            const filtered = aedSellOrders.filter((s) => s.status === aedPurchaseFilter);
+            return (
+              <div className="space-y-4">
+                <h2 className="text-xl font-bold text-navy-900 uppercase">7. AED PURCHASE (Client AED SELL Orders)</h2>
+                <div className="flex gap-2">
+                  {['Pending Purchase', 'Completed Purchase'].map((tab) => (
+                    <button
+                      key={tab}
+                      onClick={() => setAedPurchaseFilter(tab)}
+                      className={`px-4 py-1.5 rounded-xl text-xs font-bold border ${
+                        aedPurchaseFilter === tab
+                          ? 'bg-navy-900 text-gold-300 border-gold-500'
+                          : 'bg-white text-slate-700 border-slate-300'
+                      }`}
+                    >
+                      {tab}
+                    </button>
+                  ))}
+                </div>
+                <div className="space-y-3">
+                  {filtered.length === 0 && (
+                    <div className="p-6 bg-white rounded-2xl border text-xs text-slate-500">
+                      No AED Purchase orders in &quot;{aedPurchaseFilter}&quot;.
+                    </div>
+                  )}
+                  {filtered.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`bg-white rounded-2xl border ${
+                        item.unreadByAdmin ? 'border-rose-400' : 'border-slate-200'
+                      } p-4 shadow-sm space-y-3 text-xs`}
+                    >
+                      <div className="flex justify-between items-center border-b pb-2">
+                        <div>
+                          <span className="font-mono font-bold px-2 py-0.5 rounded bg-navy-900 text-gold-300">
+                            {item.id}
+                          </span>
+                          <strong className="text-sm text-navy-900 ml-1.5">{item.clientName}</strong> —{' '}
+                          <span>{item.type}</span>
+                        </div>
+                        <span className="font-bold text-emerald-700 text-sm">{formatINR(item.totalInr)}</span>
+                      </div>
+                      <div>
+                        <strong>Settlement:</strong> {item.settlementMode} ({item.city}) • {item.inrTokenDetails}
+                      </div>
+                      {renderAdminAedTwoWayTokenSection('sell', item)}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* 8. ADD NEW CLIENT (INCLUDES 4-DIGIT PIN) */}
+          {activeModule === 'add-client' && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="bg-white rounded-2xl border border-gold-500/40 p-5 shadow-sm space-y-3 text-xs">
+                <h2 className="text-lg font-bold text-navy-900 border-b pb-2 uppercase">8. ADD NEW CLIENT</h2>
+                <div>
+                  <label className="block font-semibold mb-1">Username</label>
+                  <input
+                    value={ncUsername}
+                    onChange={(e) => setNcUsername(e.target.value)}
+                    placeholder="e.g., Govind Narayan"
+                    className="w-full px-3 py-2 border rounded-xl"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block font-semibold mb-1">Password</label>
+                    <input
+                      type="password"
+                      value={ncPassword}
+                      onChange={(e) => setNcPassword(e.target.value)}
+                      className="w-full px-3 py-2 border rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Confirm Password</label>
+                    <input
+                      type="password"
+                      value={ncConfirm}
+                      onChange={(e) => setNcConfirm(e.target.value)}
+                      className="w-full px-3 py-2 border rounded-xl"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">
+                    4-Digit Number PIN <span className="text-amber-700">(Required for First Login)</span>
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={ncPin}
+                    onChange={(e) => setNcPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    placeholder="Enter 4-digit PIN (e.g., 4589)"
+                    className="w-full px-3 py-2 border rounded-xl font-mono tracking-widest"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block font-semibold mb-1">Email</label>
+                    <input
+                      value={ncEmail}
+                      onChange={(e) => setNcEmail(e.target.value)}
+                      placeholder="govind@trustmail.in"
+                      className="w-full px-3 py-2 border rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Phone</label>
+                    <input
+                      value={ncPhone}
+                      onChange={(e) => setNcPhone(e.target.value)}
+                      placeholder="+91 98290 55443"
+                      className="w-full px-3 py-2 border rounded-xl"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block font-semibold mb-1">Referred By</label>
+                    <input
+                      value={ncReferred}
+                      onChange={(e) => setNcReferred(e.target.value)}
+                      placeholder="Upline Name"
+                      className="w-full px-3 py-2 border rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Group Name</label>
+                    <select
+                      value={ncGroup}
+                      onChange={(e) => setNcGroup(e.target.value)}
+                      className="w-full px-3 py-2 border rounded-xl bg-white"
+                    >
+                      {groups.map((g) => (
+                        <option key={g.id} value={g.name}>
+                          {g.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <button
+                  onClick={async () => {
+                    if (!ncUsername.trim() || !ncPassword) {
+                      showToast('⚠️ Please enter Username and Password.', 'error');
+                      return;
+                    }
+                    if (ncPassword !== ncConfirm) {
+                      showToast('⚠️ Password and Confirm Password do not match.', 'error');
+                      return;
+                    }
+                    if (!/^\d{4}$/.test(ncPin)) {
+                      showToast('⚠️ Please enter a valid 4-digit numeric PIN.', 'error');
+                      return;
+                    }
+                    const ok = await onCreateClient({
+                      username: ncUsername.trim(),
+                      password: ncPassword,
+                      pin: ncPin,
+                      email: ncEmail.trim(),
+                      phone: ncPhone.trim(),
+                      referred_by: ncReferred.trim(),
+                      group_name: ncGroup,
+                    });
+                    if (ok) {
+                      setNcUsername('');
+                      setNcPin('');
+                      setNcEmail('');
+                      setNcPhone('');
+                      setNcReferred('');
+                      setActiveModule('clients-list');
+                    }
+                  }}
+                  className="w-full py-2.5 rounded-xl gold-gradient text-navy-950 font-bold text-sm shadow"
+                >
+                  Create Client Account
+                </button>
+              </div>
+
+              <div className="bg-navy-900 text-white rounded-2xl border border-gold-500/40 p-5 shadow-sm space-y-3 text-xs">
+                <h2 className="text-lg font-bold text-gold-300 border-b border-gold-500/30 pb-2">Group Creation</h2>
+                <div>
+                  <label className="block text-slate-300 mb-1">Group Holder Name</label>
+                  <input
+                    value={ngName}
+                    onChange={(e) => setNgName(e.target.value)}
+                    placeholder="e.g., Bhagwati Prasad"
+                    className="w-full px-3 py-2 rounded-xl bg-navy-800 border border-gold-500/30 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 mb-1">Mobile</label>
+                  <input
+                    value={ngMobile}
+                    onChange={(e) => setNgMobile(e.target.value)}
+                    placeholder="+91 94140 11223"
+                    className="w-full px-3 py-2 rounded-xl bg-navy-800 border border-gold-500/30 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 mb-1">Email</label>
+                  <input
+                    value={ngEmail}
+                    onChange={(e) => setNgEmail(e.target.value)}
+                    placeholder="group@sstw.in"
+                    className="w-full px-3 py-2 rounded-xl bg-navy-800 border border-gold-500/30 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 mb-1">Group Name</label>
+                  <input
+                    value={ngGroupName}
+                    onChange={(e) => setNgGroupName(e.target.value)}
+                    placeholder="e.g., Marwar Bullion Syndicate"
+                    className="w-full px-3 py-2 rounded-xl bg-navy-800 border border-gold-500/30 text-white"
+                  />
+                </div>
+                <button
+                  onClick={async () => {
+                    if (!ngName.trim() || !ngGroupName.trim()) {
+                      showToast('⚠️ Please enter Group Holder Name and Group Name.', 'error');
+                      return;
+                    }
+                    const ok = await onCreateGroup({
+                      holder_name: ngName.trim(),
+                      mobile: ngMobile.trim(),
+                      email: ngEmail.trim(),
+                      name: ngGroupName.trim(),
+                    });
+                    if (ok) {
+                      setNgName('');
+                      setNgMobile('');
+                      setNgEmail('');
+                      setNgGroupName('');
+                    }
+                  }}
+                  className="w-full py-2.5 rounded-xl gold-gradient text-navy-950 font-bold text-sm shadow"
+                >
+                  Create Group
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 9. LIST OF CLIENTS */}
+          {activeModule === 'clients-list' && (
+            <div className="space-y-3 max-w-2xl">
+              <h2 className="text-xl font-bold text-navy-900 uppercase">9. LIST OF CLIENTS</h2>
+              <div className="flex flex-wrap gap-2">
+                {['Active Clients', 'Locked Clients', 'Group Holders'].map((t) => (
+                  <button
+                    key={t}
+                    onClick={() => setClientTab(t)}
+                    className={`px-4 py-1.5 rounded-xl text-xs font-bold border ${
+                      clientTab === t
+                        ? 'bg-navy-900 text-gold-300 border-gold-500'
+                        : 'bg-white text-slate-700 border-slate-300'
+                    }`}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+              <div className="space-y-1.5">
+                {clientTab === 'Group Holders' ? (
+                  groups.map((g) => (
+                    <div
+                      key={g.id}
+                      className="bg-white rounded-xl border border-slate-200 p-4 flex justify-between items-center text-xs"
+                    >
+                      <div>
+                        <div className="font-bold text-navy-900 text-sm">{g.name}</div>
+                        <div className="text-slate-600">
+                          Holder: <strong>{g.holderName}</strong> • {g.mobile} • {g.email}
+                        </div>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-full bg-gold-300/40 text-navy-900 font-bold">{g.id}</span>
+                    </div>
+                  ))
+                ) : (
+                  clients
+                    .filter((c) => c.status === (clientTab === 'Active Clients' ? 'Active' : 'Locked'))
+                    .map((c, idx) => (
+                      <div
+                        key={c.id}
+                        className="bg-white rounded-xl border border-slate-200 px-3 py-2 shadow-sm flex items-center justify-between gap-2"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-xs font-bold text-slate-400 shrink-0">{idx + 1}.</span>
+                          <span className="font-bold text-navy-900 text-sm truncate">{c.username}</span>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0 text-xs">
+                          <button
+                            onClick={() => setClientModal({ mode: 'password', client: c, password: '' })}
+                            title="Change Password"
+                            className="w-7 h-7 rounded-lg bg-amber-50 hover:bg-amber-100 text-navy-900 font-extrabold border border-amber-300 flex items-center justify-center"
+                          >
+                            C
+                          </button>
+                          <button
+                            onClick={() => onToggleClientLock(c.id)}
+                            title={c.status === 'Active' ? 'Lock Login' : 'Unlock Login'}
+                            className={`w-7 h-7 rounded-lg ${
+                              c.status === 'Active'
+                                ? 'bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-300'
+                                : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300'
+                            } font-extrabold border flex items-center justify-center`}
+                          >
+                            L
+                          </button>
+                          <button
+                            onClick={() => setClientModal({ mode: 'view', client: c })}
+                            className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-navy-900 font-semibold border border-slate-300"
+                          >
+                            View
+                          </button>
+                          <button
+                            onClick={() =>
+                              setClientModal({
+                                mode: 'edit',
+                                client: c,
+                                username: c.username,
+                                phone: c.phone,
+                                email: c.email,
+                                groupName: c.groupName,
+                                pin: '',
+                              })
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-navy-900 hover:bg-navy-800 text-gold-300 font-semibold"
+                          >
+                            Edit
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 10. UPLOAD NEW TOKEN */}
+          {activeModule === 'upload-token' && (
+            <div className="space-y-5">
+              <h2 className="text-xl font-bold text-navy-900 uppercase">
+                10. UPLOAD NEW TOKEN (Serial Token Pool)
+              </h2>
+              <div className="bg-white rounded-2xl border border-gold-500/40 p-5 shadow-sm space-y-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block font-semibold mb-1">Denomination</label>
+                    <input
+                      value={tokDenom}
+                      onChange={(e) => setTokDenom(e.target.value)}
+                      placeholder="e.g., ₹10 Note"
+                      className="w-full px-3 py-2 border rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Serial Number</label>
+                    <input
+                      value={tokSerial}
+                      onChange={(e) => setTokSerial(e.target.value)}
+                      placeholder="e.g., 77K 883210"
+                      className="w-full px-3 py-2 border rounded-xl font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Name</label>
+                    <input
+                      value={tokName}
+                      onChange={(e) => setTokName(e.target.value)}
+                      placeholder="Receiver Name"
+                      className="w-full px-3 py-2 border rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Mobile Number</label>
+                    <input
+                      value={tokMobile}
+                      onChange={(e) => setTokMobile(e.target.value)}
+                      placeholder="+91 98290 12345"
+                      className="w-full px-3 py-2 border rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">City</label>
+                    <input
+                      value={tokCity}
+                      onChange={(e) => setTokCity(e.target.value)}
+                      placeholder="Jaipur"
+                      className="w-full px-3 py-2 border rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Amount</label>
+                    <input
+                      value={tokAmount}
+                      onChange={(e) => setTokAmount(e.target.value)}
+                      placeholder="Open / Match Order"
+                      className="w-full px-3 py-2 border rounded-xl"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block font-semibold mb-1">Remarks</label>
+                    <input
+                      value={tokRemarks}
+                      onChange={(e) => setTokRemarks(e.target.value)}
+                      placeholder="Counter notes..."
+                      className="w-full px-3 py-2 border rounded-xl"
+                    />
+                  </div>
+                </div>
+                <button
+                  onClick={async () => {
+                    if (!tokSerial.trim()) {
+                      showToast('⚠️ Please enter a Serial Number for the token.', 'error');
+                      return;
+                    }
+                    const ok = await onCreateToken({
+                      denomination: tokDenom || '₹10 Note',
+                      serial_number: tokSerial.trim(),
+                      holder_name: tokName || 'Desk Holder',
+                      mobile: tokMobile || '+91 90000 00000',
+                      city: tokCity || 'Jaipur',
+                      amount: tokAmount || 'Open / Match Order',
+                      remarks: tokRemarks || 'Open Token Pool',
+                    });
+                    if (ok) {
+                      setTokDenom('');
+                      setTokSerial('');
+                      setTokName('');
+                      setTokMobile('');
+                      setTokCity('');
+                      setTokAmount('');
+                      setTokRemarks('');
+                    }
+                  }}
+                  className="px-5 py-2.5 rounded-xl gold-gradient text-navy-950 font-bold text-xs shadow"
+                >
+                  Save &amp; Route to Open Token Pool
+                </button>
+              </div>
+
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm max-w-xl">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2 mb-2.5">
+                  <h3 className="text-sm font-bold text-navy-900">Saved Tokens ({tokens.length})</h3>
+                  <span className="text-[11px] text-slate-400">
+                    Sequential Queue • Click View or Edit for details
+                  </span>
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {tokens.map((t, idx) => (
+                    <div
+                      key={t.id}
+                      className={`py-2 px-2 flex items-center justify-between gap-2 text-xs rounded-lg ${
+                        t.returnedStar ? 'bg-amber-50/70' : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-bold text-navy-900 w-5 shrink-0">{idx + 1}.</span>
+                        <span className="font-mono font-bold text-navy-900 truncate">{t.serialNumber}</span>
+                        {t.returnedStar && (
+                          <span className="text-gold-600 font-extrabold" title="Returned from Cancelled Order">
+                            ★
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          onClick={() => setTokenPoolModal({ mode: 'view', token: t })}
+                          className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-navy-900 font-semibold border border-slate-300"
+                        >
+                          View
+                        </button>
+                        <button
+                          onClick={() => setTokenPoolModal({ mode: 'edit', token: { ...t } })}
+                          className="px-2.5 py-1 rounded-lg bg-navy-900 hover:bg-navy-800 text-gold-300 font-semibold"
+                        >
+                          Edit
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 11. NOTICE FLYERS */}
+          {activeModule === 'notice-flyers' && (
+            <div className="space-y-5">
+              <h2 className="text-xl font-bold text-navy-900 uppercase">
+                11. NOTICE FLYERS (Website &amp; Mobile App Broadcasts)
+              </h2>
+              <div className="bg-white rounded-2xl border border-gold-500/40 p-5 shadow-sm space-y-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block font-semibold mb-1">Notice Flyer Headline</label>
+                    <input
+                      value={flyTitle}
+                      onChange={(e) => setFlyTitle(e.target.value)}
+                      placeholder="e.g., Important Desk Notice"
+                      className="w-full px-3 py-2 border rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Send To Platform</label>
+                    <select
+                      value={flyChannel}
+                      onChange={(e) => setFlyChannel(e.target.value)}
+                      className="w-full px-3 py-2 border rounded-xl bg-white font-semibold text-navy-900"
+                    >
+                      <option value="Both">🌐 + 📱 Both (Website &amp; Mobile App)</option>
+                      <option value="Website">🌐 Website Portal Only</option>
+                      <option value="Mobile App">📱 Mobile App Only</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Target Client Section</label>
+                    <select
+                      value={flySection}
+                      onChange={(e) => setFlySection(e.target.value)}
+                      className="w-full px-3 py-2 border rounded-xl bg-white"
+                    >
+                      <option value="All Sections">All Sections</option>
+                      <option value="Products">Products</option>
+                      <option value="Pending">Pending</option>
+                      <option value="Settled">Settled</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">
+                    Notice Message (Displayed under Client&apos;s Name)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={flyMessage}
+                    onChange={(e) => setFlyMessage(e.target.value)}
+                    placeholder="Enter message to display under client's name..."
+                    className="w-full px-3 py-2 border rounded-xl"
+                  />
+                </div>
+                <button
+                  onClick={async () => {
+                    if (!flyTitle.trim() || !flyMessage.trim()) {
+                      showToast('⚠️ Please enter both a headline and notice message.', 'error');
+                      return;
+                    }
+                    const ok = await onCreateFlyer({
+                      title: flyTitle.trim(),
+                      target_channel: flyChannel,
+                      target_section: flySection,
+                      message: flyMessage.trim(),
+                    });
+                    if (ok) {
+                      setFlyTitle('');
+                      setFlyMessage('');
+                    }
+                  }}
+                  className="px-5 py-2.5 rounded-xl gold-gradient text-navy-950 font-bold text-xs shadow"
+                >
+                  📢 Publish Notice Flyer
+                </button>
+              </div>
+              <div className="space-y-2">
+                {flyers.map((f) => (
+                  <div
+                    key={f.id}
+                    className="bg-navy-900 text-white rounded-xl p-3.5 border border-gold-500/30 text-xs flex items-start justify-between gap-3"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2 text-gold-300 font-bold">
+                        <span>📢 {f.title}</span>
+                        <span className="px-2 py-0.5 rounded-full bg-gold-500/20 border border-gold-400/40 text-[10px]">
+                          Platform: {f.targetChannel || 'Both'}
+                        </span>
+                        <span className="text-[11px] text-slate-400 font-normal">• {f.targetSection}</span>
+                      </div>
+                      <p className="text-slate-200 mt-1">{f.message}</p>
+                    </div>
+                    <button
+                      onClick={() => onDeleteFlyer(f.id)}
+                      className="px-2.5 py-1 rounded-lg bg-rose-900/80 hover:bg-rose-800 text-rose-200 font-bold text-[11px] shrink-0"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 12. CHATBOT LOGS */}
+          {activeModule === 'chatbot-logs' && (() => {
+            const selectedClient = clients.find((c) => c.id === selectedChatClientCode) || clients[0];
+            const threadMessages = selectedClient
+              ? chatMessages.filter((m) => !m.clientId || m.clientId === selectedClient.id)
+              : [];
+            return (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-xl font-bold text-navy-900 uppercase">
+                      12. CHATBOT LOGS &amp; LIVE CLIENT SUPPORT
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      All customer conversations from Website Portal &amp; Mobile App are automatically saved here.
+                    </p>
+                  </div>
+                  <span className="px-3 py-1 rounded-full bg-navy-900 text-gold-300 text-xs font-bold">
+                    Total Saved Messages: {chatMessages.length}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-sm space-y-2 text-xs">
+                    <div className="font-bold text-navy-900 border-b pb-2 px-1">Client Chat Threads</div>
+                    {clients.map((c) => {
+                      const clientMsgs = chatMessages.filter((m) => m.clientId === c.id);
+                      const unread = clientMsgs.filter((m) => m.sender === 'user' && m.unreadByAdmin).length;
+                      const lastMsg = clientMsgs[clientMsgs.length - 1];
+                      const isSel = selectedClient?.id === c.id;
+                      return (
+                        <button
+                          key={c.id}
+                          onClick={() => {
+                            setSelectedChatClientCode(c.id);
+                            onMarkChatRead(c.id);
+                          }}
+                          className={`w-full text-left p-2.5 rounded-xl border transition space-y-1 ${
+                            isSel
+                              ? 'bg-navy-900 text-white border-gold-500 shadow'
+                              : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className={`font-bold truncate ${isSel ? 'text-gold-300' : 'text-navy-900'}`}>
+                              {c.username}
+                            </span>
+                            {unread > 0 && (
+                              <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold animate-pulse">
+                                {unread} New
+                              </span>
+                            )}
+                          </div>
+                          <div className={`text-[11px] truncate ${isSel ? 'text-slate-300' : 'text-slate-500'}`}>
+                            {lastMsg ? lastMsg.text : 'No messages yet'}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {selectedClient && (
+                    <div className="md:col-span-2 bg-white rounded-2xl border border-gold-500/40 shadow-sm overflow-hidden flex flex-col text-xs">
+                      <div className="bg-navy-900 text-white px-4 py-3 flex items-center justify-between">
+                        <div>
+                          <div className="font-bold text-gold-300 text-sm">
+                            💬 {selectedClient.username} ({selectedClient.id})
+                          </div>
+                          <div className="text-[11px] text-slate-300">
+                            {selectedClient.phone} • Group: {selectedClient.groupName}
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => onMarkChatRead(selectedClient.id)}
+                          className="px-2.5 py-1 rounded-lg bg-navy-800 text-gold-300 border border-gold-500/30 font-semibold text-[11px]"
+                        >
+                          ✔ Mark Read
+                        </button>
+                      </div>
+
+                      <div className="p-4 h-80 overflow-y-auto space-y-2.5 bg-slate-50">
+                        {threadMessages.length === 0 && (
+                          <div className="text-slate-400 text-center py-10">
+                            No chat history saved for this client yet.
+                          </div>
+                        )}
+                        {threadMessages.map((m) => (
+                          <div key={m.id} className={m.sender === 'user' ? 'text-left' : 'text-right'}>
+                            <div
+                              className={`inline-block max-w-[85%] px-3.5 py-2 rounded-2xl text-left shadow-sm ${
+                                m.sender === 'user'
+                                  ? 'bg-white border border-slate-300 text-slate-900'
+                                  : m.sender === 'admin'
+                                  ? 'bg-navy-900 text-white border border-gold-500/50'
+                                  : 'bg-amber-50 border border-amber-300 text-amber-950'
+                              }`}
+                            >
+                              <div
+                                className={`text-[10px] font-bold mb-0.5 ${
+                                  m.sender === 'admin' ? 'text-gold-300' : 'text-slate-500'
+                                }`}
+                              >
+                                {m.sender === 'user'
+                                  ? `👤 ${m.clientName} (${m.source || 'Client'})`
+                                  : m.sender === 'admin'
+                                  ? '🛡️ Admin Reply'
+                                  : '🤖 Auto-Bot Reply'}{' '}
+                                • {m.timestamp || ''}
+                              </div>
+                              <div>{m.text}</div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="p-3 border-t bg-white flex gap-2">
+                        <input
+                          value={adminChatInput}
+                          onChange={(e) => setAdminChatInput(e.target.value)}
+                          onKeyDown={async (e) => {
+                            if (e.key === 'Enter' && adminChatInput.trim()) {
+                              const t = adminChatInput.trim();
+                              setAdminChatInput('');
+                              await onReplyChat(selectedClient.id, t);
+                            }
+                          }}
+                          placeholder={`Type direct Admin reply to ${selectedClient.username}...`}
+                          className="flex-1 px-3 py-2 border rounded-xl"
+                        />
+                        <button
+                          onClick={async () => {
+                            if (!adminChatInput.trim()) return;
+                            const t = adminChatInput.trim();
+                            setAdminChatInput('');
+                            await onReplyChat(selectedClient.id, t);
+                          }}
+                          className="px-4 py-2 rounded-xl gold-gradient text-navy-950 font-bold shadow"
+                        >
+                          Send Reply
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+          {/* 13. TERMS & WALLET SAFETY */}
+          {activeModule === 'policies' && (() => {
+            const currentTerms = platformStatus.termsConditions || [];
+            const currentSafety = platformStatus.walletSafety || [];
+            return (
+              <div className="space-y-5 text-xs">
+                <h2 className="text-xl font-bold text-navy-900 uppercase">
+                  13. TERMS &amp; WALLET SAFETY MEASURES
+                </h2>
+
+                {/* Terms & Conditions Card */}
+                <div className="bg-white rounded-2xl border border-gold-500/40 p-5 shadow-sm space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
+                    <h3 className="text-base font-bold text-navy-900">Terms &amp; Conditions</h3>
+                    {!editingTerms ? (
+                      <button
+                        onClick={() => {
+                          setTermsDraft(currentTerms.map((item) => ({ ...item })));
+                          setEditingTerms(true);
+                        }}
+                        className="px-3.5 py-1.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold"
+                      >
+                        ✏️ Edit Terms &amp; Conditions
+                      </button>
+                    ) : (
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          onClick={() =>
+                            setTermsDraft((prev) => [...prev, { title: '', text: '' }])
+                          }
+                          className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold"
+                        >
+                          ➕ Add Term
+                        </button>
+                        <button
+                          onClick={async () => {
+                            const cleaned = termsDraft
+                              .map((i) => ({ title: (i.title || '').trim(), text: (i.text || '').trim() }))
+                              .filter((i) => i.text);
+                            if (cleaned.length === 0) {
+                              showToast('⚠️ Please keep at least one term with text.', 'error');
+                              return;
+                            }
+                            const ok = await onUpdatePolicies({
+                              terms_conditions: cleaned,
+                              wallet_safety: currentSafety,
+                            });
+                            if (ok) setEditingTerms(false);
+                          }}
+                          className="px-3.5 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold shadow"
+                        >
+                          💾 Save Terms
+                        </button>
+                        <button
+                          onClick={() => setEditingTerms(false)}
+                          className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 font-semibold"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {!editingTerms ? (
+                    <ul className="list-disc pl-5 space-y-1.5 text-slate-700">
+                      {currentTerms.map((item, idx) => (
+                        <li key={idx}>
+                          {item.title && <strong>{item.title} </strong>}
+                          {item.text}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {termsDraft.map((item, idx) => (
+                        <div key={idx} className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-navy-900">Item #{idx + 1}</span>
+                            <button
+                              onClick={() => setTermsDraft((prev) => prev.filter((_, i) => i !== idx))}
+                              className="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold"
+                            >
+                              🗑️ Delete
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <input
+                              value={item.title || ''}
+                              onChange={(e) => {
+                                const next = [...termsDraft];
+                                next[idx] = { ...next[idx], title: e.target.value };
+                                setTermsDraft(next);
+                              }}
+                              placeholder="Heading (e.g., Operating Hours:)"
+                              className="px-3 py-1.5 border rounded-lg bg-white font-semibold"
+                            />
+                            <textarea
+                              rows={2}
+                              value={item.text || ''}
+                              onChange={(e) => {
+                                const next = [...termsDraft];
+                                next[idx] = { ...next[idx], text: e.target.value };
+                                setTermsDraft(next);
+                              }}
+                              placeholder="Enter term details..."
+                              className="sm:col-span-2 px-3 py-1.5 border rounded-lg bg-white"
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Wallet Safety Measures Card */}
+                <div className="bg-navy-900 text-white rounded-2xl border border-gold-500/40 p-5 shadow-sm space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold-500/30 pb-2.5">
+                    <h3 className="text-base font-bold text-gold-300">Wallet Safety Measures</h3>
+                    {!editingSafety ? (
+                      <button
+                        onClick={() => {
+                          setSafetyDraft(currentSafety.map((item) => ({ ...item })));
+                          setEditingSafety(true);
+                        }}
+                        className="px-3.5 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold"
+                      >
+                        ✏️ Edit Wallet Safety
+                      </button>
+                    ) : (
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          onClick={() =>
+                            setSafetyDraft((prev) => [...prev, { title: '', text: '' }])
+                          }
+                          className="px-3 py-1.5 rounded-xl bg-emerald-950 hover:bg-emerald-900 text-emerald-300 border border-emerald-500/40 font-bold"
+                        >
+                          ➕ Add Measure
+                        </button>
+                        <button
+                          onClick={async () => {
+                            const cleaned = safetyDraft
+                              .map((i) => ({ title: (i.title || '').trim(), text: (i.text || '').trim() }))
+                              .filter((i) => i.text);
+                            if (cleaned.length === 0) {
+                              showToast('⚠️ Please keep at least one safety measure with text.', 'error');
+                              return;
+                            }
+                            const ok = await onUpdatePolicies({
+                              terms_conditions: currentTerms,
+                              wallet_safety: cleaned,
+                            });
+                            if (ok) setEditingSafety(false);
+                          }}
+                          className="px-3.5 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold shadow"
+                        >
+                          💾 Save Wallet Safety
+                        </button>
+                        <button
+                          onClick={() => setEditingSafety(false)}
+                          className="px-3 py-1.5 rounded-xl bg-navy-800 text-slate-200 font-semibold border border-slate-600"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {!editingSafety ? (
+                    <ul className="list-disc pl-5 space-y-1.5 text-slate-200">
+                      {currentSafety.map((item, idx) => (
+                        <li key={idx}>
+                          {item.title && <strong>{item.title} </strong>}
+                          {item.text}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {safetyDraft.map((item, idx) => (
+                        <div key={idx} className="p-3 rounded-xl bg-navy-800 border border-gold-500/30 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-gold-300">Measure #{idx + 1}</span>
+                            <button
+                              onClick={() => setSafetyDraft((prev) => prev.filter((_, i) => i !== idx))}
+                              className="px-2.5 py-1 rounded-lg bg-rose-900 hover:bg-rose-800 text-rose-100 font-bold"
+                            >
+                              🗑️ Delete
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <input
+                              value={item.title || ''}
+                              onChange={(e) => {
+                                const next = [...safetyDraft];
+                                next[idx] = { ...next[idx], title: e.target.value };
+                                setSafetyDraft(next);
+                              }}
+                              placeholder="Heading (e.g., Keep your wallet private:)"
+                              className="px-3 py-1.5 border border-gold-500/30 rounded-lg bg-navy-950 text-white font-semibold"
+                            />
+                            <textarea
+                              rows={2}
+                              value={item.text || ''}
+                              onChange={(e) => {
+                                const next = [...safetyDraft];
+                                next[idx] = { ...next[idx], text: e.target.value };
+                                setSafetyDraft(next);
+                              }}
+                              placeholder="Enter safety measure details..."
+                              className="sm:col-span-2 px-3 py-1.5 border border-gold-500/30 rounded-lg bg-navy-950 text-white"
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+      </section>
+
+      {/* Floating Admin Chatbot Drawer */}
+      <div className="fixed bottom-4 right-4 z-40">
+        {chatDrawerOpen && activeDrawerClient ? (
+          <div className="w-80 sm:w-96 bg-white rounded-2xl shadow-2xl border-2 border-gold-500 overflow-hidden text-xs">
+            <div className="bg-navy-950 text-white px-4 py-2.5 flex justify-between items-center border-b border-gold-500/40">
+              <div>
+                <div className="font-bold text-gold-300 flex items-center gap-1.5">
+                  <span>💬 Live Client Chatbot</span>
+                  {unreadChatCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px]">
+                      {unreadChatCount} New
+                    </span>
+                  )}
+                </div>
+                <div className="text-[10px] text-slate-300">Client: {activeDrawerClient.username}</div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => {
+                    setActiveModule('chatbot-logs');
+                    setChatDrawerOpen(false);
+                    onMarkChatRead(activeDrawerClient.id);
+                  }}
+                  className="px-2 py-0.5 rounded bg-navy-800 text-gold-300 border border-gold-500/40 text-[10px] font-bold"
+                >
+                  Open All Logs
+                </button>
+                <button
+                  onClick={() => {
+                    setChatDrawerOpen(false);
+                    onMarkChatRead(activeDrawerClient.id);
+                  }}
+                  className="text-slate-300 hover:text-white font-bold"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+            <div className="p-3 h-56 overflow-y-auto space-y-2 bg-slate-50">
+              {activeDrawerMsgs.map((m) => (
+                <div key={m.id} className={m.sender === 'user' ? 'text-left' : 'text-right'}>
+                  <div
+                    className={`inline-block max-w-[85%] px-3 py-1.5 rounded-xl text-left ${
+                      m.sender === 'user'
+                        ? 'bg-white border border-slate-300 text-slate-900 font-medium'
+                        : m.sender === 'admin'
+                        ? 'bg-navy-900 text-white'
+                        : 'bg-amber-50 border border-amber-300 text-amber-950'
+                    }`}
+                  >
+                    <span
+                      className={`block text-[9px] font-bold ${
+                        m.sender === 'admin' ? 'text-gold-300' : 'text-slate-500'
+                      }`}
+                    >
+                      {m.sender === 'user'
+                        ? `${m.clientName} (${m.source || 'Client'})`
+                        : m.sender === 'admin'
+                        ? 'Admin'
+                        : 'Bot'}
+                    </span>
+                    {m.text}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="p-2 border-t bg-white flex gap-1.5">
+              <input
+                value={drawerChatInput}
+                onChange={(e) => setDrawerChatInput(e.target.value)}
+                onKeyDown={async (e) => {
+                  if (e.key === 'Enter' && drawerChatInput.trim()) {
+                    const t = drawerChatInput.trim();
+                    setDrawerChatInput('');
+                    await onReplyChat(activeDrawerClient.id, t);
+                  }
+                }}
+                placeholder={`Reply directly to ${activeDrawerClient.username}...`}
+                className="flex-1 px-2.5 py-1.5 border rounded-xl"
+              />
+              <button
+                onClick={async () => {
+                  if (!drawerChatInput.trim()) return;
+                  const t = drawerChatInput.trim();
+                  setDrawerChatInput('');
+                  await onReplyChat(activeDrawerClient.id, t);
+                }}
+                className="px-3 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold"
+              >
+                Send
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            onClick={() => {
+              setChatDrawerOpen(true);
+              if (activeDrawerClient) onMarkChatRead(activeDrawerClient.id);
+            }}
+            className="px-4 py-2.5 rounded-full gold-gradient text-navy-950 font-bold text-xs shadow-xl border border-navy-900 flex items-center gap-1.5"
+          >
+            <span>💬 Admin Chatbot</span>
+            {unreadChatCount > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold animate-pulse">
+                {unreadChatCount}
+              </span>
+            )}
+          </button>
+        )}
+      </div>
+
+      {/* Client View / Edit / Password Modal */}
+      <ModalShell open={Boolean(clientModal)} onClose={() => setClientModal(null)}>
+        {clientModal?.mode === 'view' && (
+          <div className="space-y-3 text-xs">
+            <div className="flex justify-between items-center border-b pb-2">
+              <h3 className="font-bold text-navy-900 text-sm">
+                {clientModal.client.username} ({clientModal.client.id})
+              </h3>
+              <button onClick={() => setClientModal(null)} className="text-slate-400 hover:text-slate-700 font-bold">
+                ✕
+              </button>
+            </div>
+            <div className="p-3 rounded-xl bg-slate-50 border space-y-1.5">
+              <div><strong>Status:</strong> {clientModal.client.status}</div>
+              <div><strong>Phone:</strong> {clientModal.client.phone}</div>
+              <div><strong>Email:</strong> {clientModal.client.email}</div>
+              <div><strong>Referred By:</strong> {clientModal.client.referredBy}</div>
+              <div><strong>Group Name:</strong> {clientModal.client.groupName}</div>
+              <div><strong>First Login Completed:</strong> {clientModal.client.firstLoginCompleted ? 'Yes' : 'Pending (Requires Username + Password + 4-Digit PIN)'}</div>
+            </div>
+          </div>
+        )}
+        {clientModal?.mode === 'password' && (
+          <div className="space-y-3 text-xs">
+            <div className="flex justify-between items-center border-b pb-2">
+              <h3 className="font-bold text-navy-900">Change Password — {clientModal.client.username}</h3>
+              <button onClick={() => setClientModal(null)} className="text-slate-400 hover:text-slate-700 font-bold">
+                ✕
+              </button>
+            </div>
+            <input
+              type="text"
+              value={clientModal.password}
+              onChange={(e) => setClientModal((m) => ({ ...m, password: e.target.value }))}
+              placeholder="Enter new password..."
+              className="w-full px-3 py-2 border rounded-xl font-mono"
+            />
+            <button
+              onClick={async () => {
+                await onChangeClientPassword(clientModal.client.id, clientModal.password);
+                setClientModal(null);
+              }}
+              className="w-full py-2 rounded-xl gold-gradient text-navy-950 font-bold"
+            >
+              Save Password
+            </button>
+          </div>
+        )}
+        {clientModal?.mode === 'edit' && (
+          <div className="space-y-3 text-xs">
+            <div className="flex justify-between items-center border-b pb-2">
+              <h3 className="font-bold text-navy-900">Edit Client — {clientModal.client.username}</h3>
+              <button onClick={() => setClientModal(null)} className="text-slate-400 hover:text-slate-700 font-bold">
+                ✕
+              </button>
+            </div>
+            <div>
+              <label className="font-semibold">Name</label>
+              <input
+                value={clientModal.username}
+                onChange={(e) => setClientModal((m) => ({ ...m, username: e.target.value }))}
+                className="w-full px-3 py-2 border rounded-xl"
+              />
+            </div>
+            <div>
+              <label className="font-semibold">Phone</label>
+              <input
+                value={clientModal.phone}
+                onChange={(e) => setClientModal((m) => ({ ...m, phone: e.target.value }))}
+                className="w-full px-3 py-2 border rounded-xl"
+              />
+            </div>
+            <div>
+              <label className="font-semibold">Email</label>
+              <input
+                value={clientModal.email}
+                onChange={(e) => setClientModal((m) => ({ ...m, email: e.target.value }))}
+                className="w-full px-3 py-2 border rounded-xl"
+              />
+            </div>
+            <div>
+              <label className="font-semibold">Group</label>
+              <select
+                value={clientModal.groupName}
+                onChange={(e) => setClientModal((m) => ({ ...m, groupName: e.target.value }))}
+                className="w-full px-3 py-2 border rounded-xl bg-white"
+              >
+                {groups.map((g) => (
+                  <option key={g.id} value={g.name}>
+                    {g.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="font-semibold">Reset 4-Digit PIN (optional)</label>
+              <input
+                maxLength={4}
+                value={clientModal.pin}
+                onChange={(e) =>
+                  setClientModal((m) => ({ ...m, pin: e.target.value.replace(/\D/g, '').slice(0, 4) }))
+                }
+                placeholder="Leave blank to keep existing PIN"
+                className="w-full px-3 py-2 border rounded-xl font-mono"
+              />
+            </div>
+            <button
+              onClick={async () => {
+                await onUpdateClient(clientModal.client.id, {
+                  username: clientModal.username,
+                  phone: clientModal.phone,
+                  email: clientModal.email,
+                  group_name: clientModal.groupName,
+                });
+                if (clientModal.pin && /^\d{4}$/.test(clientModal.pin)) {
+                  await onResetClientPin(clientModal.client.id, clientModal.pin);
+                }
+                setClientModal(null);
+              }}
+              className="w-full py-2 rounded-xl gold-gradient text-navy-950 font-bold"
+            >
+              Save Changes
+            </button>
+          </div>
+        )}
+      </ModalShell>
+
+      {/* Token Pool View / Edit Modal */}
+      <ModalShell open={Boolean(tokenPoolModal)} onClose={() => setTokenPoolModal(null)}>
+        {tokenPoolModal?.mode === 'view' && (
+          <div className="space-y-3 text-xs">
+            <div className="flex justify-between items-center border-b pb-2">
+              <h3 className="font-bold text-navy-900 text-sm">
+                Token Details — {tokenPoolModal.token.serialNumber} {tokenPoolModal.token.returnedStar ? '★' : ''}
+              </h3>
+              <button onClick={() => setTokenPoolModal(null)} className="text-slate-400 hover:text-slate-700 font-bold">
+                ✕
+              </button>
+            </div>
+            <div className="p-3 rounded-xl bg-slate-50 border space-y-1.5 font-mono">
+              <div><strong>1. Denomination:</strong> {tokenPoolModal.token.denomination}</div>
+              <div><strong>2. Serial Number:</strong> {tokenPoolModal.token.serialNumber}</div>
+              <div><strong>3. Name:</strong> {tokenPoolModal.token.name}</div>
+              <div><strong>4. Mobile Number:</strong> {tokenPoolModal.token.mobile}</div>
+              <div><strong>5. City:</strong> {tokenPoolModal.token.city}</div>
+              <div><strong>6. Amount:</strong> {tokenPoolModal.token.amount}</div>
+              <div><strong>7. Remarks:</strong> {tokenPoolModal.token.remarks}</div>
+              <div><strong>Pool Status:</strong> {tokenPoolModal.token.status}</div>
+            </div>
+          </div>
+        )}
+        {tokenPoolModal?.mode === 'edit' && (
+          <div className="space-y-2.5 text-xs">
+            <div className="flex justify-between items-center border-b pb-2">
+              <h3 className="font-bold text-navy-900 text-sm">
+                Edit Token — {tokenPoolModal.token.serialNumber}
+              </h3>
+              <button onClick={() => setTokenPoolModal(null)} className="text-slate-400 hover:text-slate-700 font-bold">
+                ✕
+              </button>
+            </div>
+            <div>
+              <label className="font-semibold">1. Denomination</label>
+              <input
+                value={tokenPoolModal.token.denomination}
+                onChange={(e) =>
+                  setTokenPoolModal((m) => ({ ...m, token: { ...m.token, denomination: e.target.value } }))
+                }
+                className="w-full px-3 py-1.5 border rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="font-semibold">2. Serial Number</label>
+              <input
+                value={tokenPoolModal.token.serialNumber}
+                onChange={(e) =>
+                  setTokenPoolModal((m) => ({ ...m, token: { ...m.token, serialNumber: e.target.value } }))
+                }
+                className="w-full px-3 py-1.5 border rounded-lg font-mono"
+              />
+            </div>
+            <div>
+              <label className="font-semibold">3. Name</label>
+              <input
+                value={tokenPoolModal.token.name}
+                onChange={(e) =>
+                  setTokenPoolModal((m) => ({ ...m, token: { ...m.token, name: e.target.value } }))
+                }
+                className="w-full px-3 py-1.5 border rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="font-semibold">4. Mobile Number</label>
+              <input
+                value={tokenPoolModal.token.mobile}
+                onChange={(e) =>
+                  setTokenPoolModal((m) => ({ ...m, token: { ...m.token, mobile: e.target.value } }))
+                }
+                className="w-full px-3 py-1.5 border rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="font-semibold">5. City</label>
+              <input
+                value={tokenPoolModal.token.city}
+                onChange={(e) =>
+                  setTokenPoolModal((m) => ({ ...m, token: { ...m.token, city: e.target.value } }))
+                }
+                className="w-full px-3 py-1.5 border rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="font-semibold">6. Amount</label>
+              <input
+                value={tokenPoolModal.token.amount}
+                onChange={(e) =>
+                  setTokenPoolModal((m) => ({ ...m, token: { ...m.token, amount: e.target.value } }))
+                }
+                className="w-full px-3 py-1.5 border rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="font-semibold">7. Remarks</label>
+              <input
+                value={tokenPoolModal.token.remarks}
+                onChange={(e) =>
+                  setTokenPoolModal((m) => ({ ...m, token: { ...m.token, remarks: e.target.value } }))
+                }
+                className="w-full px-3 py-1.5 border rounded-lg"
+              />
+            </div>
+            <button
+              onClick={async () => {
+                const t = tokenPoolModal.token;
+                await onUpdateToken(t.id, {
+                  denomination: t.denomination,
+                  serial_number: t.serialNumber,
+                  holder_name: t.name,
+                  mobile: t.mobile,
+                  city: t.city,
+                  amount: t.amount,
+                  remarks: t.remarks,
+                });
+                setTokenPoolModal(null);
+              }}
+              className="w-full py-2 rounded-xl gold-gradient text-navy-950 font-bold"
+            >
+              Save Token Changes
+            </button>
+          </div>
+        )}
+      </ModalShell>
+    </div>
+  );
+}

@@ -1,0 +1,168 @@
+import jsQR from 'jsqr';
+
+export function formatINR(num) {
+  return '₹ ' + Number(num || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+export function getSlabEffectiveRate(product, slab, isSell = false) {
+  const base = isSell ? Number(product.baseSellRate) : Number(product.baseBuyRate);
+  return Number((base + Number(slab.offset || 0)).toFixed(2));
+}
+
+export function format7FieldTokenText(tok) {
+  if (!tok) return '';
+  return `1. Denomination: ${tok.denomination || '-'}\n2. Serial: ${tok.serial || '-'}\n3. Name: ${tok.name || '-'}\n4. Mobile number: ${tok.mobile || '-'}\n5. City: ${tok.city || '-'}\n6. Amount: ${tok.amount || '-'}\n7. Remark: ${tok.remark || '-'}`;
+}
+
+export function copyTextToClipboard(text, label = 'Details', showToast) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(
+      () => showToast && showToast(`📋 ${label} copied to clipboard!`, 'success'),
+      () => fallbackCopy(text, label, showToast)
+    );
+  } else {
+    fallbackCopy(text, label, showToast);
+  }
+}
+
+function fallbackCopy(text, label, showToast) {
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.style.position = 'fixed';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  textarea.select();
+  try {
+    document.execCommand('copy');
+    showToast && showToast(`📋 ${label} copied to clipboard!`, 'success');
+  } catch {
+    showToast && showToast('Unable to copy automatically. Please copy manually.', 'warning');
+  }
+  document.body.removeChild(textarea);
+}
+
+export function createProofCanvasBlob(title, subtitle, fileName) {
+  return new Promise((resolve) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 720;
+    canvas.height = 420;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#060E1A';
+    ctx.fillRect(0, 0, 720, 420);
+    ctx.strokeStyle = '#D4AF37';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(18, 18, 684, 384);
+    ctx.fillStyle = '#F8E39B';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.fillText('S$TT — SANWARIYA SETH TRUST WALLETS', 40, 76);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 21px sans-serif';
+    ctx.fillText(title, 40, 150);
+    ctx.fillStyle = '#CBD5E1';
+    ctx.font = '17px sans-serif';
+    ctx.fillText(subtitle, 40, 195);
+    ctx.fillStyle = '#34D399';
+    ctx.font = 'bold 15px monospace';
+    ctx.fillText(`FILE: ${fileName} • VERIFIED BY S$TT`, 40, 345);
+    canvas.toBlob((blob) => resolve(blob), 'image/png');
+  });
+}
+
+export async function downloadTokenOrProofImage(fileName, previewUrl, title = 'S$TT Token Proof', subtitle = 'Verified Document', showToast) {
+  const link = document.createElement('a');
+  link.download = fileName || 'SSTW_Token.png';
+  if (previewUrl) {
+    try {
+      const res = await fetch(previewUrl);
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      link.href = objUrl;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(objUrl), 1000);
+      showToast && showToast(`⬇️ Downloading ${link.download}`, 'success');
+      return;
+    } catch {
+      link.href = previewUrl;
+      link.target = '_blank';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      return;
+    }
+  }
+  const blob = await createProofCanvasBlob(title, subtitle, link.download);
+  if (blob) {
+    const url = URL.createObjectURL(blob);
+    link.href = url;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast && showToast(`⬇️ Downloaded ${link.download}`, 'success');
+  }
+}
+
+export function shareTokenTextViaWhatsApp(text, label = 'Token Details', showToast) {
+  const msg = `S$TT — ${label}\n${text}`;
+  copyTextToClipboard(msg, label, showToast);
+  window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+}
+
+export async function shareTokenOrProofViaWhatsApp(title, subtitle, fileName, previewUrl, showToast) {
+  const shareText = `S$TT — ${title}\n${subtitle}\nFile: ${fileName}`;
+  try {
+    let blob = null;
+    if (previewUrl) {
+      const res = await fetch(previewUrl);
+      blob = await res.blob();
+    } else {
+      blob = await createProofCanvasBlob(title, subtitle, fileName || 'SSTW_Token.png');
+    }
+    if (blob && navigator.canShare && navigator.share) {
+      const file = new File([blob], fileName || 'SSTW_Token.png', { type: blob.type || 'image/png' });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({ title, text: shareText, files: [file] });
+        showToast && showToast('📲 Shared image via WhatsApp!', 'success');
+        return;
+      }
+    }
+  } catch {
+    // Fallback below
+  }
+  copyTextToClipboard(shareText, title, showToast);
+  window.open(`https://wa.me/?text=${encodeURIComponent(shareText)}`, '_blank', 'noopener,noreferrer');
+}
+
+export function decodeQrFromFile(file) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        let decoded = '';
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = img.naturalWidth || img.width;
+          canvas.height = img.naturalHeight || img.height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const code = jsQR(imageData.data, imageData.width, imageData.height);
+          if (code && code.data) {
+            decoded = code.data.trim();
+          }
+        } catch {
+          decoded = '';
+        }
+        const normalized = decoded.includes(':') ? decoded.split(':').pop().split('?')[0].trim() : decoded;
+        resolve(normalized);
+      };
+      img.onerror = () => resolve('');
+      img.src = ev.target.result;
+    };
+    reader.onerror = () => resolve('');
+    reader.readAsDataURL(file);
+  });
+}

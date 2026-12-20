@@ -1,0 +1,864 @@
+import re
+import uuid
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+
+from app.auth import ensure_pin_unique, get_current_admin, hash_secret
+from app.schemas import (
+    AdminClientPasswordRequest,
+    AdminClientPinRequest,
+    AdminReplyOrderRequest,
+    ClientCreateRequest,
+    ClientUpdateRequest,
+    FlyerCreateRequest,
+    GroupCreateRequest,
+    PoliciesUpdateRequest,
+    ProductCreateRequest,
+    ProductEditRequest,
+    ProductRatesUpdateRequest,
+    ProductSuspendRequest,
+    SevenFieldToken,
+    TextMessageRequest,
+    TokenPoolCreateRequest,
+)
+from app.routers.public import list_products
+from app.supabase_client import get_supabase, upload_file_to_storage
+from app.utils import (
+    format_ist_label,
+    format_ist_short_time,
+    get_platform_status_dict,
+    run_parallel,
+    serialize_buy_order,
+    serialize_client,
+    serialize_domestic_transfer,
+    serialize_product,
+    serialize_sell_order,
+    ttl_invalidate,
+)
+
+router = APIRouter(prefix="/api/admin", tags=["Admin Panel"], dependencies=[Depends(get_current_admin)])
+
+
+def _next_code(sb, table: str, col: str, prefix: str, start_num: int) -> str:
+    rows = sb.table(table).select(col).execute().data or []
+    max_num = start_num - 1
+    for r in rows:
+        m = re.match(rf"^{re.escape(prefix)}(\d+)$", r[col])
+        if m:
+            max_num = max(max_num, int(m.group(1)))
+    return f"{prefix}{max_num + 1}"
+
+
+@router.get("/bootstrap")
+def admin_bootstrap():
+    data = run_parallel({
+        "platformStatus": get_platform_status_dict,
+        "products": list_products,
+        "orders": admin_list_all_orders,
+        "clients": list_clients,
+        "groups": list_groups,
+        "tokens": list_tokens,
+        "flyers": admin_list_flyers,
+        "chats": admin_list_chats,
+    })
+    return {
+        "platformStatus": data["platformStatus"],
+        "products": data["products"],
+        "buyOrders": data["orders"]["buyOrders"],
+        "sellOrders": data["orders"]["sellOrders"],
+        "domesticTransfers": data["orders"]["domesticTransfers"],
+        "clients": data["clients"]["clients"],
+        "groups": data["groups"]["groups"],
+        "tokens": data["tokens"]["tokens"],
+        "flyers": data["flyers"]["flyers"],
+        "chatMessages": data["chats"]["messages"],
+    }
+
+
+@router.post("/platform/after-hours-override")
+def toggle_after_hours_override():
+    sb = get_supabase()
+    res = sb.table("platform_settings").select("*").eq("id", 1).limit(1).execute()
+    current = bool(res.data[0].get("admin_after_hours_override", False)) if res.data else False
+    sb.table("platform_settings").update({"admin_after_hours_override": not current}).eq("id", 1).execute()
+    ttl_invalidate("platform_settings")
+    return get_platform_status_dict()
+
+
+@router.put("/platform/policies")
+def update_platform_policies(body: PoliciesUpdateRequest):
+    sb = get_supabase()
+    try:
+        sb.table("platform_settings").update({
+            "terms_conditions": [item.model_dump() for item in body.terms_conditions],
+            "wallet_safety": [item.model_dump() for item in body.wallet_safety],
+        }).eq("id", 1).execute()
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to save policies. Ensure terms_conditions and wallet_safety columns exist on platform_settings: {exc}",
+        ) from exc
+    ttl_invalidate("platform_settings")
+    return get_platform_status_dict()
+
+
+# ---------------- 1 & 2. PRODUCTS & RATES ----------------
+
+@router.put("/products/{product_id}/rates")
+def update_product_rates(product_id: str, body: ProductRatesUpdateRequest):
+    sb = get_supabase()
+    res = sb.table("products").update({
+        "base_buy_rate": body.base_buy_rate,
+        "base_sell_rate": body.base_sell_rate,
+    }).eq("id", product_id).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Product not found.")
+    ttl_invalidate("products_all")
+    slabs = sb.table("product_slabs").select("*").eq("product_id", product_id).order("sort_order").execute().data or []
+    return {"product": serialize_product(res.data[0], slabs)}
+
+
+@router.put("/products/{product_id}/suspend")
+def toggle_product_suspend(product_id: str, body: ProductSuspendRequest):
+    sb = get_supabase()
+    res = sb.table("products").select("*").eq("id", product_id).limit(1).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Product not found.")
+    prod = res.data[0]
+    if body.field == "buy_suspended":
+        next_val = not bool(prod.get("buy_suspended", False))
+        updates = {"buy_suspended": next_val, "sell_suspended": next_val}
+    elif body.field == "sell_suspended":
+        updates = {"sell_suspended": not bool(prod.get("sell_suspended", False))}
+    else:
+        updates = {"is_live": not bool(prod.get("is_live", True))}
+    updated = sb.table("products").update(updates).eq("id", product_id).execute().data[0]
+    ttl_invalidate("products_all")
+    slabs = sb.table("product_slabs").select("*").eq("product_id", product_id).order("sort_order").execute().data or []
+    return {"product": serialize_product(updated, slabs)}
+
+
+@router.put("/products/{product_id}")
+def edit_product(product_id: str, body: ProductEditRequest):
+    sb = get_supabase()
+    updated = sb.table("products").update({
+        "name": body.name.strip(),
+        "short_name": body.name.strip(),
+        "base_buy_rate": body.base_buy_rate,
+        "base_sell_rate": body.base_sell_rate,
+    }).eq("id", product_id).execute()
+    if not updated.data:
+        raise HTTPException(status_code=404, detail="Product not found.")
+
+    sb.table("product_slabs").delete().eq("product_id", product_id).execute()
+    rows = []
+    for idx, s in enumerate(body.buy_slabs):
+        rows.append({
+            "id": s.id or f"bs-{uuid.uuid4().hex[:8]}",
+            "product_id": product_id,
+            "side": "buy",
+            "label": s.label or f"SLAB {idx + 1}",
+            "min_qty": s.min_qty,
+            "max_qty": s.max_qty,
+            "range_text": s.range_text,
+            "offset_value": s.offset_value,
+            "sort_order": idx + 1,
+        })
+    for idx, s in enumerate(body.sell_slabs):
+        rows.append({
+            "id": s.id or f"ss-{uuid.uuid4().hex[:8]}",
+            "product_id": product_id,
+            "side": "sell",
+            "label": s.label or f"SLAB {idx + 1}",
+            "min_qty": s.min_qty,
+            "max_qty": s.max_qty,
+            "range_text": s.range_text,
+            "offset_value": s.offset_value,
+            "sort_order": idx + 1,
+        })
+    if rows:
+        sb.table("product_slabs").insert(rows).execute()
+    ttl_invalidate("products_all")
+    slabs = sb.table("product_slabs").select("*").eq("product_id", product_id).order("sort_order").execute().data or []
+    return {"product": serialize_product(updated.data[0], slabs)}
+
+
+@router.post("/products")
+def create_product(body: ProductCreateRequest):
+    sb = get_supabase()
+    prod_id = f"prod-{uuid.uuid4().hex[:8]}"
+    existing = sb.table("products").select("sort_order").execute().data or []
+    next_sort = max([int(p.get("sort_order") or 0) for p in existing], default=0) + 1
+    prod = sb.table("products").insert({
+        "id": prod_id,
+        "name": body.name.strip(),
+        "short_name": body.name.strip()[:12].upper(),
+        "is_live": True,
+        "buy_enabled": len(body.buy_slabs) > 0,
+        "sell_enabled": len(body.sell_slabs) > 0,
+        "base_buy_rate": body.base_buy_rate,
+        "base_sell_rate": body.base_sell_rate,
+        "buy_robot_mode": True,
+        "sell_robot_mode": True,
+        "sell_note": "TO SELL YOUR PRODUCT TO US ON THE ABOVE RATES, PLEASE CONTACT YOUR UPLINE.",
+        "disclaimer": body.disclaimer,
+        "sort_order": next_sort,
+    }).execute().data[0]
+
+    slab_rows = []
+    for idx, s in enumerate(body.buy_slabs):
+        slab_rows.append({
+            "id": f"nbs-{uuid.uuid4().hex[:8]}",
+            "product_id": prod_id,
+            "side": "buy",
+            "label": f"SLAB {idx + 1}",
+            "min_qty": s.min_qty,
+            "max_qty": s.max_qty,
+            "range_text": s.range_text,
+            "offset_value": s.offset_value,
+            "sort_order": idx + 1,
+        })
+    for idx, s in enumerate(body.sell_slabs):
+        slab_rows.append({
+            "id": f"nss-{uuid.uuid4().hex[:8]}",
+            "product_id": prod_id,
+            "side": "sell",
+            "label": f"SLAB {idx + 1}",
+            "min_qty": s.min_qty,
+            "max_qty": s.max_qty,
+            "range_text": s.range_text,
+            "offset_value": s.offset_value,
+            "sort_order": idx + 1,
+        })
+    if slab_rows:
+        sb.table("product_slabs").insert(slab_rows).execute()
+    ttl_invalidate("products_all")
+    slabs = sb.table("product_slabs").select("*").eq("product_id", prod_id).order("sort_order").execute().data or []
+    return {"product": serialize_product(prod, slabs)}
+
+
+# ---------------- 3..7. ORDERS OVERVIEW & ACTIONS ----------------
+
+@router.get("/orders")
+def admin_list_all_orders():
+    sb = get_supabase()
+    res = run_parallel({
+        "buys": lambda: sb.table("buy_orders").select("*").order("created_at", desc=True).execute().data or [],
+        "sells": lambda: sb.table("sell_orders").select("*").order("created_at", desc=True).execute().data or [],
+        "dts": lambda: sb.table("domestic_transfers").select("*").order("created_at", desc=True).execute().data or [],
+    })
+    return {
+        "buyOrders": [serialize_buy_order(o) for o in res["buys"]],
+        "sellOrders": [serialize_sell_order(s) for s in res["sells"]],
+        "domesticTransfers": [serialize_domestic_transfer(d) for d in res["dts"]],
+    }
+
+
+@router.post("/buy-orders/dismiss-alerts")
+def dismiss_buy_alerts():
+    sb = get_supabase()
+    sb.table("buy_orders").update({"unread_by_admin": False}).eq("unread_by_admin", True).execute()
+    return {"ok": True}
+
+
+@router.post("/buy-orders/{order_id}/confirm-payment")
+def confirm_buy_payment(order_id: str):
+    sb = get_supabase()
+    res = sb.table("buy_orders").update({
+        "payment_confirmed_by_admin": True,
+        "unread_by_admin": False,
+    }).eq("id", order_id).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    return {"order": serialize_buy_order(res.data[0])}
+
+
+@router.post("/buy-orders/{order_id}/complete")
+async def complete_buy_order(
+    order_id: str,
+    file: UploadFile = File(None),
+):
+    sb = get_supabase()
+    filename = f"delivery_proof_{order_id}.png"
+    url = ""
+    if file is not None:
+        filename, url = await upload_file_to_storage(file, f"buy_delivery/{order_id}")
+    res = sb.table("buy_orders").update({
+        "delivery_screenshot_uploaded": True,
+        "delivery_screenshot_file_name": filename,
+        "delivery_screenshot_url": url,
+        "unread_by_admin": False,
+        "status": "Completed Sale",
+    }).eq("id", order_id).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    return {"order": serialize_buy_order(res.data[0])}
+
+
+@router.post("/buy-orders/{order_id}/cancel")
+def cancel_buy_order(order_id: str):
+    sb = get_supabase()
+    res = sb.table("buy_orders").select("*").eq("id", order_id).limit(1).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    ord_row = res.data[0]
+    updated = sb.table("buy_orders").update({
+        "status": "Cancelled",
+        "unread_by_admin": False,
+    }).eq("id", order_id).execute().data[0]
+    if ord_row.get("token_id"):
+        sb.table("tokens").update({"status": "Open", "returned_star": True}).eq("id", ord_row["token_id"]).execute()
+    return {"order": serialize_buy_order(updated)}
+
+
+@router.post("/buy-orders/{order_id}/reply")
+def reply_aed_buy_admin(order_id: str, body: AdminReplyOrderRequest):
+    sb = get_supabase()
+    res = sb.table("buy_orders").select("*").eq("id", order_id).limit(1).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    ord_row = res.data[0]
+    note = (
+        "Displayed AED buying rates are Ex-Delhi. Please confirm which city in India you will give payment in? "
+        "(Delhi = ₹0 extra charge; another city outside Delhi will carry extra charge)."
+        if body.quick_ask_city
+        else (body.admin_note.strip() or "Confirmed. Please agree to proceed and receive your 7-field payment token.")
+    )
+    convo = list(ord_row.get("aed_conversation") or [])
+    charges = body.charges.strip() or ord_row.get("charges") or ""
+    convo.append({"sender": "Admin", "text": f"{note}{f' [Extra Charge: {charges}]' if charges else ''}"})
+    updated = sb.table("buy_orders").update({
+        "charges": charges,
+        "admin_note": note,
+        "aed_conversation": convo,
+        "unread_by_admin": False,
+    }).eq("id", order_id).execute().data[0]
+    return {"order": serialize_buy_order(updated)}
+
+
+@router.post("/buy-orders/{order_id}/issue-token")
+def issue_aed_buy_token(order_id: str, body: SevenFieldToken):
+    sb = get_supabase()
+    tok = body.model_dump()
+    summary = f"Serial: {tok['serial']} | {tok['denomination']} | {tok['name']} ({tok['mobile']}) | {tok['city']}"
+    res = sb.table("buy_orders").update({
+        "origin_token": tok,
+        "client_agreed": True,
+        "unread_by_admin": False,
+        "token_summary": summary,
+    }).eq("id", order_id).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    return {"order": serialize_buy_order(res.data[0])}
+
+
+@router.post("/buy-orders/{order_id}/received-token-photo")
+async def upload_buy_received_token_photo(order_id: str, file: UploadFile = File(...)):
+    sb = get_supabase()
+    filename, url = await upload_file_to_storage(file, f"buy_admin_tokens/{order_id}")
+    res = sb.table("buy_orders").update({
+        "admin_received_token_photo_name": filename,
+        "admin_received_token_photo_url": url,
+    }).eq("id", order_id).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    return {"order": serialize_buy_order(res.data[0])}
+
+
+@router.post("/buy-orders/{order_id}/intimate-office")
+def intimate_buy_office(order_id: str):
+    sb = get_supabase()
+    res = sb.table("buy_orders").update({"office_intimated": True}).eq("id", order_id).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    return {"order": serialize_buy_order(res.data[0])}
+
+
+# ---------------- SELL ORDERS ----------------
+
+@router.post("/sell-orders/{sell_id}/reply")
+def reply_sell_admin(sell_id: str, body: AdminReplyOrderRequest):
+    sb = get_supabase()
+    res = sb.table("sell_orders").select("*").eq("id", sell_id).limit(1).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Sell order not found.")
+    row = res.data[0]
+    note = body.admin_note.strip() or "Confirmed. Please agree to proceed and receive your 7-field payment token."
+    charges = body.charges.strip() or row.get("charges") or ""
+    convo = list(row.get("aed_conversation") or [])
+    convo.append({"sender": "Admin", "text": f"{note}{f' [Extra Charge: {charges}]' if charges else ''}"})
+    updated = sb.table("sell_orders").update({
+        "charges": charges,
+        "admin_note": note,
+        "aed_conversation": convo,
+        "unread_by_admin": False,
+    }).eq("id", sell_id).execute().data[0]
+    return {"order": serialize_sell_order(updated)}
+
+
+@router.post("/sell-orders/{sell_id}/issue-token")
+def issue_sell_token(sell_id: str, body: SevenFieldToken):
+    sb = get_supabase()
+    tok = body.model_dump()
+    res = sb.table("sell_orders").update({
+        "origin_token": tok,
+        "client_agreed": True,
+        "unread_by_admin": False,
+        "dxb_token_issued": f"Serial: {tok['serial']} ({tok['city']})",
+    }).eq("id", sell_id).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Sell order not found.")
+    return {"order": serialize_sell_order(res.data[0])}
+
+
+@router.post("/sell-orders/{sell_id}/confirm-receipt")
+def confirm_sell_receipt(sell_id: str):
+    sb = get_supabase()
+    res = sb.table("sell_orders").update({"payment_confirmed_by_admin": True}).eq("id", sell_id).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Sell order not found.")
+    return {"order": serialize_sell_order(res.data[0])}
+
+
+@router.post("/sell-orders/{sell_id}/received-token-photo")
+async def upload_sell_received_token_photo(sell_id: str, file: UploadFile = File(...)):
+    sb = get_supabase()
+    filename, url = await upload_file_to_storage(file, f"sell_admin_tokens/{sell_id}")
+    res = sb.table("sell_orders").update({
+        "admin_received_token_photo_name": filename,
+        "admin_received_token_photo_url": url,
+    }).eq("id", sell_id).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Sell order not found.")
+    return {"order": serialize_sell_order(res.data[0])}
+
+
+@router.post("/sell-orders/{sell_id}/intimate-office")
+def intimate_sell_office(sell_id: str):
+    sb = get_supabase()
+    res = sb.table("sell_orders").update({"office_intimated": True}).eq("id", sell_id).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Sell order not found.")
+    return {"order": serialize_sell_order(res.data[0])}
+
+
+@router.post("/sell-orders/{sell_id}/complete")
+async def complete_sell_order(sell_id: str, file: UploadFile = File(None)):
+    sb = get_supabase()
+    filename = f"AED_Token_Proof_{sell_id}.png"
+    url = ""
+    if file is not None:
+        filename, url = await upload_file_to_storage(file, f"sell_delivery/{sell_id}")
+    res = sb.table("sell_orders").update({
+        "delivery_screenshot_uploaded": True,
+        "delivery_screenshot_file_name": filename,
+        "delivery_screenshot_url": url,
+        "status": "Completed Purchase",
+    }).eq("id", sell_id).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Sell order not found.")
+    return {"order": serialize_sell_order(res.data[0])}
+
+
+# ---------------- DOMESTIC TRANSFERS ----------------
+
+@router.post("/domestic-transfers/{dt_id}/reply")
+def reply_domestic_transfer(dt_id: str, body: AdminReplyOrderRequest):
+    sb = get_supabase()
+    if not body.charges.strip():
+        raise HTTPException(status_code=400, detail="Please enter applicable Charges (INR).")
+    note = body.admin_note.strip() or "Confirmed. Proceed to agree and receive your Origin City token."
+    res = sb.table("domestic_transfers").update({
+        "charges": body.charges.strip(),
+        "admin_note": note,
+        "status": "Quoted",
+        "unread_by_admin": False,
+    }).eq("id", dt_id).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Domestic transfer not found.")
+    return {"transfer": serialize_domestic_transfer(res.data[0])}
+
+
+@router.post("/domestic-transfers/{dt_id}/issue-token")
+def issue_domestic_token(dt_id: str, body: SevenFieldToken):
+    sb = get_supabase()
+    res = sb.table("domestic_transfers").update({
+        "origin_token": body.model_dump(),
+        "status": "Token Issued",
+        "unread_by_admin": False,
+    }).eq("id", dt_id).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Domestic transfer not found.")
+    return {"transfer": serialize_domestic_transfer(res.data[0])}
+
+
+@router.post("/domestic-transfers/{dt_id}/confirm-receipt")
+def confirm_domestic_receipt(dt_id: str):
+    sb = get_supabase()
+    res = sb.table("domestic_transfers").update({"payment_confirmed_by_admin": True}).eq("id", dt_id).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Domestic transfer not found.")
+    return {"transfer": serialize_domestic_transfer(res.data[0])}
+
+
+@router.post("/domestic-transfers/{dt_id}/received-token-photo")
+async def upload_domestic_received_token_photo(dt_id: str, file: UploadFile = File(...)):
+    sb = get_supabase()
+    filename, url = await upload_file_to_storage(file, f"dt_admin_tokens/{dt_id}")
+    res = sb.table("domestic_transfers").update({
+        "admin_received_token_photo_name": filename,
+        "admin_received_token_photo_url": url,
+    }).eq("id", dt_id).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Domestic transfer not found.")
+    return {"transfer": serialize_domestic_transfer(res.data[0])}
+
+
+@router.post("/domestic-transfers/{dt_id}/intimate-office")
+def intimate_domestic_office(dt_id: str):
+    sb = get_supabase()
+    res = sb.table("domestic_transfers").update({"delhi_office_intimated": True}).eq("id", dt_id).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Domestic transfer not found.")
+    return {"transfer": serialize_domestic_transfer(res.data[0])}
+
+
+@router.post("/domestic-transfers/{dt_id}/complete")
+async def complete_domestic_transfer(dt_id: str, file: UploadFile = File(None)):
+    sb = get_supabase()
+    filename = f"delivery_proof_{dt_id}.png"
+    url = ""
+    if file is not None:
+        filename, url = await upload_file_to_storage(file, f"dt_delivery/{dt_id}")
+    res = sb.table("domestic_transfers").update({
+        "delivery_screenshot_uploaded": True,
+        "delivery_screenshot_file_name": filename,
+        "delivery_screenshot_url": url,
+        "status": "Completed",
+    }).eq("id", dt_id).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Domestic transfer not found.")
+    return {"transfer": serialize_domestic_transfer(res.data[0])}
+
+
+# ---------------- 8 & 9. CLIENTS & GROUPS ----------------
+
+@router.get("/clients")
+def list_clients():
+    sb = get_supabase()
+    rows = sb.table("clients").select("*").order("created_at", desc=False).execute().data or []
+    return {"clients": [serialize_client(c) for c in rows]}
+
+
+@router.post("/clients")
+def create_client(body: ClientCreateRequest):
+    sb = get_supabase()
+    existing = sb.table("clients").select("id").ilike("username", body.username.strip()).limit(1).execute().data
+    if existing:
+        raise HTTPException(status_code=409, detail="Username already exists.")
+    ensure_pin_unique(sb, body.pin.strip())
+
+    code = _next_code(sb, "clients", "code", "CL-", 101)
+    grp_id = None
+    if body.group_name.strip():
+        grp = sb.table("groups").select("id").eq("name", body.group_name.strip()).limit(1).execute().data
+        if grp:
+            grp_id = grp[0]["id"]
+
+    row = {
+        "code": code,
+        "username": body.username.strip(),
+        "password_hash": hash_secret(body.password),
+        "pin_hash": hash_secret(body.pin.strip()),
+        "first_login_completed": False,
+        "must_change_password": body.must_change_password,
+        "email": body.email.strip() or "client@sstw.in",
+        "phone": body.phone.strip() or "+91 90000 00000",
+        "referred_by": body.referred_by.strip() or "Admin Direct",
+        "group_id": grp_id,
+        "group_name": body.group_name.strip(),
+        "status": "Active",
+        "two_factor_enabled": False,
+    }
+    inserted = sb.table("clients").insert(row).execute().data[0]
+    return {"client": serialize_client(inserted)}
+
+
+@router.put("/clients/{client_code}")
+def update_client(client_code: str, body: ClientUpdateRequest):
+    sb = get_supabase()
+    updates: dict = {}
+    if body.username is not None and body.username.strip():
+        updates["username"] = body.username.strip()
+    if body.email is not None:
+        updates["email"] = body.email.strip()
+    if body.phone is not None:
+        updates["phone"] = body.phone.strip()
+    if body.referred_by is not None:
+        updates["referred_by"] = body.referred_by.strip()
+    if body.group_name is not None:
+        updates["group_name"] = body.group_name.strip()
+        grp = sb.table("groups").select("id").eq("name", body.group_name.strip()).limit(1).execute().data
+        updates["group_id"] = grp[0]["id"] if grp else None
+
+    res = sb.table("clients").update(updates).eq("code", client_code).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Client not found.")
+    ttl_invalidate(f"auth_client:{res.data[0]['id']}")
+    return {"client": serialize_client(res.data[0])}
+
+
+@router.post("/clients/{client_code}/toggle-lock")
+def toggle_client_lock(client_code: str):
+    sb = get_supabase()
+    res = sb.table("clients").select("*").eq("code", client_code).limit(1).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Client not found.")
+    c = res.data[0]
+    new_status = "Locked" if c.get("status") == "Active" else "Active"
+    updated = sb.table("clients").update({"status": new_status}).eq("code", client_code).execute().data[0]
+    ttl_invalidate(f"auth_client:{updated['id']}")
+    return {"client": serialize_client(updated)}
+
+
+@router.post("/clients/{client_code}/change-password")
+def admin_change_client_password(client_code: str, body: AdminClientPasswordRequest):
+    sb = get_supabase()
+    res = sb.table("clients").update({"password_hash": hash_secret(body.password)}).eq("code", client_code).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Client not found.")
+    ttl_invalidate(f"auth_client:{res.data[0]['id']}")
+    return {"client": serialize_client(res.data[0])}
+
+
+@router.post("/clients/{client_code}/reset-pin")
+def admin_reset_client_pin(client_code: str, body: AdminClientPinRequest):
+    sb = get_supabase()
+    target = sb.table("clients").select("id").eq("code", client_code).limit(1).execute().data
+    if not target:
+        raise HTTPException(status_code=404, detail="Client not found.")
+    ensure_pin_unique(sb, body.pin.strip(), exclude_client_id=target[0]["id"])
+    res = sb.table("clients").update({
+        "pin_hash": hash_secret(body.pin.strip()),
+        "failed_pin_attempts": 0,
+    }).eq("code", client_code).execute()
+    ttl_invalidate(f"auth_client:{target[0]['id']}")
+    return {"client": serialize_client(res.data[0])}
+
+
+@router.get("/groups")
+def list_groups():
+    sb = get_supabase()
+    rows = sb.table("groups").select("*").order("created_at", desc=False).execute().data or []
+    return {
+        "groups": [
+            {
+                "id": g["code"],
+                "name": g["name"],
+                "holderName": g["holder_name"],
+                "mobile": g["mobile"],
+                "email": g["email"],
+            }
+            for g in rows
+        ]
+    }
+
+
+@router.post("/groups")
+def create_group(body: GroupCreateRequest):
+    sb = get_supabase()
+    code = _next_code(sb, "groups", "code", "GRP-", 1)
+    row = {
+        "code": code,
+        "name": body.name.strip(),
+        "holder_name": body.holder_name.strip(),
+        "mobile": body.mobile.strip() or "+91 90000 00000",
+        "email": body.email.strip() or "group@sstw.in",
+    }
+    inserted = sb.table("groups").insert(row).execute().data[0]
+    return {
+        "group": {
+            "id": inserted["code"],
+            "name": inserted["name"],
+            "holderName": inserted["holder_name"],
+            "mobile": inserted["mobile"],
+            "email": inserted["email"],
+        }
+    }
+
+
+# ---------------- 10. TOKEN POOL ----------------
+
+def _serialize_token(t: dict) -> dict:
+    return {
+        "id": t["id"],
+        "productId": t.get("product_id") or "open",
+        "denomination": t["denomination"],
+        "serialNumber": t["serial_number"],
+        "name": t["holder_name"],
+        "mobile": t["mobile"],
+        "city": t["city"],
+        "amount": t["amount"],
+        "remarks": t["remarks"],
+        "status": t["status"],
+        "returnedStar": bool(t.get("returned_star", False)),
+    }
+
+
+@router.get("/tokens")
+def list_tokens():
+    sb = get_supabase()
+    rows = sb.table("tokens").select("*").order("created_at", desc=False).execute().data or []
+    return {"tokens": [_serialize_token(t) for t in rows]}
+
+
+@router.post("/tokens")
+def create_token(body: TokenPoolCreateRequest):
+    sb = get_supabase()
+    tok_id = _next_code(sb, "tokens", "id", "TOK-", 901)
+    row = {
+        "id": tok_id,
+        "product_id": "open",
+        "denomination": body.denomination.strip() or "₹10 Note",
+        "serial_number": body.serial_number.strip(),
+        "holder_name": body.holder_name.strip() or "Desk Holder",
+        "mobile": body.mobile.strip() or "+91 90000 00000",
+        "city": body.city.strip() or "Jaipur",
+        "amount": body.amount.strip() or "Open / Match Order",
+        "remarks": body.remarks.strip() or "Open Token Pool",
+        "status": "Open",
+        "returned_star": False,
+    }
+    inserted = sb.table("tokens").insert(row).execute().data[0]
+    return {"token": _serialize_token(inserted)}
+
+
+@router.put("/tokens/{token_id}")
+def update_token(token_id: str, body: TokenPoolCreateRequest):
+    sb = get_supabase()
+    res = sb.table("tokens").update({
+        "denomination": body.denomination.strip(),
+        "serial_number": body.serial_number.strip(),
+        "holder_name": body.holder_name.strip(),
+        "mobile": body.mobile.strip(),
+        "city": body.city.strip(),
+        "amount": body.amount.strip(),
+        "remarks": body.remarks.strip(),
+    }).eq("id", token_id).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Token not found.")
+    return {"token": _serialize_token(res.data[0])}
+
+
+# ---------------- 11. NOTICE FLYERS ----------------
+
+@router.get("/flyers")
+def admin_list_flyers():
+    sb = get_supabase()
+    rows = sb.table("notice_flyers").select("*").order("created_at", desc=True).execute().data or []
+    return {
+        "flyers": [
+            {
+                "id": f["id"],
+                "title": f["title"],
+                "targetChannel": f["target_channel"],
+                "targetSection": f["target_section"],
+                "message": f["message"],
+                "createdAt": f.get("created_at_label") or "",
+            }
+            for f in rows
+        ]
+    }
+
+
+@router.post("/flyers")
+def admin_create_flyer(body: FlyerCreateRequest):
+    sb = get_supabase()
+    fly_id = f"FLY-{uuid.uuid4().hex[:8].upper()}"
+    row = {
+        "id": fly_id,
+        "title": body.title.strip(),
+        "target_channel": body.target_channel,
+        "target_section": body.target_section,
+        "message": body.message.strip(),
+        "is_active": True,
+        "created_at_label": format_ist_label(),
+    }
+    inserted = sb.table("notice_flyers").insert(row).execute().data[0]
+    ttl_invalidate("flyers_active")
+    return {
+        "flyer": {
+            "id": inserted["id"],
+            "title": inserted["title"],
+            "targetChannel": inserted["target_channel"],
+            "targetSection": inserted["target_section"],
+            "message": inserted["message"],
+            "createdAt": inserted.get("created_at_label") or "",
+        }
+    }
+
+
+@router.delete("/flyers/{flyer_id}")
+def admin_delete_flyer(flyer_id: str):
+    sb = get_supabase()
+    sb.table("notice_flyers").delete().eq("id", flyer_id).execute()
+    ttl_invalidate("flyers_active")
+    return {"ok": True}
+
+
+# ---------------- 12. CHATBOT LOGS ----------------
+
+@router.get("/chats")
+def admin_list_chats():
+    sb = get_supabase()
+    res = run_parallel({
+        "clients": lambda: sb.table("clients").select("id,code,username").execute().data or [],
+        "rows": lambda: sb.table("chat_messages").select("*").order("created_at", desc=False).execute().data or [],
+    })
+    code_by_uuid = {c["id"]: c["code"] for c in res["clients"]}
+    return {
+        "messages": [
+            {
+                "id": m["id"],
+                "clientId": code_by_uuid.get(m["client_id"], m["client_id"]),
+                "clientName": m["client_name"],
+                "source": m["source"],
+                "sender": m["sender"],
+                "text": m["text"],
+                "timestamp": m.get("timestamp_label") or "",
+                "unreadByAdmin": bool(m.get("unread_by_admin", False)),
+            }
+            for m in res["rows"]
+        ]
+    }
+
+
+@router.post("/chats/{client_code}/reply")
+def admin_reply_chat(client_code: str, body: TextMessageRequest):
+    sb = get_supabase()
+    c_res = sb.table("clients").select("*").eq("code", client_code).limit(1).execute()
+    if not c_res.data:
+        raise HTTPException(status_code=404, detail="Client not found.")
+    client = c_res.data[0]
+    sb.table("chat_messages").update({"unread_by_admin": False}).eq("client_id", client["id"]).execute()
+    msg = {
+        "id": f"MSG-{uuid.uuid4().hex[:8].upper()}",
+        "client_id": client["id"],
+        "client_name": client["username"],
+        "source": "Admin Desk",
+        "sender": "admin",
+        "text": body.text.strip(),
+        "timestamp_label": f"{format_ist_short_time()} (Admin)",
+        "unread_by_admin": False,
+    }
+    sb.table("chat_messages").insert(msg).execute()
+    return admin_list_chats()
+
+
+@router.post("/chats/{client_code}/mark-read")
+def admin_mark_chat_read(client_code: str):
+    sb = get_supabase()
+    c_res = sb.table("clients").select("id").eq("code", client_code).limit(1).execute()
+    if not c_res.data:
+        raise HTTPException(status_code=404, detail="Client not found.")
+    sb.table("chat_messages").update({"unread_by_admin": False}).eq("client_id", c_res.data[0]["id"]).execute()
+    return {"ok": True}

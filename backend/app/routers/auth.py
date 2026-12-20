@@ -1,0 +1,213 @@
+import re
+from fastapi import APIRouter, Depends, HTTPException, status
+
+from app.auth import (
+    create_access_token,
+    ensure_pin_unique,
+    find_client_by_pin,
+    get_current_client,
+    get_current_user,
+    hash_secret,
+    verify_secret,
+)
+from app.schemas import (
+    AdminLoginRequest,
+    ClientChangePasswordRequest,
+    ClientChangePinRequest,
+    ClientCompleteFirstSetupRequest,
+    ClientLoginRequest,
+    ClientPinLoginRequest,
+    ClientPinUnlockRequest,
+)
+from app.supabase_client import get_supabase
+from app.utils import serialize_client, ttl_invalidate
+
+router = APIRouter(prefix="/api/auth", tags=["Authentication"])
+
+
+@router.post("/client/login")
+def client_login(body: ClientLoginRequest):
+    sb = get_supabase()
+    res = sb.table("clients").select("*").ilike("username", body.username.strip()).limit(1).execute()
+    if not res.data:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username, password, or PIN.")
+
+    client = res.data[0]
+    if client.get("status") == "Locked":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account locked by Admin. Contact helpline.")
+
+    if not verify_secret(body.password, client["password_hash"]):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username, password, or PIN.")
+
+    first_login = not bool(client.get("first_login_completed", False))
+    pin_val = (body.pin or "").strip()
+
+    if first_login:
+        if not re.match(r"^\d{4}$", pin_val):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="First login requires your 4-digit PIN along with username and password.",
+            )
+        if not verify_secret(pin_val, client["pin_hash"]):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid 4-digit PIN.")
+        client["must_change_password"] = True
+    elif pin_val:
+        if not verify_secret(pin_val, client["pin_hash"]):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid 4-digit PIN.")
+
+    token = create_access_token({
+        "sub": client["id"],
+        "code": client["code"],
+        "username": client["username"],
+        "role": "client",
+    })
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "role": "client",
+        "client": serialize_client(client),
+    }
+
+
+@router.post("/client/pin-login")
+def client_pin_login(body: ClientPinLoginRequest):
+    sb = get_supabase()
+    client = find_client_by_pin(sb, body.pin.strip())
+    if not client:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid 4-digit PIN.")
+
+    if client.get("status") == "Locked":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account locked by Admin. Contact helpline.")
+
+    if not bool(client.get("first_login_completed", False)):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="First-time login requires Username, Password, and 4-Digit PIN. Please use First-Time Login.",
+        )
+
+    sb.table("clients").update({"failed_pin_attempts": 0}).eq("id", client["id"]).execute()
+    token = create_access_token({
+        "sub": client["id"],
+        "code": client["code"],
+        "username": client["username"],
+        "role": "client",
+    })
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "role": "client",
+        "client": serialize_client(client),
+    }
+
+
+@router.post("/client/complete-first-setup")
+def complete_first_setup(body: ClientCompleteFirstSetupRequest, client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    new_pin = body.new_pin.strip()
+    if verify_secret(new_pin, client.get("pin_hash") or ""):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please choose a new 4-digit PIN different from your initial PIN.",
+        )
+    ensure_pin_unique(sb, new_pin, exclude_client_id=client["id"])
+
+    updated = sb.table("clients").update({
+        "password_hash": hash_secret(body.new_password),
+        "pin_hash": hash_secret(new_pin),
+        "first_login_completed": True,
+        "must_change_password": False,
+        "failed_pin_attempts": 0,
+    }).eq("id", client["id"]).execute().data[0]
+    ttl_invalidate(f"auth_client:{client['id']}")
+    return {"client": serialize_client(updated)}
+
+
+@router.post("/client/pin-unlock")
+def client_pin_unlock(body: ClientPinUnlockRequest, client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    if verify_secret(body.pin, client["pin_hash"]):
+        sb.table("clients").update({"failed_pin_attempts": 0}).eq("id", client["id"]).execute()
+        return {"unlocked": True, "client": serialize_client(client)}
+
+    attempts = int(client.get("failed_pin_attempts") or 0) + 1
+    if attempts >= 5:
+        sb.table("clients").update({"failed_pin_attempts": 0}).eq("id", client["id"]).execute()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="5 failed PIN attempts! Cached session cleared. Please login again.",
+        )
+
+    sb.table("clients").update({"failed_pin_attempts": attempts}).eq("id", client["id"]).execute()
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail=f"Incorrect 4-Digit PIN ({attempts}/5 attempts).",
+    )
+
+
+@router.post("/client/change-password")
+def client_change_password(body: ClientChangePasswordRequest, client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    sb.table("clients").update({
+        "password_hash": hash_secret(body.new_password),
+        "must_change_password": False,
+    }).eq("id", client["id"]).execute()
+    return {"message": "Password updated successfully."}
+
+
+@router.post("/client/change-pin")
+def client_change_pin(body: ClientChangePinRequest, client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    if client.get("pin_hash") and body.current_pin is not None:
+        if not verify_secret(body.current_pin.strip(), client["pin_hash"]):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current PIN is incorrect.")
+
+    ensure_pin_unique(sb, body.new_pin.strip(), exclude_client_id=client["id"])
+    sb.table("clients").update({
+        "pin_hash": hash_secret(body.new_pin.strip()),
+        "failed_pin_attempts": 0,
+    }).eq("id", client["id"]).execute()
+    ttl_invalidate(f"auth_client:{client['id']}")
+    return {"message": "4-Digit PIN updated successfully."}
+
+
+@router.post("/admin/login")
+def admin_login(body: AdminLoginRequest):
+    sb = get_supabase()
+    res = sb.table("admins").select("*").ilike("username", body.username.strip()).limit(1).execute()
+    if not res.data:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid admin credentials.")
+
+    admin = res.data[0]
+    if not verify_secret(body.password, admin["password_hash"]):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid admin credentials.")
+
+    token = create_access_token({
+        "sub": admin["id"],
+        "username": admin["username"],
+        "role": "admin",
+    })
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "role": "admin",
+        "admin": {
+            "id": admin["id"],
+            "username": admin["username"],
+            "fullName": admin.get("full_name") or "S$TT Master Admin",
+        },
+    }
+
+
+@router.get("/me")
+def get_me(user: dict = Depends(get_current_user)):
+    sb = get_supabase()
+    if user.get("role") == "admin":
+        res = sb.table("admins").select("id,username,full_name").eq("id", user["sub"]).limit(1).execute()
+        if not res.data:
+            raise HTTPException(status_code=401, detail="Admin not found.")
+        a = res.data[0]
+        return {"role": "admin", "admin": {"id": a["id"], "username": a["username"], "fullName": a["full_name"]}}
+    res = sb.table("clients").select("*").eq("id", user["sub"]).limit(1).execute()
+    if not res.data:
+        raise HTTPException(status_code=401, detail="Client not found.")
+    return {"role": "client", "client": serialize_client(res.data[0])}

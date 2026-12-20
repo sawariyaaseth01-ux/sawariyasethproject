@@ -1,0 +1,191 @@
+from typing import Literal, Optional
+from pydantic import BaseModel, Field
+
+
+class ClientLoginRequest(BaseModel):
+    username: str = Field(..., min_length=1)
+    password: str = Field(..., min_length=1)
+    pin: Optional[str] = Field(default=None)
+
+
+class ClientPinLoginRequest(BaseModel):
+    pin: str = Field(..., pattern=r"^\d{4}$")
+
+
+class ClientCompleteFirstSetupRequest(BaseModel):
+    new_password: str = Field(..., min_length=4)
+    new_pin: str = Field(..., pattern=r"^\d{4}$")
+
+
+class ClientPinUnlockRequest(BaseModel):
+    pin: str = Field(..., pattern=r"^\d{4}$")
+
+
+class ClientChangePasswordRequest(BaseModel):
+    new_password: str = Field(..., min_length=4)
+
+
+class ClientChangePinRequest(BaseModel):
+    current_pin: Optional[str] = None
+    new_pin: str = Field(..., pattern=r"^\d{4}$")
+
+
+class ClientProfileUpdateRequest(BaseModel):
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    password: Optional[str] = None
+    pin: Optional[str] = None
+
+
+class AdminLoginRequest(BaseModel):
+    username: str = Field(..., min_length=1)
+    password: str = Field(..., min_length=1)
+
+
+class ClientCreateRequest(BaseModel):
+    username: str = Field(..., min_length=2)
+    password: str = Field(..., min_length=4)
+    pin: str = Field(..., pattern=r"^\d{4}$")
+    email: str = ""
+    phone: str = ""
+    referred_by: str = "Admin Direct"
+    group_name: str = ""
+    must_change_password: bool = True
+
+
+class ClientUpdateRequest(BaseModel):
+    username: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    group_name: Optional[str] = None
+    referred_by: Optional[str] = None
+
+
+class AdminClientPasswordRequest(BaseModel):
+    password: str = Field(..., min_length=4)
+
+
+class AdminClientPinRequest(BaseModel):
+    pin: str = Field(..., pattern=r"^\d{4}$")
+
+
+class GroupCreateRequest(BaseModel):
+    name: str = Field(..., min_length=2)
+    holder_name: str = Field(..., min_length=2)
+    mobile: str = ""
+    email: str = ""
+
+
+class SlabInput(BaseModel):
+    id: Optional[str] = None
+    label: Optional[str] = None
+    min_qty: int = 1
+    max_qty: int = 999999999
+    range_text: str
+    offset_value: float = 0.0
+
+
+class ProductRatesUpdateRequest(BaseModel):
+    base_buy_rate: float
+    base_sell_rate: float
+
+
+class ProductSuspendRequest(BaseModel):
+    field: Literal["is_live", "buy_suspended", "sell_suspended"]
+
+
+class ProductEditRequest(BaseModel):
+    name: str
+    base_buy_rate: float
+    base_sell_rate: float
+    buy_slabs: list[SlabInput] = []
+    sell_slabs: list[SlabInput] = []
+
+
+class ProductCreateRequest(BaseModel):
+    name: str = Field(..., min_length=1)
+    base_buy_rate: float
+    base_sell_rate: float
+    disclaimer: str = ""
+    buy_slabs: list[SlabInput] = []
+    sell_slabs: list[SlabInput] = []
+
+
+class BuyOrderCreateRequest(BaseModel):
+    product_id: str
+    slab_id: str
+    quantity: float = Field(..., gt=0)
+    pickup_city: str = ""
+
+
+class SellOrderCreateRequest(BaseModel):
+    product_id: str = "aed"
+    slab_id: str
+    quantity: float = Field(..., gt=0)
+    settlement_mode: str = "Cash in India"
+    city: str = ""
+    inr_token_details: str = ""
+
+
+class DomesticTransferCreateRequest(BaseModel):
+    from_city: str = Field(..., min_length=1)
+    to_city: str = Field(..., min_length=1)
+    amount_inr: float = 0.0
+    weight_kg: str = ""
+
+
+class SevenFieldToken(BaseModel):
+    denomination: str = ""
+    serial: str = Field(..., min_length=1)
+    name: str = Field(..., min_length=1)
+    mobile: str = ""
+    city: str = ""
+    amount: str = ""
+    remark: str = ""
+
+
+class AdminReplyOrderRequest(BaseModel):
+    charges: str = ""
+    admin_note: str = ""
+    quick_ask_city: bool = False
+
+
+class ClientCitySubmitRequest(BaseModel):
+    india_payment_city: str = Field(..., min_length=1)
+    client_city_note: str = ""
+
+
+class TextMessageRequest(BaseModel):
+    text: str = Field(..., min_length=1)
+
+
+class ChatPostRequest(BaseModel):
+    text: str = Field(..., min_length=1)
+    source: str = "Website"
+
+
+class TokenPoolCreateRequest(BaseModel):
+    denomination: str = "₹10 Note"
+    serial_number: str = Field(..., min_length=1)
+    holder_name: str = "Desk Holder"
+    mobile: str = ""
+    city: str = "Jaipur"
+    amount: str = "Open / Match Order"
+    remarks: str = ""
+
+
+class FlyerCreateRequest(BaseModel):
+    title: str = Field(..., min_length=1)
+    target_channel: Literal["Both", "Website", "Mobile App"] = "Both"
+    target_section: str = "All Sections"
+    message: str = Field(..., min_length=1)
+
+
+class PolicyItem(BaseModel):
+    title: str = ""
+    text: str = Field(..., min_length=1)
+
+
+class PoliciesUpdateRequest(BaseModel):
+    terms_conditions: list[PolicyItem]
+    wallet_safety: list[PolicyItem]
