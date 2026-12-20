@@ -470,6 +470,13 @@ export default function App() {
               (r) => upsertById(setBuyOrders, r.order)
             )
           }
+          onCancelBuyOrder={(orderId) =>
+            wrapAction(
+              () => api.cancelBuyOrder(orderId),
+              `↩ Purchase ${orderId} cancelled! Popped-up token returned to Saved Token pool.`,
+              (r) => upsertById(setBuyOrders, r.order)
+            )
+          }
           onCreateSellOrder={(payload) =>
             wrapAction(
               () => api.createSellOrder(payload),
@@ -516,6 +523,13 @@ export default function App() {
             wrapAction(
               () => api.agreeDomesticTransfer(dtId),
               '✅ Agreed! Admin has been notified to issue your Origin City Payment Token.',
+              (r) => upsertById(setDomesticTransfers, r.transfer)
+            )
+          }
+          onReplyDomesticTransfer={(dtId, text) =>
+            wrapAction(
+              () => api.replyDomesticTransfer(dtId, text),
+              '💬 Message sent to Admin!',
               (r) => upsertById(setDomesticTransfers, r.transfer)
             )
           }
@@ -755,6 +769,13 @@ export default function App() {
             wrapAction(
               () => api.adminReplyDomesticTransfer(id, payload),
               `✅ Quote & charges sent for ${id}!`,
+              (r) => upsertById(setDomesticTransfers, r.transfer)
+            )
+          }
+          onChatDomesticTransfer={(id, text) =>
+            wrapAction(
+              () => api.adminChatDomesticTransfer(id, text),
+              '💬 Reply sent to client!',
               (r) => upsertById(setDomesticTransfers, r.transfer)
             )
           }

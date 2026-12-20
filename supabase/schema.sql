@@ -233,6 +233,7 @@ CREATE TABLE IF NOT EXISTS public.domestic_transfers (
     weight_kg TEXT NOT NULL DEFAULT '',
     charges TEXT NOT NULL DEFAULT '',
     admin_note TEXT NOT NULL DEFAULT '',
+    conversation JSONB NOT NULL DEFAULT '[]'::jsonb,
     status TEXT NOT NULL DEFAULT 'Requested' CHECK (status IN ('Requested', 'Quoted', 'Agreed', 'Token Issued', 'Completed', 'Cancelled')),
     unread_by_admin BOOLEAN NOT NULL DEFAULT TRUE,
     client_agreed BOOLEAN NOT NULL DEFAULT FALSE,

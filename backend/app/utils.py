@@ -278,7 +278,34 @@ def serialize_sell_order(s: dict) -> dict:
     }
 
 
+_DT_CHAT_LOCK = threading.Lock()
+_DT_CHAT_FALLBACK: dict[str, list[dict]] = {}
+
+
+def append_dt_chat(sb, dt_row: dict, sender: str, text: str, extra_updates: dict | None = None) -> dict:
+    dt_id = dt_row["id"]
+    with _DT_CHAT_LOCK:
+        existing = list(dt_row.get("conversation") or _DT_CHAT_FALLBACK.get(dt_id) or [])
+        existing.append({"sender": sender, "text": text})
+        _DT_CHAT_FALLBACK[dt_id] = existing
+
+    updates = dict(extra_updates or {})
+    try:
+        res = sb.table("domestic_transfers").update({**updates, "conversation": existing}).eq("id", dt_id).execute()
+        return res.data[0]
+    except Exception:
+        if updates:
+            res = sb.table("domestic_transfers").update(updates).eq("id", dt_id).execute()
+            row = dict(res.data[0])
+        else:
+            row = dict(dt_row)
+        row["conversation"] = existing
+        return row
+
+
 def serialize_domestic_transfer(d: dict) -> dict:
+    with _DT_CHAT_LOCK:
+        convo = list(d.get("conversation") or _DT_CHAT_FALLBACK.get(d["id"]) or [])
     return {
         "id": d["id"],
         "clientId": d["client_id"],
@@ -289,6 +316,7 @@ def serialize_domestic_transfer(d: dict) -> dict:
         "weightKg": d.get("weight_kg") or "",
         "charges": d.get("charges") or "",
         "adminNote": d.get("admin_note") or "",
+        "conversation": convo,
         "status": d["status"],
         "unreadByAdmin": bool(d.get("unread_by_admin", False)),
         "clientAgreed": bool(d.get("client_agreed", False)),

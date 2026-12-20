@@ -23,6 +23,7 @@ from app.schemas import (
 from app.routers.public import list_products
 from app.supabase_client import get_supabase, upload_file_to_storage
 from app.utils import (
+    append_dt_chat,
     format_ist_label,
     format_ist_short_time,
     get_attendance_logs,
@@ -488,16 +489,39 @@ def reply_domestic_transfer(dt_id: str, body: AdminReplyOrderRequest):
     sb = get_supabase()
     if not body.charges.strip():
         raise HTTPException(status_code=400, detail="Please enter applicable Charges (INR).")
-    note = body.admin_note.strip() or "Confirmed. Proceed to agree and receive your Origin City token."
-    res = sb.table("domestic_transfers").update({
-        "charges": body.charges.strip(),
-        "admin_note": note,
-        "status": "Quoted",
-        "unread_by_admin": False,
-    }).eq("id", dt_id).execute()
-    if not res.data:
+    existing = sb.table("domestic_transfers").select("*").eq("id", dt_id).limit(1).execute()
+    if not existing.data:
         raise HTTPException(status_code=404, detail="Domestic transfer not found.")
-    return {"transfer": serialize_domestic_transfer(res.data[0])}
+    note = body.admin_note.strip() or "Confirmed. Proceed to agree and receive your Origin City token."
+    updated = append_dt_chat(
+        sb,
+        existing.data[0],
+        "Admin",
+        f"{note} [Charges: {body.charges.strip()}]",
+        extra_updates={
+            "charges": body.charges.strip(),
+            "admin_note": note,
+            "status": "Quoted",
+            "unread_by_admin": False,
+        },
+    )
+    return {"transfer": serialize_domestic_transfer(updated)}
+
+
+@router.post("/domestic-transfers/{dt_id}/chat")
+def admin_chat_domestic_transfer(dt_id: str, body: TextMessageRequest):
+    sb = get_supabase()
+    existing = sb.table("domestic_transfers").select("*").eq("id", dt_id).limit(1).execute()
+    if not existing.data:
+        raise HTTPException(status_code=404, detail="Domestic transfer not found.")
+    updated = append_dt_chat(
+        sb,
+        existing.data[0],
+        "Admin",
+        body.text.strip(),
+        extra_updates={"unread_by_admin": False},
+    )
+    return {"transfer": serialize_domestic_transfer(updated)}
 
 
 @router.post("/domestic-transfers/{dt_id}/issue-token")

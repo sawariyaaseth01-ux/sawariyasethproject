@@ -16,6 +16,7 @@ from app.schemas import (
 from app.routers.public import list_active_flyers, list_products
 from app.supabase_client import get_supabase, upload_file_to_storage
 from app.utils import (
+    append_dt_chat,
     format_ist_label,
     format_ist_short_time,
     get_platform_status_dict,
@@ -378,6 +379,24 @@ def submit_aed_buy_destination_token(order_id: str, body: SevenFieldToken, clien
     return {"order": serialize_buy_order(updated)}
 
 
+@router.post("/buy-orders/{order_id}/cancel")
+def cancel_client_buy_order(order_id: str, client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    ord_row = _get_client_buy_order(sb, order_id, client["id"])
+    if ord_row.get("payment_receipt_uploaded") or ord_row["status"] in ("Completed Sale", "Cancelled"):
+        raise HTTPException(
+            status_code=400,
+            detail="Order cannot be cancelled after receipt upload or completion.",
+        )
+    updated = sb.table("buy_orders").update({
+        "status": "Cancelled",
+        "unread_by_admin": False,
+    }).eq("id", order_id).execute().data[0]
+    if ord_row.get("token_id"):
+        sb.table("tokens").update({"status": "Open", "returned_star": True}).eq("id", ord_row["token_id"]).execute()
+    return {"order": serialize_buy_order(updated)}
+
+
 # ---------------- SELL ORDERS ----------------
 
 @router.post("/sell-orders")
@@ -539,12 +558,28 @@ def _get_client_dt(sb, dt_id: str, client_id: str) -> dict:
 @router.post("/domestic-transfers/{dt_id}/agree")
 def agree_domestic_transfer(dt_id: str, client: dict = Depends(get_current_client)):
     sb = get_supabase()
-    _get_client_dt(sb, dt_id, client["id"])
-    updated = sb.table("domestic_transfers").update({
-        "client_agreed": True,
-        "status": "Agreed",
-        "unread_by_admin": True,
-    }).eq("id", dt_id).execute().data[0]
+    row = _get_client_dt(sb, dt_id, client["id"])
+    updated = append_dt_chat(
+        sb,
+        row,
+        "Client",
+        "Agreed to charges & conditions. Ready for Origin City Token.",
+        extra_updates={"client_agreed": True, "status": "Agreed", "unread_by_admin": True},
+    )
+    return {"transfer": serialize_domestic_transfer(updated)}
+
+
+@router.post("/domestic-transfers/{dt_id}/reply")
+def reply_domestic_transfer_client(dt_id: str, body: TextMessageRequest, client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    row = _get_client_dt(sb, dt_id, client["id"])
+    updated = append_dt_chat(
+        sb,
+        row,
+        "Client",
+        body.text.strip(),
+        extra_updates={"unread_by_admin": True},
+    )
     return {"transfer": serialize_domestic_transfer(updated)}
 
 

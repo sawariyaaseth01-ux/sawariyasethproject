@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   copyTextToClipboard,
   decodeQrFromFile,
@@ -11,6 +11,7 @@ import {
 } from '../utils/helpers';
 import { BrandLogo } from './BrandLogo';
 import { ClientProfileModal, ModalShell } from './Modals';
+import { OrderChatBox } from './OrderChatBox';
 import { RateHistoryTable } from './RateHistoryTable';
 
 export function ClientPortal({
@@ -36,6 +37,7 @@ export function ClientPortal({
   onReplyAedBuy,
   onAgreeAedBuy,
   onSubmitAedBuyDestToken,
+  onCancelBuyOrder,
   onCreateSellOrder,
   onReplySellOrder,
   onAgreeSellOrder,
@@ -43,6 +45,7 @@ export function ClientPortal({
   onSubmitSellDestToken,
   onCreateDomesticTransfer,
   onAgreeDomesticTransfer,
+  onReplyDomesticTransfer,
   onUploadDomesticReceipt,
   onSubmitDomesticDestToken,
   onUpdateProfile,
@@ -93,6 +96,44 @@ export function ClientPortal({
   const [dtTo, setDtTo] = useState('');
   const [dtAmount, setDtAmount] = useState('');
   const [dtWeight, setDtWeight] = useState('');
+
+  // Section 7.3: Auto minimize/maximize state for Admin Notice & Conversation
+  const [minimizedPanels, setMinimizedPanels] = useState({});
+  const autoMinimizedAgreedRef = useRef(new Set());
+
+  const setPanelMinimized = (panelKey, value) =>
+    setMinimizedPanels((prev) => ({ ...prev, [panelKey]: value }));
+
+  useEffect(() => {
+    const nextUpdates = {};
+    buyOrders.forEach((o) => {
+      const k = `buy-${o.id}`;
+      if (o.clientAgreed && !autoMinimizedAgreedRef.current.has(k)) {
+        autoMinimizedAgreedRef.current.add(k);
+        nextUpdates[`notice-${k}`] = true;
+        nextUpdates[`convo-${k}`] = true;
+      }
+    });
+    sellOrders.forEach((s) => {
+      const k = `sell-${s.id}`;
+      if (s.clientAgreed && !autoMinimizedAgreedRef.current.has(k)) {
+        autoMinimizedAgreedRef.current.add(k);
+        nextUpdates[`notice-${k}`] = true;
+        nextUpdates[`convo-${k}`] = true;
+      }
+    });
+    domesticTransfers.forEach((d) => {
+      const k = `dt-${d.id}`;
+      if (d.clientAgreed && !autoMinimizedAgreedRef.current.has(k)) {
+        autoMinimizedAgreedRef.current.add(k);
+        nextUpdates[`notice-${k}`] = true;
+        nextUpdates[`convo-${k}`] = true;
+      }
+    });
+    if (Object.keys(nextUpdates).length > 0) {
+      setMinimizedPanels((prev) => ({ ...prev, ...nextUpdates }));
+    }
+  }, [buyOrders, sellOrders, domesticTransfers]);
 
   // Change PIN form
   const [cpCurrentPin, setCpCurrentPin] = useState('');
@@ -744,53 +785,57 @@ export function ClientPortal({
         </div>
         <div className="text-slate-700 font-medium">{qtyDisplay}</div>
 
-        {(item.adminNote || item.aedConversation?.length > 0) && (
+        {item.adminNote && (
           <div className="p-2.5 rounded-xl bg-white border border-amber-300 space-y-1.5">
-            <div className="font-bold text-navy-900">
-              📢 Admin Notice & Conversation{' '}
-              {item.charges && <span className="text-rose-700">• Extra Charge: {item.charges}</span>}
-            </div>
-            <div className="space-y-1 max-h-28 overflow-y-auto">
-              {(item.aedConversation || []).map((m, i) => (
-                <div
-                  key={i}
-                  className={`px-2 py-1 rounded ${
-                    m.sender === 'Admin'
-                      ? 'bg-amber-50 text-navy-950 font-semibold border border-amber-200'
-                      : 'bg-slate-100 text-slate-800'
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold text-navy-900">
+                📢 Admin Notice{' '}
+                {item.charges && <span className="text-rose-700">• Extra Charge: {item.charges}</span>}
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setPanelMinimized(`notice-${key}`, true)}
+                  className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold ${
+                    minimizedPanels[`notice-${key}`]
+                      ? 'bg-navy-900 text-gold-300 border-navy-900'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
                   }`}
                 >
-                  <strong>{m.sender}:</strong> {m.text}
-                </div>
-              ))}
+                  — Minimize
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPanelMinimized(`notice-${key}`, false)}
+                  className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold ${
+                    !minimizedPanels[`notice-${key}`]
+                      ? 'bg-navy-900 text-gold-300 border-navy-900'
+                      : 'bg-amber-50 hover:bg-amber-100 text-navy-900 border-amber-300'
+                  }`}
+                >
+                  ⤢ Maximize
+                </button>
+              </div>
             </div>
-            <div className="flex gap-1.5 pt-1">
-              <input
-                value={aedReplyInputs[key] || ''}
-                onChange={(e) => setAedReplyInputs((p) => ({ ...p, [key]: e.target.value }))}
-                onKeyDown={async (e) => {
-                  if (e.key === 'Enter' && (aedReplyInputs[key] || '').trim()) {
-                    const txt = aedReplyInputs[key].trim();
-                    setAedReplyInputs((p) => ({ ...p, [key]: '' }));
-                    isBuy ? await onReplyAedBuy(item.id, txt) : await onReplySellOrder(item.id, txt);
-                  }
-                }}
-                placeholder="Reply to Admin during this conversation..."
-                className="flex-1 px-2.5 py-1.5 border rounded-lg bg-slate-50"
-              />
-              <button
-                onClick={async () => {
-                  const txt = (aedReplyInputs[key] || '').trim();
-                  if (!txt) return;
-                  setAedReplyInputs((p) => ({ ...p, [key]: '' }));
-                  isBuy ? await onReplyAedBuy(item.id, txt) : await onReplySellOrder(item.id, txt);
-                }}
-                className="px-3 py-1.5 rounded-lg bg-navy-900 text-gold-300 font-bold"
-              >
-                💬 Reply
-              </button>
-            </div>
+            {!minimizedPanels[`notice-${key}`] && (
+              <div className="p-2 rounded-lg bg-amber-50 text-navy-950 font-semibold border border-amber-200">
+                {item.adminNote}
+              </div>
+            )}
           </div>
+        )}
+
+        {(item.adminNote || item.aedConversation?.length > 0) && (
+          <OrderChatBox
+            title="💬 Conversation"
+            messages={item.aedConversation || []}
+            placeholder="Reply to Admin during this conversation..."
+            buttonLabel="💬 Reply"
+            minimized={Boolean(minimizedPanels[`convo-${key}`])}
+            onMinimize={() => setPanelMinimized(`convo-${key}`, true)}
+            onMaximize={() => setPanelMinimized(`convo-${key}`, false)}
+            onSend={(txt) => (isBuy ? onReplyAedBuy(item.id, txt) : onReplySellOrder(item.id, txt))}
+          />
         )}
 
         {isBuy && !item.indiaPaymentCity && (
@@ -1001,6 +1046,19 @@ export function ClientPortal({
             </div>
           )
         ) : null}
+
+        {item.originToken && (
+          <OrderChatBox
+            title="💬 Chat with Admin (About Generated Tokens)"
+            messages={item.aedConversation || []}
+            placeholder="Ask a question about the token, share a number, or message Admin..."
+            buttonLabel="Send to Admin"
+            minimized={Boolean(minimizedPanels[`posttoken-${key}`])}
+            onMinimize={() => setPanelMinimized(`posttoken-${key}`, true)}
+            onMaximize={() => setPanelMinimized(`posttoken-${key}`, false)}
+            onSend={(txt) => (isBuy ? onReplyAedBuy(item.id, txt) : onReplySellOrder(item.id, txt))}
+          />
+        )}
 
         {item.adminReceivedTokenPhotoName && (
           <div className="p-2.5 rounded-xl bg-white border border-slate-300 flex flex-wrap items-center justify-between gap-2">
@@ -1706,8 +1764,27 @@ export function ClientPortal({
                                 >
                                   📲 Share via WhatsApp
                                 </button>
+                                {!ord.paymentReceiptUploaded && onCancelBuyOrder && (
+                                  <button
+                                    onClick={() => onCancelBuyOrder(ord.id)}
+                                    className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px]"
+                                  >
+                                    ❌ Cancel Purchase
+                                  </button>
+                                )}
                               </div>
                             </div>
+
+                            <OrderChatBox
+                              title="💬 Chat with Admin (About Generated Token)"
+                              messages={ord.aedConversation || []}
+                              placeholder="Ask about the token, share a number, or message Admin..."
+                              buttonLabel="Send to Admin"
+                              minimized={Boolean(minimizedPanels[`posttoken-buy-${ord.id}`])}
+                              onMinimize={() => setPanelMinimized(`posttoken-buy-${ord.id}`, true)}
+                              onMaximize={() => setPanelMinimized(`posttoken-buy-${ord.id}`, false)}
+                              onSend={(txt) => onReplyAedBuy(ord.id, txt)}
+                            />
                             <div className="p-2.5 rounded-xl bg-white border border-dashed border-navy-700 space-y-2">
                               <div className="font-bold text-navy-900">
                                 Upload Paid Token Picture to move to Unsettled:
@@ -1817,8 +1894,27 @@ export function ClientPortal({
                                 >
                                   📲 Share via WhatsApp
                                 </button>
+                                {!ord.paymentReceiptUploaded && onCancelBuyOrder && (
+                                  <button
+                                    onClick={() => onCancelBuyOrder(ord.id)}
+                                    className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px]"
+                                  >
+                                    ❌ Cancel Purchase
+                                  </button>
+                                )}
                               </div>
                             </div>
+
+                            <OrderChatBox
+                              title="💬 Chat with Admin (About Generated Token)"
+                              messages={ord.aedConversation || []}
+                              placeholder="Ask about the token, share a number, or message Admin..."
+                              buttonLabel="Send to Admin"
+                              minimized={Boolean(minimizedPanels[`posttoken-buy-${ord.id}`])}
+                              onMinimize={() => setPanelMinimized(`posttoken-buy-${ord.id}`, true)}
+                              onMaximize={() => setPanelMinimized(`posttoken-buy-${ord.id}`, false)}
+                              onSend={(txt) => onReplyAedBuy(ord.id, txt)}
+                            />
 
                             {!ord.paymentConfirmedByAdmin ? (
                               <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 font-semibold">
@@ -2282,15 +2378,60 @@ export function ClientPortal({
 
                         {dt.charges ? (
                           <>
-                            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-                              <div>
-                                <strong>Charges:</strong>{' '}
-                                <span className="text-emerald-700 font-bold">{dt.charges}</span>
+                            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="font-bold text-navy-900">
+                                  📢 Admin Notice{' '}
+                                  <span className="text-emerald-700 font-bold">• Charges: {dt.charges}</span>
+                                </div>
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setPanelMinimized(`notice-${key}`, true)}
+                                    className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold ${
+                                      minimizedPanels[`notice-${key}`]
+                                        ? 'bg-navy-900 text-gold-300 border-navy-900'
+                                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
+                                    }`}
+                                  >
+                                    — Minimize
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPanelMinimized(`notice-${key}`, false)}
+                                    className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold ${
+                                      !minimizedPanels[`notice-${key}`]
+                                        ? 'bg-navy-900 text-gold-300 border-navy-900'
+                                        : 'bg-amber-50 hover:bg-amber-100 text-navy-900 border-amber-300'
+                                    }`}
+                                  >
+                                    ⤢ Maximize
+                                  </button>
+                                </div>
                               </div>
-                              <div>
-                                <strong>Note from Admin:</strong> {dt.adminNote}
-                              </div>
+                              {!minimizedPanels[`notice-${key}`] && (
+                                <div className="space-y-1 pt-0.5">
+                                  <div>
+                                    <strong>Charges:</strong>{' '}
+                                    <span className="text-emerald-700 font-bold">{dt.charges}</span>
+                                  </div>
+                                  <div>
+                                    <strong>Note from Admin:</strong> {dt.adminNote}
+                                  </div>
+                                </div>
+                              )}
                             </div>
+
+                            <OrderChatBox
+                              title="💬 Conversation"
+                              messages={dt.conversation || []}
+                              placeholder="Chat with Admin about quote or pickup..."
+                              buttonLabel="💬 Reply"
+                              minimized={Boolean(minimizedPanels[`convo-${key}`])}
+                              onMinimize={() => setPanelMinimized(`convo-${key}`, true)}
+                              onMaximize={() => setPanelMinimized(`convo-${key}`, false)}
+                              onSend={(txt) => onReplyDomesticTransfer(dt.id, txt)}
+                            />
 
                             {!dt.clientAgreed ? (
                               <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
@@ -2456,6 +2597,19 @@ export function ClientPortal({
                                   )}
                                 </div>
                               </div>
+                            )}
+
+                            {dt.originToken && (
+                              <OrderChatBox
+                                title="💬 Chat with Admin (About Generated Tokens)"
+                                messages={dt.conversation || []}
+                                placeholder="Ask about the token, share a number, or message Admin..."
+                                buttonLabel="Send to Admin"
+                                minimized={Boolean(minimizedPanels[`posttoken-${key}`])}
+                                onMinimize={() => setPanelMinimized(`posttoken-${key}`, true)}
+                                onMaximize={() => setPanelMinimized(`posttoken-${key}`, false)}
+                                onSend={(txt) => onReplyDomesticTransfer(dt.id, txt)}
+                              />
                             )}
                           </>
                         ) : (
@@ -2737,47 +2891,73 @@ export function ClientPortal({
 
       {/* Payment Token Issued Modal */}
       <ModalShell open={Boolean(issuedTokenModal)} onClose={() => setIssuedTokenModal(null)}>
-        {issuedTokenModal && (
-          <div className="space-y-4">
-            <div className="bg-navy-900 text-white p-4 rounded-xl border border-gold-500/40">
-              <div className="text-xs text-gold-300 font-bold uppercase">Payment Token Issued</div>
-              <div className="text-lg font-extrabold mt-0.5">Payable: {formatINR(issuedTokenModal.totalAmount)}</div>
+        {issuedTokenModal && (() => {
+          const liveOrd = buyOrders.find((o) => o.id === issuedTokenModal.id) || issuedTokenModal;
+          return (
+            <div className="space-y-4">
+              <div className="bg-navy-900 text-white p-4 rounded-xl border border-gold-500/40">
+                <div className="text-xs text-gold-300 font-bold uppercase">Payment Token Issued</div>
+                <div className="text-lg font-extrabold mt-0.5">Payable: {formatINR(liveOrd.totalAmount)}</div>
+              </div>
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs space-y-1">
+                <div className="font-bold text-navy-900">Admin Token Details:</div>
+                <div className="font-mono text-slate-800">{liveOrd.tokenSummary}</div>
+              </div>
+
+              <OrderChatBox
+                title="💬 Chat with Admin (About This Token)"
+                messages={liveOrd.aedConversation || []}
+                placeholder="Question about token, share contact number, or message Admin..."
+                buttonLabel="Send"
+                minimized={Boolean(minimizedPanels[`modal-chat-${liveOrd.id}`])}
+                onMinimize={() => setPanelMinimized(`modal-chat-${liveOrd.id}`, true)}
+                onMaximize={() => setPanelMinimized(`modal-chat-${liveOrd.id}`, false)}
+                onSend={(txt) => onReplyAedBuy(liveOrd.id, txt)}
+              />
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={() => copyTextToClipboard(liveOrd.tokenSummary, 'Token Details', showToast)}
+                  className="flex-1 py-2.5 rounded-xl bg-navy-900 text-gold-300 font-bold text-xs"
+                >
+                  📋 Copy Token Details
+                </button>
+                <button
+                  onClick={() =>
+                    shareTokenTextViaWhatsApp(
+                      liveOrd.tokenSummary,
+                      `Payment Token (${liveOrd.id})`,
+                      showToast
+                    )
+                  }
+                  className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white font-bold text-xs"
+                >
+                  📲 Share via WhatsApp
+                </button>
+                {onCancelBuyOrder && (
+                  <button
+                    onClick={async () => {
+                      await onCancelBuyOrder(liveOrd.id);
+                      setIssuedTokenModal(null);
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow"
+                  >
+                    ❌ Cancel Purchase (Return Token to Saved Pool)
+                  </button>
+                )}
+                <button
+                  onClick={() => {
+                    setIssuedTokenModal(null);
+                    setActiveView('pending');
+                  }}
+                  className="w-full py-2.5 rounded-xl gold-gradient text-navy-950 font-bold text-xs"
+                >
+                  Move to Pending / Unsettled →
+                </button>
+              </div>
             </div>
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs space-y-1">
-              <div className="font-bold text-navy-900">Admin Token Details:</div>
-              <div className="font-mono text-slate-800">{issuedTokenModal.tokenSummary}</div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                onClick={() => copyTextToClipboard(issuedTokenModal.tokenSummary, 'Token Details', showToast)}
-                className="flex-1 py-2.5 rounded-xl bg-navy-900 text-gold-300 font-bold text-xs"
-              >
-                📋 Copy Token Details
-              </button>
-              <button
-                onClick={() =>
-                  shareTokenTextViaWhatsApp(
-                    issuedTokenModal.tokenSummary,
-                    `Payment Token (${issuedTokenModal.id})`,
-                    showToast
-                  )
-                }
-                className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white font-bold text-xs"
-              >
-                📲 Share via WhatsApp
-              </button>
-              <button
-                onClick={() => {
-                  setIssuedTokenModal(null);
-                  setActiveView('pending');
-                }}
-                className="w-full py-2.5 rounded-xl gold-gradient text-navy-950 font-bold text-xs"
-              >
-                Move to Pending / Unsettled →
-              </button>
-            </div>
-          </div>
-        )}
+          );
+        })()}
       </ModalShell>
 
       <ClientProfileModal

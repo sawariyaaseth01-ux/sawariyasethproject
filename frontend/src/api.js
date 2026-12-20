@@ -100,6 +100,7 @@ export const api = {
   agreeAedBuy: (orderId) => request(`/api/client/buy-orders/${orderId}/agree`, { method: 'POST' }),
   submitAedBuyDestinationToken: (orderId, token) =>
     request(`/api/client/buy-orders/${orderId}/destination-token`, { method: 'POST', body: JSON.stringify(token) }),
+  cancelBuyOrder: (orderId) => request(`/api/client/buy-orders/${orderId}/cancel`, { method: 'POST' }),
 
   createSellOrder: (payload) => request('/api/client/sell-orders', { method: 'POST', body: JSON.stringify(payload) }),
   replySellOrder: (sellId, text) =>
@@ -116,6 +117,8 @@ export const api = {
   createDomesticTransfer: (payload) =>
     request('/api/client/domestic-transfers', { method: 'POST', body: JSON.stringify(payload) }),
   agreeDomesticTransfer: (dtId) => request(`/api/client/domestic-transfers/${dtId}/agree`, { method: 'POST' }),
+  replyDomesticTransfer: (dtId, text) =>
+    request(`/api/client/domestic-transfers/${dtId}/reply`, { method: 'POST', body: JSON.stringify({ text }) }),
   uploadDomesticReceipt: (dtId, file) => {
     const fd = new FormData();
     fd.append('file', file);
@@ -180,6 +183,8 @@ export const api = {
 
   adminReplyDomesticTransfer: (dtId, payload) =>
     request(`/api/admin/domestic-transfers/${dtId}/reply`, { method: 'POST', body: JSON.stringify(payload) }),
+  adminChatDomesticTransfer: (dtId, text) =>
+    request(`/api/admin/domestic-transfers/${dtId}/chat`, { method: 'POST', body: JSON.stringify({ text }) }),
   adminIssueDomesticToken: (dtId, token) =>
     request(`/api/admin/domestic-transfers/${dtId}/issue-token`, { method: 'POST', body: JSON.stringify(token) }),
   adminConfirmDomesticReceipt: (dtId) =>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   copyTextToClipboard,
   downloadTokenOrProofImage,
@@ -8,7 +8,9 @@ import {
   shareTokenOrProofViaWhatsApp,
   shareTokenTextViaWhatsApp,
 } from '../utils/helpers';
+import { NOTIFICATION_SOUNDS, playNotificationSound } from '../utils/notificationSound';
 import { ModalShell } from './Modals';
+import { OrderChatBox } from './OrderChatBox';
 import { RateHistoryTable } from './RateHistoryTable';
 
 export function AdminPanel({
@@ -46,6 +48,7 @@ export function AdminPanel({
   onIntimateSellOffice,
   onCompleteSellOrder,
   onReplyDomesticTransfer,
+  onChatDomesticTransfer,
   onIssueDomesticToken,
   onConfirmDomesticReceipt,
   onUploadDomesticReceivedPhoto,
@@ -160,6 +163,63 @@ export function AdminPanel({
   const unreadAttendanceCount = attendanceLogs.filter((a) => a.unreadByAdmin).length;
   const liveClientCount = liveClients.length;
 
+  // Section 7.1: Admin notification alert sound selector + auto-play on new unread alerts
+  const [alertSound, setAlertSound] = useState(
+    () => (typeof window !== 'undefined' ? localStorage.getItem('sstt_admin_alert_sound') : null) || 'chime'
+  );
+  const totalUnreadAlerts =
+    unreadSaleCount + unreadDtCount + unreadUsdtPurchaseCount + unreadAedPurchaseCount + unreadChatCount;
+  const prevAlertsRef = useRef(null);
+
+  useEffect(() => {
+    if (prevAlertsRef.current === null) {
+      prevAlertsRef.current = totalUnreadAlerts;
+      return;
+    }
+    if (totalUnreadAlerts > prevAlertsRef.current) {
+      playNotificationSound(alertSound);
+    }
+    prevAlertsRef.current = totalUnreadAlerts;
+  }, [totalUnreadAlerts, alertSound]);
+
+  // Section 7.3: Auto minimize & maximize Admin Notice and Conversation
+  const [minimizedPanels, setMinimizedPanels] = useState({});
+  const autoMinimizedAgreedRef = useRef(new Set());
+
+  const setPanelMinimized = (panelKey, value) =>
+    setMinimizedPanels((prev) => ({ ...prev, [panelKey]: value }));
+
+  useEffect(() => {
+    const nextUpdates = {};
+    buyOrders.forEach((o) => {
+      const k = `buy-${o.id}`;
+      if (o.clientAgreed && !autoMinimizedAgreedRef.current.has(k)) {
+        autoMinimizedAgreedRef.current.add(k);
+        nextUpdates[`notice-${k}`] = true;
+        nextUpdates[`convo-${k}`] = true;
+      }
+    });
+    sellOrders.forEach((s) => {
+      const k = `sell-${s.id}`;
+      if (s.clientAgreed && !autoMinimizedAgreedRef.current.has(k)) {
+        autoMinimizedAgreedRef.current.add(k);
+        nextUpdates[`notice-${k}`] = true;
+        nextUpdates[`convo-${k}`] = true;
+      }
+    });
+    domesticTransfers.forEach((d) => {
+      const k = `dt-${d.id}`;
+      if (d.clientAgreed && !autoMinimizedAgreedRef.current.has(k)) {
+        autoMinimizedAgreedRef.current.add(k);
+        nextUpdates[`notice-${k}`] = true;
+        nextUpdates[`convo-${k}`] = true;
+      }
+    });
+    if (Object.keys(nextUpdates).length > 0) {
+      setMinimizedPanels((prev) => ({ ...prev, ...nextUpdates }));
+    }
+  }, [buyOrders, sellOrders, domesticTransfers]);
+
   const modules = [
     { id: 'update-rates', icon: '📈', label: '1. UPDATE RATES', badge: 0 },
     { id: 'products', icon: '📦', label: '2. PRODUCTS', badge: 0 },
@@ -252,20 +312,60 @@ export function AdminPanel({
           </div>
         )}
 
-        {item.aedConversation?.length > 0 && (
-          <div className="p-2.5 rounded-xl bg-white border border-slate-200 space-y-1 max-h-28 overflow-y-auto">
-            <div className="font-bold text-navy-900 text-[11px]">💬 Conversation Log:</div>
-            {item.aedConversation.map((m, idx) => (
-              <div
-                key={idx}
-                className={`px-2 py-1 rounded text-[11px] ${
-                  m.sender === 'Admin' ? 'bg-amber-50 text-navy-950 font-semibold' : 'bg-sky-50 text-sky-950'
-                }`}
-              >
-                <strong>{m.sender}:</strong> {m.text}
+        {item.adminNote && (
+          <div className="p-2.5 rounded-xl bg-white border border-amber-300 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-navy-900 text-[11px]">
+                📢 Admin Notice {item.charges && <span className="text-rose-700">• Charge: {item.charges}</span>}
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setPanelMinimized(`notice-${key}`, true)}
+                  className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold ${
+                    minimizedPanels[`notice-${key}`]
+                      ? 'bg-navy-900 text-gold-300 border-navy-900'
+                      : 'bg-slate-100 text-slate-700 border-slate-300'
+                  }`}
+                >
+                  — Minimize
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPanelMinimized(`notice-${key}`, false)}
+                  className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold ${
+                    !minimizedPanels[`notice-${key}`]
+                      ? 'bg-navy-900 text-gold-300 border-navy-900'
+                      : 'bg-amber-50 text-navy-900 border-amber-300'
+                  }`}
+                >
+                  ⤢ Maximize
+                </button>
               </div>
-            ))}
+            </div>
+            {!minimizedPanels[`notice-${key}`] && (
+              <div className="px-2.5 py-1.5 rounded bg-amber-50 text-navy-950 font-semibold border border-amber-200 text-[11px]">
+                {item.adminNote}
+              </div>
+            )}
           </div>
+        )}
+
+        {item.aedConversation?.length > 0 && (
+          <OrderChatBox
+            title="💬 Conversation"
+            messages={item.aedConversation || []}
+            placeholder="Reply to client in conversation..."
+            buttonLabel="Send"
+            minimized={Boolean(minimizedPanels[`convo-${key}`])}
+            onMinimize={() => setPanelMinimized(`convo-${key}`, true)}
+            onMaximize={() => setPanelMinimized(`convo-${key}`, false)}
+            onSend={(txt) =>
+              isBuy
+                ? onReplyBuyOrder(item.id, { charges: replyState.charges, admin_note: txt, quick_ask_city: false })
+                : onReplySellOrder(item.id, { charges: replyState.charges, admin_note: txt, quick_ask_city: false })
+            }
+          />
         )}
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end bg-slate-50 p-2.5 rounded-xl border">
@@ -550,6 +650,23 @@ export function AdminPanel({
               </div>
             </div>
 
+            {item.originToken && (
+              <OrderChatBox
+                title="💬 Post-Token Chat with Client"
+                messages={item.aedConversation || []}
+                placeholder="Reply directly to client about generated tokens..."
+                buttonLabel="Send to Client"
+                minimized={Boolean(minimizedPanels[`posttoken-${key}`])}
+                onMinimize={() => setPanelMinimized(`posttoken-${key}`, true)}
+                onMaximize={() => setPanelMinimized(`posttoken-${key}`, false)}
+                onSend={(txt) =>
+                  isBuy
+                    ? onReplyBuyOrder(item.id, { charges: '', admin_note: txt, quick_ask_city: false })
+                    : onReplySellOrder(item.id, { charges: '', admin_note: txt, quick_ask_city: false })
+                }
+              />
+            )}
+
             {item.paymentReceiptUploaded && item.paymentConfirmedByAdmin && (
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 {!item.officeIntimated && !isCompleted && (
@@ -712,6 +829,41 @@ export function AdminPanel({
       {/* Main Content */}
       <section className="flex-1 p-4 sm:p-6 overflow-y-auto">
         <div className="max-w-5xl mx-auto space-y-4">
+          {/* Section 7.1: Notification Sound Preference Bar */}
+          <div className="bg-white rounded-2xl border border-slate-200 px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 font-bold text-navy-900">
+              <span>🔔 Notification Sound:</span>
+              <span className="text-[11px] font-normal text-slate-500">
+                Plays automatically on new orders, inquiries &amp; messages
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={alertSound}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setAlertSound(next);
+                  localStorage.setItem('sstt_admin_alert_sound', next);
+                  playNotificationSound(next);
+                }}
+                className="px-3 py-1.5 border border-slate-300 rounded-xl bg-slate-50 font-bold text-navy-900"
+              >
+                {NOTIFICATION_SOUNDS.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => playNotificationSound(alertSound)}
+                className="px-3 py-1.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold"
+              >
+                🔊 Test
+              </button>
+            </div>
+          </div>
+
           {unreadSaleCount > 0 && (
             <div className="bg-amber-50 border-2 border-gold-500 rounded-2xl p-3.5 shadow-lg flex flex-wrap items-center justify-between gap-3 golden-blink">
               <div className="flex items-center gap-3">
@@ -1594,6 +1746,58 @@ export function AdminPanel({
                         </div>
                       </div>
 
+                      {(item.adminNote || item.charges) && (
+                        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-bold text-navy-900">
+                              📢 Admin Notice {item.charges && <span className="text-emerald-700">• {item.charges}</span>}
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setPanelMinimized(`notice-${dtKey}`, true)}
+                                className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold ${
+                                  minimizedPanels[`notice-${dtKey}`]
+                                    ? 'bg-navy-900 text-gold-300 border-navy-900'
+                                    : 'bg-slate-100 text-slate-700 border-slate-300'
+                                }`}
+                              >
+                                — Minimize
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPanelMinimized(`notice-${dtKey}`, false)}
+                                className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold ${
+                                  !minimizedPanels[`notice-${dtKey}`]
+                                    ? 'bg-navy-900 text-gold-300 border-navy-900'
+                                    : 'bg-amber-50 text-navy-900 border-amber-300'
+                                }`}
+                              >
+                                ⤢ Maximize
+                              </button>
+                            </div>
+                          </div>
+                          {!minimizedPanels[`notice-${dtKey}`] && (
+                            <div className="text-slate-700">
+                              <strong>Charges:</strong> {item.charges || '—'} • <strong>Note:</strong> {item.adminNote || '—'}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {item.conversation?.length > 0 && (
+                        <OrderChatBox
+                          title="💬 Conversation"
+                          messages={item.conversation}
+                          placeholder="Reply to client in conversation..."
+                          buttonLabel="💬 Send"
+                          minimized={Boolean(minimizedPanels[`convo-${dtKey}`])}
+                          onMinimize={() => setPanelMinimized(`convo-${dtKey}`, true)}
+                          onMaximize={() => setPanelMinimized(`convo-${dtKey}`, false)}
+                          onSend={(txt) => onChatDomesticTransfer(item.id, txt)}
+                        />
+                      )}
+
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
                         <div>
                           <label className="block font-bold text-navy-900 mb-1">Charges (INR)</label>
@@ -1873,6 +2077,19 @@ export function AdminPanel({
                               )}
                             </div>
                           </div>
+
+                          {item.originToken && (
+                            <OrderChatBox
+                              title="💬 Post-Token Chat with Client"
+                              messages={item.conversation || []}
+                              placeholder="Reply directly to client about generated tokens..."
+                              buttonLabel="Send to Client"
+                              minimized={Boolean(minimizedPanels[`posttoken-${dtKey}`])}
+                              onMinimize={() => setPanelMinimized(`posttoken-${dtKey}`, true)}
+                              onMaximize={() => setPanelMinimized(`posttoken-${dtKey}`, false)}
+                              onSend={(txt) => onChatDomesticTransfer(item.id, txt)}
+                            />
+                          )}
 
                           {item.paymentReceiptUploaded && item.paymentConfirmedByAdmin && (
                             <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -2175,6 +2392,19 @@ export function AdminPanel({
                           </button>
                         </div>
                       ) : null}
+
+                      <OrderChatBox
+                        title="💬 Chat with Client (Order Support)"
+                        messages={ord.aedConversation || []}
+                        placeholder="Reply to client's token question..."
+                        buttonLabel="Send to Client"
+                        minimized={Boolean(minimizedPanels[`usdt-chat-${ord.id}`])}
+                        onMinimize={() => setPanelMinimized(`usdt-chat-${ord.id}`, true)}
+                        onMaximize={() => setPanelMinimized(`usdt-chat-${ord.id}`, false)}
+                        onSend={(txt) =>
+                          onReplyBuyOrder(ord.id, { charges: '', admin_note: txt, quick_ask_city: false })
+                        }
+                      />
                     </div>
                   ))}
                 </div>
