@@ -81,6 +81,8 @@ export function AdminPanel({
   const [newProdName, setNewProdName] = useState('');
   const [newProdBuy, setNewProdBuy] = useState('100.00');
   const [newProdSell, setNewProdSell] = useState('98.50');
+  const [newProdIsLive, setNewProdIsLive] = useState(true);
+  const [newProdDisclaimer, setNewProdDisclaimer] = useState('');
   const [newProdBuySlabs, setNewProdBuySlabs] = useState([
     { range_text: '50000 – above', sign: '+', offset: '0.00' },
     { range_text: '10000 – 49999', sign: '+', offset: '0.05' },
@@ -910,62 +912,115 @@ export function AdminPanel({
               <h2 className="text-xl font-bold text-navy-900 uppercase">
                 2. PRODUCTS (Slabs, Robot Settings &amp; Live Control)
               </h2>
-              <div className="space-y-2.5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
                 {products.map((p) => {
                   const isExpanded = expandedProductId === p.id;
                   const isEditing = editingProductId === p.id && editProdDraft;
+                  const outOfStock = !p.isLive;
+                  const suspended = Boolean(p.buySuspended || p.sellSuspended);
                   return (
                     <div
                       key={p.id}
-                      className={`bg-white rounded-2xl border ${
-                        isExpanded ? 'border-gold-500' : 'border-slate-200'
-                      } shadow-sm overflow-hidden text-xs`}
+                      className={`bg-white rounded-2xl border shadow-sm overflow-hidden text-xs transition ${
+                        isExpanded ? 'md:col-span-2 border-gold-500' : 'border-gold-500/40'
+                      }`}
                     >
-                      <div className="p-3.5 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
-                        <button
-                          onClick={() => {
-                            setExpandedProductId(isExpanded ? null : p.id);
-                            setEditingProductId(null);
-                            setEditProdDraft(null);
-                          }}
-                          className="flex items-center gap-2 text-left font-bold text-navy-900 text-sm"
-                        >
-                          <span>{isExpanded ? '▼' : '▶'}</span>
-                          <span>{p.name}</span>
-                          <span className="text-[11px] font-normal text-slate-500">
-                            ({p.buySlabs.length} BUY Slabs • {p.sellSlabs.length} SELL Slabs — Click to view)
-                          </span>
-                        </button>
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`px-2.5 py-0.5 rounded-full font-bold ${
-                              !p.isLive
-                                ? 'bg-amber-100 text-amber-900'
-                                : p.buySuspended
-                                ? 'bg-rose-100 text-rose-800'
-                                : 'bg-emerald-100 text-emerald-800'
-                            }`}
-                          >
-                            {!p.isLive ? '📦 OUT OF STOCK' : p.buySuspended ? '⏸ SUSPENDED' : '● IN STOCK'}
-                          </span>
+                      <div className="p-5 space-y-4">
+                        <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100">
+                          <div>
+                            <div className="font-extrabold text-navy-900 text-base uppercase">{p.name}</div>
+                            <div className="text-slate-500 text-[11px]">
+                              {p.buySlabs.length} BUY Slabs • {p.sellSlabs.length} SELL Slabs
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            <span
+                              className={`px-2.5 py-1 rounded-lg font-extrabold text-[11px] uppercase tracking-wide ${
+                                outOfStock
+                                  ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                                  : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              }`}
+                            >
+                              {outOfStock ? 'OUT OF STOCK' : 'IN STOCK'}
+                            </span>
+                            {suspended && (
+                              <span className="px-2.5 py-1 rounded-lg font-extrabold text-[11px] uppercase tracking-wide bg-rose-100 text-rose-800 border border-rose-300">
+                                SUSPENDED
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3">
+                          <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                            <div className="text-[10px] font-bold text-slate-500 uppercase">BUY RATE (₹)</div>
+                            <div className="font-mono font-extrabold text-lg text-navy-900 mt-0.5">
+                              {Number(p.baseBuyRate)}
+                            </div>
+                          </div>
+                          <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                            <div className="text-[10px] font-bold text-slate-500 uppercase">SELL RATE (₹)</div>
+                            <div className="font-mono font-extrabold text-lg text-emerald-700 mt-0.5">
+                              {Number(p.baseSellRate)}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* In Stock / Out of Stock Tab directly below rates + Expand */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!p.isLive) onToggleProductSuspend(p.id, 'is_live');
+                              }}
+                              className={`px-3 py-1.5 rounded-lg font-bold transition ${
+                                p.isLive
+                                  ? 'bg-emerald-600 text-white shadow-sm'
+                                  : 'text-slate-600 hover:text-navy-900'
+                              }`}
+                            >
+                              ● In Stock
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (p.isLive) onToggleProductSuspend(p.id, 'is_live');
+                              }}
+                              className={`px-3 py-1.5 rounded-lg font-bold transition ${
+                                !p.isLive
+                                  ? 'bg-amber-600 text-white shadow-sm'
+                                  : 'text-slate-600 hover:text-navy-900'
+                              }`}
+                            >
+                              📦 Out of Stock
+                            </button>
+                          </div>
+
                           <button
-                            onClick={() => onToggleProductSuspend(p.id, 'is_live')}
-                            className={`px-3 py-1 rounded-xl font-bold border ${
-                              p.isLive
-                                ? 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
-                                : 'bg-emerald-600 text-white border-emerald-700'
-                            }`}
+                            onClick={() => {
+                              setExpandedProductId(isExpanded ? null : p.id);
+                              setEditingProductId(null);
+                              setEditProdDraft(null);
+                            }}
+                            className="px-3.5 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold"
                           >
-                            {p.isLive ? 'Mark Out of Stock' : 'Mark In Stock'}
+                            {isExpanded ? 'Hide Slabs & Edit ▲' : 'Edit Slabs & Disclaimer ▼'}
                           </button>
                         </div>
+
+                        {p.disclaimer && !isExpanded && (
+                          <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-[11px] font-medium line-clamp-2">
+                            ⚠️ {p.disclaimer}
+                          </div>
+                        )}
                       </div>
 
                       {isExpanded && (
                         <div className="p-4 border-t space-y-4">
                           <div className="flex justify-between items-center">
                             <div className="font-bold text-navy-900">
-                              Configured Slabs &amp; Automated Robot Offsets
+                              Configured Slabs, Stock Status &amp; Disclaimer
                             </div>
                             {!isEditing ? (
                               <button
@@ -975,13 +1030,15 @@ export function AdminPanel({
                                     name: p.name,
                                     baseBuyRate: p.baseBuyRate,
                                     baseSellRate: p.baseSellRate,
+                                    isLive: Boolean(p.isLive),
+                                    disclaimer: p.disclaimer || '',
                                     buySlabs: p.buySlabs.map((s) => ({ ...s })),
                                     sellSlabs: p.sellSlabs.map((s) => ({ ...s })),
                                   });
                                 }}
                                 className="px-3 py-1.5 rounded-xl bg-navy-900 text-gold-300 font-bold"
                               >
-                                ✏️ Edit Slabs &amp; Robot
+                                ✏️ Edit Product, Slabs &amp; Disclaimer
                               </button>
                             ) : (
                               <div className="flex gap-1.5">
@@ -1008,34 +1065,77 @@ export function AdminPanel({
                             )}
                           </div>
 
+                          {!isEditing && p.disclaimer && (
+                            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-xs font-semibold">
+                              ⚠️ Disclaimer / Notice: {p.disclaimer}
+                            </div>
+                          )}
+
                           {isEditing && (
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-3 rounded-xl bg-slate-50 border">
-                              <div>
-                                <label className="font-semibold">Product Name</label>
-                                <input
-                                  value={editProdDraft.name}
-                                  onChange={(e) => setEditProdDraft((d) => ({ ...d, name: e.target.value }))}
-                                  className="w-full px-2.5 py-1.5 border rounded-lg bg-white"
-                                />
+                            <div className="space-y-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
+                                <div>
+                                  <label className="block font-semibold mb-1">Product Name</label>
+                                  <input
+                                    value={editProdDraft.name}
+                                    onChange={(e) => setEditProdDraft((d) => ({ ...d, name: e.target.value }))}
+                                    className="w-full px-2.5 py-1.5 border rounded-lg bg-white"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block font-semibold uppercase mb-1">BUY Rate</label>
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    value={editProdDraft.baseBuyRate}
+                                    onChange={(e) => setEditProdDraft((d) => ({ ...d, baseBuyRate: e.target.value }))}
+                                    className="w-full px-2.5 py-1.5 border rounded-lg bg-white font-mono"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block font-semibold uppercase mb-1">SELL Rate</label>
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    value={editProdDraft.baseSellRate}
+                                    onChange={(e) => setEditProdDraft((d) => ({ ...d, baseSellRate: e.target.value }))}
+                                    className="w-full px-2.5 py-1.5 border rounded-lg bg-white font-mono"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block font-semibold mb-1">Stock Status</label>
+                                  <div className="grid grid-cols-2 rounded-lg bg-white border p-0.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditProdDraft((d) => ({ ...d, isLive: true }))}
+                                      className={`py-1 rounded font-bold text-[11px] ${
+                                        editProdDraft.isLive ? 'bg-emerald-600 text-white' : 'text-slate-600'
+                                      }`}
+                                    >
+                                      In Stock
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditProdDraft((d) => ({ ...d, isLive: false }))}
+                                      className={`py-1 rounded font-bold text-[11px] ${
+                                        !editProdDraft.isLive ? 'bg-amber-600 text-white' : 'text-slate-600'
+                                      }`}
+                                    >
+                                      Out of Stock
+                                    </button>
+                                  </div>
+                                </div>
                               </div>
                               <div>
-                                <label className="font-semibold uppercase">BUY Rate</label>
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  value={editProdDraft.baseBuyRate}
-                                  onChange={(e) => setEditProdDraft((d) => ({ ...d, baseBuyRate: e.target.value }))}
-                                  className="w-full px-2.5 py-1.5 border rounded-lg bg-white font-mono"
-                                />
-                              </div>
-                              <div>
-                                <label className="font-semibold uppercase">SELL Rate</label>
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  value={editProdDraft.baseSellRate}
-                                  onChange={(e) => setEditProdDraft((d) => ({ ...d, baseSellRate: e.target.value }))}
-                                  className="w-full px-2.5 py-1.5 border rounded-lg bg-white font-mono"
+                                <label className="block font-semibold mb-1">
+                                  Disclaimer / Notice (Displayed below rates on Client Portal)
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  value={editProdDraft.disclaimer || ''}
+                                  onChange={(e) => setEditProdDraft((d) => ({ ...d, disclaimer: e.target.value }))}
+                                  placeholder="Optional disclaimer or city/delivery notice for clients..."
+                                  className="w-full px-3 py-2 border rounded-lg bg-white"
                                 />
                               </div>
                             </div>
@@ -1225,7 +1325,7 @@ export function AdminPanel({
                 <h3 className="text-base font-bold text-navy-900 border-b pb-2">
                   Add New Product (Custom Slabs + Plus/Minus Robot)
                 </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
                   <div>
                     <label className="block font-semibold mb-1">Product Name</label>
                     <input
@@ -1255,6 +1355,41 @@ export function AdminPanel({
                       className="w-full px-3 py-2 border rounded-xl font-mono"
                     />
                   </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Stock Status</label>
+                    <div className="grid grid-cols-2 rounded-xl bg-slate-100 border border-slate-200 p-1">
+                      <button
+                        type="button"
+                        onClick={() => setNewProdIsLive(true)}
+                        className={`py-1.5 rounded-lg font-bold text-xs transition ${
+                          newProdIsLive ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600'
+                        }`}
+                      >
+                        In Stock
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setNewProdIsLive(false)}
+                        className={`py-1.5 rounded-lg font-bold text-xs transition ${
+                          !newProdIsLive ? 'bg-amber-600 text-white shadow-sm' : 'text-slate-600'
+                        }`}
+                      >
+                        Out of Stock
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">
+                    Disclaimer / Notice (Displayed below rates on Client Portal)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={newProdDisclaimer}
+                    onChange={(e) => setNewProdDisclaimer(e.target.value)}
+                    placeholder="Optional disclaimer or physical/city notice for clients..."
+                    className="w-full px-3 py-2 border rounded-xl"
+                  />
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
@@ -1366,6 +1501,8 @@ export function AdminPanel({
                       name: newProdName.trim(),
                       base_buy_rate: parseFloat(newProdBuy) || 100,
                       base_sell_rate: parseFloat(newProdSell) || 99,
+                      is_live: newProdIsLive,
+                      disclaimer: newProdDisclaimer.trim(),
                       buy_slabs: newProdBuySlabs.map((s) => ({
                         min_qty: 1,
                         max_qty: 999999999,
@@ -1379,7 +1516,11 @@ export function AdminPanel({
                         offset_value: (s.sign === '-' ? -1 : 1) * Math.abs(parseFloat(s.offset) || 0),
                       })),
                     });
-                    if (ok) setNewProdName('');
+                    if (ok) {
+                      setNewProdName('');
+                      setNewProdIsLive(true);
+                      setNewProdDisclaimer('');
+                    }
                   }}
                   className="px-5 py-2.5 rounded-xl gold-gradient text-navy-950 font-bold shadow"
                 >

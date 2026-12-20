@@ -527,6 +527,8 @@ export default function App() {
                   name: draft.name,
                   base_buy_rate: Number(draft.baseBuyRate),
                   base_sell_rate: Number(draft.baseSellRate),
+                  is_live: Boolean(draft.isLive),
+                  disclaimer: draft.disclaimer ?? '',
                   buy_slabs: draft.buySlabs.map((s) => ({
                     id: s.id,
                     label: s.label,

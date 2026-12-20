@@ -689,7 +689,7 @@ export function ClientPortal({
           </div>
         )}
 
-        {prod.id !== 'aed' && prod.disclaimer && (
+        {(prod.id !== 'aed' || !slabsOpen) && prod.disclaimer && (
           <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs font-semibold">
             ⚠️ {prod.disclaimer}
           </div>

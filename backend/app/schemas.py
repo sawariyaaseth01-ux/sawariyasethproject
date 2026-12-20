@@ -98,6 +98,8 @@ class ProductEditRequest(BaseModel):
     name: str
     base_buy_rate: float
     base_sell_rate: float
+    is_live: Optional[bool] = None
+    disclaimer: Optional[str] = None
     buy_slabs: list[SlabInput] = []
     sell_slabs: list[SlabInput] = []
 
@@ -106,6 +108,7 @@ class ProductCreateRequest(BaseModel):
     name: str = Field(..., min_length=1)
     base_buy_rate: float
     base_sell_rate: float
+    is_live: bool = True
     disclaimer: str = ""
     buy_slabs: list[SlabInput] = []
     sell_slabs: list[SlabInput] = []

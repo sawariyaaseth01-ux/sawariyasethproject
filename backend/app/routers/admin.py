@@ -144,12 +144,17 @@ def toggle_product_suspend(product_id: str, body: ProductSuspendRequest):
 @router.put("/products/{product_id}")
 def edit_product(product_id: str, body: ProductEditRequest):
     sb = get_supabase()
-    updated = sb.table("products").update({
+    updates: dict = {
         "name": body.name.strip(),
         "short_name": body.name.strip(),
         "base_buy_rate": body.base_buy_rate,
         "base_sell_rate": body.base_sell_rate,
-    }).eq("id", product_id).execute()
+    }
+    if body.is_live is not None:
+        updates["is_live"] = body.is_live
+    if body.disclaimer is not None:
+        updates["disclaimer"] = body.disclaimer.strip()
+    updated = sb.table("products").update(updates).eq("id", product_id).execute()
     if not updated.data:
         raise HTTPException(status_code=404, detail="Product not found.")
 
@@ -196,7 +201,7 @@ def create_product(body: ProductCreateRequest):
         "id": prod_id,
         "name": body.name.strip(),
         "short_name": body.name.strip()[:12].upper(),
-        "is_live": True,
+        "is_live": body.is_live,
         "buy_enabled": len(body.buy_slabs) > 0,
         "sell_enabled": len(body.sell_slabs) > 0,
         "base_buy_rate": body.base_buy_rate,
@@ -204,7 +209,7 @@ def create_product(body: ProductCreateRequest):
         "buy_robot_mode": True,
         "sell_robot_mode": True,
         "sell_note": "TO SELL YOUR PRODUCT TO US ON THE ABOVE RATES, PLEASE CONTACT YOUR UPLINE.",
-        "disclaimer": body.disclaimer,
+        "disclaimer": body.disclaimer.strip(),
         "sort_order": next_sort,
     }).execute().data[0]
 
