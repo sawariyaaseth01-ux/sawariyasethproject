@@ -55,6 +55,7 @@ export function AdminPanel({
   onCreateGroup,
   onCreateToken,
   onUpdateToken,
+  onMarkTokenUsed,
   onCreateFlyer,
   onDeleteFlyer,
   onReplyChat,
@@ -2456,152 +2457,203 @@ export function AdminPanel({
           )}
 
           {/* 10. UPLOAD NEW TOKEN */}
-          {activeModule === 'upload-token' && (
-            <div className="space-y-5">
-              <h2 className="text-xl font-bold text-navy-900 uppercase">
-                10. UPLOAD NEW TOKEN (Serial Token Pool)
-              </h2>
-              <div className="bg-white rounded-2xl border border-gold-500/40 p-5 shadow-sm space-y-3 text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-                  <div>
-                    <label className="block font-semibold mb-1">Denomination</label>
-                    <input
-                      value={tokDenom}
-                      onChange={(e) => setTokDenom(e.target.value)}
-                      placeholder="e.g., ₹10 Note"
-                      className="w-full px-3 py-2 border rounded-xl"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold mb-1">Serial Number</label>
-                    <input
-                      value={tokSerial}
-                      onChange={(e) => setTokSerial(e.target.value)}
-                      placeholder="e.g., 77K 883210"
-                      className="w-full px-3 py-2 border rounded-xl font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold mb-1">Name</label>
-                    <input
-                      value={tokName}
-                      onChange={(e) => setTokName(e.target.value)}
-                      placeholder="Receiver Name"
-                      className="w-full px-3 py-2 border rounded-xl"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold mb-1">Mobile Number</label>
-                    <input
-                      value={tokMobile}
-                      onChange={(e) => setTokMobile(e.target.value)}
-                      placeholder="+91 98290 12345"
-                      className="w-full px-3 py-2 border rounded-xl"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold mb-1">City</label>
-                    <input
-                      value={tokCity}
-                      onChange={(e) => setTokCity(e.target.value)}
-                      placeholder="Jaipur"
-                      className="w-full px-3 py-2 border rounded-xl"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold mb-1">Amount</label>
-                    <input
-                      value={tokAmount}
-                      onChange={(e) => setTokAmount(e.target.value)}
-                      placeholder="Open / Match Order"
-                      className="w-full px-3 py-2 border rounded-xl"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="block font-semibold mb-1">Remarks</label>
-                    <input
-                      value={tokRemarks}
-                      onChange={(e) => setTokRemarks(e.target.value)}
-                      placeholder="Counter notes..."
-                      className="w-full px-3 py-2 border rounded-xl"
-                    />
-                  </div>
-                </div>
-                <button
-                  onClick={async () => {
-                    if (!tokSerial.trim()) {
-                      showToast('⚠️ Please enter a Serial Number for the token.', 'error');
-                      return;
-                    }
-                    const ok = await onCreateToken({
-                      denomination: tokDenom || '₹10 Note',
-                      serial_number: tokSerial.trim(),
-                      holder_name: tokName || 'Desk Holder',
-                      mobile: tokMobile || '+91 90000 00000',
-                      city: tokCity || 'Jaipur',
-                      amount: tokAmount || 'Open / Match Order',
-                      remarks: tokRemarks || 'Open Token Pool',
-                    });
-                    if (ok) {
-                      setTokDenom('');
-                      setTokSerial('');
-                      setTokName('');
-                      setTokMobile('');
-                      setTokCity('');
-                      setTokAmount('');
-                      setTokRemarks('');
-                    }
-                  }}
-                  className="px-5 py-2.5 rounded-xl gold-gradient text-navy-950 font-bold text-xs shadow"
-                >
-                  Save &amp; Route to Open Token Pool
-                </button>
-              </div>
-
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm max-w-xl">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2 mb-2.5">
-                  <h3 className="text-sm font-bold text-navy-900">Saved Tokens ({tokens.length})</h3>
-                  <span className="text-[11px] text-slate-400">
-                    Sequential Queue • Click View or Edit for details
-                  </span>
-                </div>
-                <div className="divide-y divide-slate-100">
-                  {tokens.map((t, idx) => (
-                    <div
-                      key={t.id}
-                      className={`py-2 px-2 flex items-center justify-between gap-2 text-xs rounded-lg ${
-                        t.returnedStar ? 'bg-amber-50/70' : 'hover:bg-slate-50'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="font-bold text-navy-900 w-5 shrink-0">{idx + 1}.</span>
-                        <span className="font-mono font-bold text-navy-900 truncate">{t.serialNumber}</span>
-                        {t.returnedStar && (
-                          <span className="text-gold-600 font-extrabold" title="Returned from Cancelled Order">
-                            ★
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          onClick={() => setTokenPoolModal({ mode: 'view', token: t })}
-                          className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-navy-900 font-semibold border border-slate-300"
-                        >
-                          View
-                        </button>
-                        <button
-                          onClick={() => setTokenPoolModal({ mode: 'edit', token: { ...t } })}
-                          className="px-2.5 py-1 rounded-lg bg-navy-900 hover:bg-navy-800 text-gold-300 font-semibold"
-                        >
-                          Edit
-                        </button>
-                      </div>
+          {activeModule === 'upload-token' && (() => {
+            const openTokens = tokens.filter((t) => t.status === 'Open');
+            const usedTokens = tokens.filter((t) => t.status !== 'Open');
+            return (
+              <div className="space-y-5">
+                <h2 className="text-xl font-bold text-navy-900 uppercase">
+                  10. UPLOAD NEW TOKEN (Serial Token Pool)
+                </h2>
+                <div className="bg-white rounded-2xl border border-gold-500/40 p-5 shadow-sm space-y-3 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block font-bold text-navy-900 mb-1">Denomination</label>
+                      <input
+                        value={tokDenom}
+                        onChange={(e) => setTokDenom(e.target.value)}
+                        placeholder="e.g., ₹10 Note"
+                        className="w-full px-3.5 py-2 border border-slate-200 bg-slate-50 rounded-xl focus:bg-white focus:outline-none focus:border-gold-500"
+                      />
                     </div>
-                  ))}
+                    <div>
+                      <label className="block font-bold text-navy-900 mb-1">Serial Number</label>
+                      <input
+                        value={tokSerial}
+                        onChange={(e) => setTokSerial(e.target.value)}
+                        placeholder="e.g., 77K 883210"
+                        className="w-full px-3.5 py-2 border border-slate-200 bg-slate-50 rounded-xl font-mono focus:bg-white focus:outline-none focus:border-gold-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-navy-900 mb-1">Name</label>
+                      <input
+                        value={tokName}
+                        onChange={(e) => setTokName(e.target.value)}
+                        placeholder="Receiver Name"
+                        className="w-full px-3.5 py-2 border border-slate-200 bg-slate-50 rounded-xl focus:bg-white focus:outline-none focus:border-gold-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-navy-900 mb-1">Mobile Number</label>
+                      <input
+                        value={tokMobile}
+                        onChange={(e) => setTokMobile(e.target.value)}
+                        placeholder="+91 98290 12345"
+                        className="w-full px-3.5 py-2 border border-slate-200 bg-slate-50 rounded-xl focus:bg-white focus:outline-none focus:border-gold-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-navy-900 mb-1">City</label>
+                      <input
+                        value={tokCity}
+                        onChange={(e) => setTokCity(e.target.value)}
+                        placeholder="Jaipur"
+                        className="w-full px-3.5 py-2 border border-slate-200 bg-slate-50 rounded-xl focus:bg-white focus:outline-none focus:border-gold-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-navy-900 mb-1">Amount</label>
+                      <input
+                        value={tokAmount}
+                        onChange={(e) => setTokAmount(e.target.value)}
+                        placeholder="Open / Match Order"
+                        className="w-full px-3.5 py-2 border border-slate-200 bg-slate-50 rounded-xl focus:bg-white focus:outline-none focus:border-gold-500"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block font-bold text-navy-900 mb-1">Remarks</label>
+                      <input
+                        value={tokRemarks}
+                        onChange={(e) => setTokRemarks(e.target.value)}
+                        placeholder="Counter notes..."
+                        className="w-full px-3.5 py-2 border border-slate-200 bg-slate-50 rounded-xl focus:bg-white focus:outline-none focus:border-gold-500"
+                      />
+                    </div>
+                  </div>
+                  <button
+                    onClick={async () => {
+                      if (!tokSerial.trim()) {
+                        showToast('⚠️ Please enter a Serial Number for the token.', 'error');
+                        return;
+                      }
+                      const ok = await onCreateToken({
+                        denomination: tokDenom || '₹10 Note',
+                        serial_number: tokSerial.trim(),
+                        holder_name: tokName || 'Desk Holder',
+                        mobile: tokMobile || '+91 90000 00000',
+                        city: tokCity || 'Jaipur',
+                        amount: tokAmount || 'Open / Match Order',
+                        remarks: tokRemarks || 'Open Token Pool',
+                      });
+                      if (ok) {
+                        setTokDenom('');
+                        setTokSerial('');
+                        setTokName('');
+                        setTokMobile('');
+                        setTokCity('');
+                        setTokAmount('');
+                        setTokRemarks('');
+                      }
+                    }}
+                    className="px-5 py-2.5 rounded-xl gold-gradient text-navy-950 font-bold text-xs shadow"
+                  >
+                    Save &amp; Route to Open Token Pool
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+                  {/* Open Pool: Saved Tokens */}
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
+                      <h3 className="text-sm font-bold text-navy-900">Saved Tokens ({openTokens.length})</h3>
+                      <span className="text-[11px] font-semibold text-slate-400">Open Pool</span>
+                    </div>
+                    {openTokens.length === 0 ? (
+                      <div className="py-6 text-center text-xs text-slate-400">
+                        No open tokens in pool yet.
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {openTokens.map((t, idx) => (
+                          <div
+                            key={t.id}
+                            className={`py-2 px-3 flex items-center justify-between gap-2 text-xs rounded-xl ${
+                              t.returnedStar ? 'bg-amber-50/70' : 'hover:bg-slate-50'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="font-bold text-navy-900 w-5 shrink-0">{idx + 1}.</span>
+                              <span className="font-mono font-bold text-navy-900 truncate">{t.serialNumber}</span>
+                              <span className="text-slate-500 truncate">• {t.denomination}</span>
+                              {t.returnedStar && (
+                                <span className="text-gold-600 font-extrabold" title="Returned from Cancelled Order">
+                                  ★
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                onClick={() => setTokenPoolModal({ mode: 'view', token: t })}
+                                className="px-3 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 text-navy-900 font-bold border border-slate-200"
+                              >
+                                View
+                              </button>
+                              <button
+                                onClick={() => onMarkTokenUsed(t.id)}
+                                className="px-3 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold border border-amber-300"
+                              >
+                                Used by Admin
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Used History: Used Tokens */}
+                  <div className="bg-white rounded-2xl border border-emerald-300 p-4 shadow-sm">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
+                      <h3 className="text-sm font-bold text-navy-900">Used Tokens ({usedTokens.length})</h3>
+                      <span className="text-[11px] font-bold text-emerald-700">Used History</span>
+                    </div>
+                    {usedTokens.length === 0 ? (
+                      <div className="py-6 text-center text-xs text-slate-400">
+                        No used tokens yet.
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {usedTokens.map((t, idx) => (
+                          <div
+                            key={t.id}
+                            className="py-2 px-3 flex items-center justify-between gap-2 text-xs rounded-xl bg-slate-50/70"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="font-bold text-navy-900 w-5 shrink-0">{idx + 1}.</span>
+                              <span className="font-mono font-bold text-navy-900 truncate">{t.serialNumber}</span>
+                              <span className="text-slate-500 truncate">• {t.denomination}</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                                {t.status === 'Used' ? 'Used by Admin' : t.status}
+                              </span>
+                              <button
+                                onClick={() => setTokenPoolModal({ mode: 'view', token: t })}
+                                className="px-3 py-1 rounded-lg bg-white hover:bg-slate-100 text-navy-900 font-bold border border-slate-200"
+                              >
+                                View
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* 11. NOTICE FLYERS */}
           {activeModule === 'notice-flyers' && (

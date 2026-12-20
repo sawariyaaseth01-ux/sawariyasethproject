@@ -747,6 +747,13 @@ export default function App() {
               (r) => upsertById(setTokens, r.token)
             )
           }
+          onMarkTokenUsed={(id) =>
+            wrapAction(
+              () => api.adminMarkTokenUsed(id),
+              '✅ Token marked Used by Admin & moved to Used History.',
+              (r) => upsertById(setTokens, r.token)
+            )
+          }
           onCreateFlyer={(payload) =>
             wrapAction(
               () => api.adminCreateFlyer(payload),

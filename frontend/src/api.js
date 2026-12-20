@@ -207,6 +207,7 @@ export const api = {
   adminListTokens: () => request('/api/admin/tokens'),
   adminCreateToken: (payload) => request('/api/admin/tokens', { method: 'POST', body: JSON.stringify(payload) }),
   adminUpdateToken: (id, payload) => request(`/api/admin/tokens/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  adminMarkTokenUsed: (id) => request(`/api/admin/tokens/${id}/use`, { method: 'POST' }),
 
   adminListFlyers: () => request('/api/admin/flyers'),
   adminCreateFlyer: (payload) => request('/api/admin/flyers', { method: 'POST', body: JSON.stringify(payload) }),

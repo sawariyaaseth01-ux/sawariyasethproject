@@ -749,6 +749,15 @@ def update_token(token_id: str, body: TokenPoolCreateRequest):
     return {"token": _serialize_token(res.data[0])}
 
 
+@router.post("/tokens/{token_id}/use")
+def mark_token_used(token_id: str):
+    sb = get_supabase()
+    res = sb.table("tokens").update({"status": "Used"}).eq("id", token_id).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Token not found.")
+    return {"token": _serialize_token(res.data[0])}
+
+
 # ---------------- 11. NOTICE FLYERS ----------------
 
 @router.get("/flyers")
