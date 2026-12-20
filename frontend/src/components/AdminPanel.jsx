@@ -732,27 +732,92 @@ export function AdminPanel({
           {/* 1. UPDATE RATES */}
           {activeModule === 'update-rates' && (
             <div className="space-y-4">
+              {/* Working Hours & Quick Go Live Bar */}
+              <div className="bg-white rounded-2xl border border-gold-500/40 px-5 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="text-slate-700">
+                    <strong>Working Hours:</strong>{' '}
+                    {platformStatus.workingHoursWindow || 'Mon–Sat, 11:30 AM – 7:00 PM IST'}
+                  </span>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full font-bold text-[11px] ${
+                      platformStatus.adminAfterHoursOverride
+                        ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                        : platformStatus.isEffectivelyLive
+                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                        : 'bg-rose-100 text-rose-800 border border-rose-200'
+                    }`}
+                  >
+                    {platformStatus.currentTimeLabel}
+                  </span>
+                </div>
+                <button
+                  onClick={onToggleAfterHoursOverride}
+                  className={`px-4 py-2 rounded-xl font-extrabold text-xs shadow transition ${
+                    platformStatus.adminAfterHoursOverride
+                      ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                      : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  }`}
+                >
+                  {platformStatus.adminAfterHoursOverride ? '⛔ Turn Off Go Live' : '🚀 Go Live Now'}
+                </button>
+              </div>
+
               <h2 className="text-xl font-bold text-navy-900 uppercase">
-                1. UPDATE RATES (Live Rate &amp; Suspension Control)
+                1. UPDATE RATES (LIVE RATE &amp; STOCK CONTROL)
               </h2>
-              <div className="space-y-3">
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {products.map((p) => {
                   const draft = rateDrafts[p.id] || {
                     buy: p.baseBuyRate,
                     sell: p.baseSellRate,
                   };
+                  const outOfStock = !p.isLive;
+                  const suspended = Boolean(p.buySuspended || p.sellSuspended);
+                  const ratesDirty =
+                    Number(draft.buy) !== Number(p.baseBuyRate) ||
+                    Number(draft.sell) !== Number(p.baseSellRate);
+
                   return (
                     <div
                       key={p.id}
-                      className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs"
+                      className={`bg-white rounded-2xl border p-5 shadow-sm space-y-4 text-xs transition ${
+                        outOfStock
+                          ? 'border-amber-400 bg-amber-50/20'
+                          : suspended
+                          ? 'border-rose-300 bg-rose-50/20'
+                          : 'border-gold-500/40'
+                      }`}
                     >
-                      <div>
-                        <div className="font-bold text-navy-900 text-sm">{p.name}</div>
-                        <div className="text-slate-500">Robot slabs auto-recalculate on save</div>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100">
                         <div>
-                          <span className="block text-[10px] font-bold text-slate-500 uppercase">BUY</span>
+                          <div className="font-extrabold text-navy-900 text-base uppercase">{p.name}</div>
+                          <div className="text-slate-500 text-[11px]">Robot slabs auto-recalculate on save</div>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <span
+                            className={`px-2.5 py-1 rounded-lg font-extrabold text-[11px] uppercase tracking-wide ${
+                              outOfStock
+                                ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                                : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            }`}
+                          >
+                            {outOfStock ? 'OUT OF STOCK' : 'IN STOCK'}
+                          </span>
+                          {suspended && (
+                            <span className="px-2.5 py-1 rounded-lg font-extrabold text-[11px] uppercase tracking-wide bg-rose-100 text-rose-800 border border-rose-300">
+                              SUSPENDED
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
+                            BUY RATE (₹)
+                          </label>
                           <input
                             type="number"
                             step="0.01"
@@ -760,11 +825,18 @@ export function AdminPanel({
                             onChange={(e) =>
                               setRateDrafts((r) => ({ ...r, [p.id]: { ...draft, buy: e.target.value } }))
                             }
-                            className="w-24 px-2.5 py-1.5 border rounded-xl font-mono font-bold"
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                onUpdateProductRates(p.id, Number(draft.buy), Number(draft.sell));
+                              }
+                            }}
+                            className="no-spinner w-full px-3.5 py-2.5 border border-slate-200 bg-slate-50 rounded-xl font-mono font-extrabold text-lg text-navy-900 focus:outline-none focus:border-gold-500 focus:bg-white"
                           />
                         </div>
                         <div>
-                          <span className="block text-[10px] font-bold text-slate-500 uppercase">SELL</span>
+                          <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
+                            SELL RATE (₹)
+                          </label>
                           <input
                             type="number"
                             step="0.01"
@@ -772,28 +844,48 @@ export function AdminPanel({
                             onChange={(e) =>
                               setRateDrafts((r) => ({ ...r, [p.id]: { ...draft, sell: e.target.value } }))
                             }
-                            className="w-24 px-2.5 py-1.5 border rounded-xl font-mono font-bold"
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                onUpdateProductRates(p.id, Number(draft.buy), Number(draft.sell));
+                              }
+                            }}
+                            className="no-spinner w-full px-3.5 py-2.5 border border-slate-200 bg-slate-50 rounded-xl font-mono font-extrabold text-lg text-emerald-700 focus:outline-none focus:border-gold-500 focus:bg-white"
                           />
                         </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                          onClick={() => onToggleProductSuspend(p.id, 'is_live')}
+                          className={`px-3 py-2 rounded-xl font-bold border transition ${
+                            outOfStock
+                              ? 'bg-amber-600 hover:bg-amber-700 text-white border-amber-700'
+                              : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
+                          }`}
+                        >
+                          {outOfStock ? '✅ Mark In Stock' : '📦 Out of Stock'}
+                        </button>
+                        <button
+                          onClick={() => onToggleProductSuspend(p.id, 'buy_suspended')}
+                          className={`px-3 py-2 rounded-xl font-bold border transition ${
+                            suspended
+                              ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-700'
+                              : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300'
+                          }`}
+                        >
+                          {suspended ? '▶ Resume Rates' : '⏸ Suspend Rates'}
+                        </button>
                         <button
                           onClick={() =>
                             onUpdateProductRates(p.id, Number(draft.buy), Number(draft.sell))
                           }
-                          className="px-3.5 py-2 rounded-xl gold-gradient text-navy-950 font-bold mt-3"
-                        >
-                          Update Live
-                        </button>
-                        <button
-                          onClick={() => onToggleProductSuspend(p.id, 'buy_suspended')}
-                          className={`px-3 py-2 rounded-xl font-bold mt-3 border ${
-                            p.buySuspended
-                              ? 'bg-rose-600 text-white border-rose-700'
-                              : 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                          className={`ml-auto px-3.5 py-2 rounded-xl font-bold transition ${
+                            ratesDirty
+                              ? 'gold-gradient text-navy-950 shadow ring-2 ring-gold-400'
+                              : 'gold-gradient text-navy-950 shadow-sm opacity-90 hover:opacity-100'
                           }`}
                         >
-                          {p.buySuspended
-                            ? '⛔ Rates Suspended (Click to Resume)'
-                            : '● Rates Live (Click to Suspend)'}
+                          Update Live
                         </button>
                       </div>
                     </div>
@@ -838,20 +930,24 @@ export function AdminPanel({
                         <div className="flex items-center gap-2">
                           <span
                             className={`px-2.5 py-0.5 rounded-full font-bold ${
-                              p.isLive ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                              !p.isLive
+                                ? 'bg-amber-100 text-amber-900'
+                                : p.buySuspended
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-emerald-100 text-emerald-800'
                             }`}
                           >
-                            {p.isLive ? '● LIVE' : '● SUSPENDED'}
+                            {!p.isLive ? '📦 OUT OF STOCK' : p.buySuspended ? '⏸ SUSPENDED' : '● IN STOCK'}
                           </span>
                           <button
                             onClick={() => onToggleProductSuspend(p.id, 'is_live')}
                             className={`px-3 py-1 rounded-xl font-bold border ${
                               p.isLive
-                                ? 'bg-rose-50 text-rose-800 border-rose-300 hover:bg-rose-100'
-                                : 'gold-gradient text-navy-950 border-gold-500'
+                                ? 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                                : 'bg-emerald-600 text-white border-emerald-700'
                             }`}
                           >
-                            {p.isLive ? 'Suspend / Hide' : 'Go Live'}
+                            {p.isLive ? 'Mark Out of Stock' : 'Mark In Stock'}
                           </button>
                         </div>
                       </div>

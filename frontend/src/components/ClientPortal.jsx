@@ -196,8 +196,12 @@ export function ClientPortal({
       showToast('⛔ Purchases cannot be made outside operating hours (Mon–Sat 11:30 AM to 7:00 PM IST).', 'error');
       return;
     }
-    if (!prod.isLive || prod.buySuspended) {
-      showToast('⛔ Buying is currently suspended for this product.', 'error');
+    if (!prod.isLive) {
+      showToast(`📦 ${prod.name} is currently marked Out of Stock by Admin.`, 'error');
+      return;
+    }
+    if (prod.buySuspended) {
+      showToast('⛔ Buying rates are currently suspended for this product.', 'error');
       return;
     }
     const slab = prod.buySlabs.find((s) => s.id === buySlabId) || prod.buySlabs[0];
@@ -279,8 +283,9 @@ export function ClientPortal({
   const renderSingleProductWorkspace = (prod, compactBoard = false) => {
     if (!prod) return null;
     const siteLive = platformStatus.isEffectivelyLive;
-    const productRatesSuspended = Boolean(prod.buySuspended || prod.sellSuspended || !prod.isLive);
-    const ratesSuspended = !siteLive || productRatesSuspended;
+    const outOfStock = !prod.isLive;
+    const productRatesSuspended = Boolean(prod.buySuspended || prod.sellSuspended);
+    const ratesSuspended = !siteLive || outOfStock || productRatesSuspended;
     const slabsOpen = !ratesSuspended && openSlabProductIds.includes(prod.id);
     const hasSlabs = (prod.buySlabs && prod.buySlabs.length > 0) || (prod.sellSlabs && prod.sellSlabs.length > 0);
     const isStarred = starredProductIds.includes(prod.id);
@@ -326,9 +331,17 @@ export function ClientPortal({
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
               {ratesSuspended ? (
-                <span className="px-3.5 py-2 rounded-xl bg-rose-100 text-rose-800 font-bold border border-rose-300">
+                <span
+                  className={`px-3.5 py-2 rounded-xl font-bold border ${
+                    siteLive && outOfStock
+                      ? 'bg-amber-100 text-amber-900 border-amber-300'
+                      : 'bg-rose-100 text-rose-800 border-rose-300'
+                  }`}
+                >
                   {!siteLive
                     ? '⛔ Rates & Transactions Suspended (After Working Hours)'
+                    : outOfStock
+                    ? `📦 ${prod.name} is currently OUT OF STOCK. Please check back soon.`
                     : `⛔ Rates for ${prod.name} are currently SUSPENDED by Admin. All buying and selling are temporarily paused. Be patient as new rates will be update soon!!`}
                 </span>
               ) : (
@@ -426,11 +439,29 @@ export function ClientPortal({
               </>
             ) : (
               <>
-                <span className="px-4 py-2.5 rounded-xl bg-rose-950 text-rose-200 font-extrabold border border-rose-500/50 shadow uppercase">
-                  BUY: <span className="font-mono text-rose-300">SUSPENDED</span>
+                <span
+                  className={`px-4 py-2.5 rounded-xl font-extrabold border shadow uppercase ${
+                    siteLive && outOfStock
+                      ? 'bg-amber-950 text-amber-200 border-amber-500/50'
+                      : 'bg-rose-950 text-rose-200 border-rose-500/50'
+                  }`}
+                >
+                  BUY:{' '}
+                  <span className={`font-mono ${siteLive && outOfStock ? 'text-amber-300' : 'text-rose-300'}`}>
+                    {siteLive && outOfStock ? 'OUT OF STOCK' : 'SUSPENDED'}
+                  </span>
                 </span>
-                <span className="px-4 py-2.5 rounded-xl bg-rose-950 text-rose-200 font-extrabold border border-rose-500/50 shadow uppercase">
-                  SELL: <span className="font-mono text-rose-300">SUSPENDED</span>
+                <span
+                  className={`px-4 py-2.5 rounded-xl font-extrabold border shadow uppercase ${
+                    siteLive && outOfStock
+                      ? 'bg-amber-950 text-amber-200 border-amber-500/50'
+                      : 'bg-rose-950 text-rose-200 border-rose-500/50'
+                  }`}
+                >
+                  SELL:{' '}
+                  <span className={`font-mono ${siteLive && outOfStock ? 'text-amber-300' : 'text-rose-300'}`}>
+                    {siteLive && outOfStock ? 'OUT OF STOCK' : 'SUSPENDED'}
+                  </span>
                 </span>
               </>
             )}

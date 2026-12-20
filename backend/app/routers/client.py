@@ -168,8 +168,10 @@ def create_buy_order(body: BuyOrderCreateRequest, client: dict = Depends(get_cur
     if not prod_res.data:
         raise HTTPException(status_code=404, detail="Product not found.")
     prod = prod_res.data[0]
-    if not prod.get("is_live") or prod.get("buy_suspended"):
-        raise HTTPException(status_code=403, detail="Buying is currently suspended for this product.")
+    if not prod.get("is_live"):
+        raise HTTPException(status_code=403, detail="Sorry, this product is currently marked Out of Stock by Admin.")
+    if prod.get("buy_suspended"):
+        raise HTTPException(status_code=403, detail="Buying rates are currently suspended for this product.")
 
     slab_res = (
         sb.table("product_slabs")
@@ -374,7 +376,9 @@ def create_sell_order(body: SellOrderCreateRequest, client: dict = Depends(get_c
     if not prod_res.data:
         raise HTTPException(status_code=404, detail="Product not found.")
     prod = prod_res.data[0]
-    if not prod.get("is_live") or prod.get("buy_suspended") or prod.get("sell_suspended"):
+    if not prod.get("is_live"):
+        raise HTTPException(status_code=403, detail="Sorry, this product is currently marked Out of Stock by Admin.")
+    if prod.get("buy_suspended") or prod.get("sell_suspended"):
         raise HTTPException(status_code=403, detail="Rates for this product are currently suspended by Admin.")
 
     slab_res = (
