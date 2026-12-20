@@ -1,5 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BrandLogo } from './BrandLogo';
+
+const checkIsAdminRoute = () =>
+  typeof window !== 'undefined' &&
+  window.location.pathname.replace(/\/+$/, '').toLowerCase() === '/admin';
 
 export function AuthGate({
   onClientLogin,
@@ -10,8 +14,16 @@ export function AuthGate({
   onLogout,
   showToast,
 }) {
-  const [tab, setTab] = useState('client'); // 'client' | 'admin'
+  const [isAdminRoute, setIsAdminRoute] = useState(checkIsAdminRoute);
   const [showCredentials, setShowCredentials] = useState(false);
+
+  useEffect(() => {
+    const syncRoute = () => setIsAdminRoute(checkIsAdminRoute());
+    window.addEventListener('popstate', syncRoute);
+    return () => window.removeEventListener('popstate', syncRoute);
+  }, []);
+
+  const tab = isAdminRoute ? 'admin' : 'client';
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [pin, setPin] = useState('');
@@ -192,27 +204,12 @@ export function AuthGate({
         </div>
 
         <div className="p-6 space-y-5">
-          {/* Only 2 Buttons */}
-          <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-2xl text-xs font-bold">
-            <button
-              type="button"
-              onClick={() => setTab('client')}
-              className={`py-2.5 rounded-xl transition ${
-                tab === 'client' ? 'gold-gradient text-navy-950 shadow' : 'text-slate-600 hover:text-navy-900'
-              }`}
-            >
-              👤 Client Login
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('admin')}
-              className={`py-2.5 rounded-xl transition ${
-                tab === 'admin' ? 'bg-navy-900 text-gold-300 shadow' : 'text-slate-600 hover:text-navy-900'
-              }`}
-            >
-              🛡️ Admin Login
-            </button>
-          </div>
+          {tab === 'admin' && (
+            <div className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-2xl bg-navy-900 text-gold-300 text-xs font-extrabold uppercase tracking-wider shadow">
+              <span>🛡️</span>
+              <span>Admin Control Login</span>
+            </div>
+          )}
 
           <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
             {(tab === 'admin' || showCredentials) && (
