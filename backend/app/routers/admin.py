@@ -697,7 +697,13 @@ def create_group(body: GroupCreateRequest):
 
 # ---------------- 10. TOKEN POOL ----------------
 
-def _serialize_token(t: dict) -> dict:
+def _serialize_token(t: dict, used_where: str = "") -> dict:
+    status_val = t["status"]
+    if not used_where:
+        if status_val == "Used":
+            used_where = "Used by Admin"
+        elif status_val == "Assigned":
+            used_where = "USDT Sale"
     return {
         "id": t["id"],
         "productId": t.get("product_id") or "open",
@@ -708,7 +714,8 @@ def _serialize_token(t: dict) -> dict:
         "city": t["city"],
         "amount": t["amount"],
         "remarks": t["remarks"],
-        "status": t["status"],
+        "status": status_val,
+        "usedWhere": used_where,
         "returnedStar": bool(t.get("returned_star", False)),
     }
 
@@ -716,8 +723,22 @@ def _serialize_token(t: dict) -> dict:
 @router.get("/tokens")
 def list_tokens():
     sb = get_supabase()
-    rows = sb.table("tokens").select("*").order("created_at", desc=False).execute().data or []
-    return {"tokens": [_serialize_token(t) for t in rows]}
+    res = run_parallel({
+        "tokens": lambda: sb.table("tokens").select("*").order("created_at", desc=False).execute().data or [],
+        "orders": lambda: sb.table("buy_orders").select("id,token_id,product_name").neq("token_id", "").execute().data or [],
+    })
+    order_by_tok = {}
+    for o in res["orders"]:
+        tid = o.get("token_id")
+        if tid:
+            pname = o.get("product_name") or "USDT"
+            order_by_tok[tid] = f"{pname} Sale ({o['id']})"
+    return {
+        "tokens": [
+            _serialize_token(t, order_by_tok.get(t["id"], "") if t["status"] == "Assigned" else "")
+            for t in res["tokens"]
+        ]
+    }
 
 
 @router.post("/tokens")
@@ -762,6 +783,15 @@ def update_token(token_id: str, body: TokenPoolCreateRequest):
 def mark_token_used(token_id: str):
     sb = get_supabase()
     res = sb.table("tokens").update({"status": "Used"}).eq("id", token_id).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Token not found.")
+    return {"token": _serialize_token(res.data[0], "Used by Admin")}
+
+
+@router.post("/tokens/{token_id}/restore")
+def restore_token_to_saved(token_id: str):
+    sb = get_supabase()
+    res = sb.table("tokens").update({"status": "Open", "returned_star": False}).eq("id", token_id).execute()
     if not res.data:
         raise HTTPException(status_code=404, detail="Token not found.")
     return {"token": _serialize_token(res.data[0])}

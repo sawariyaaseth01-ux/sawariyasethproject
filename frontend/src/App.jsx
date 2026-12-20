@@ -763,6 +763,13 @@ export default function App() {
               (r) => upsertById(setTokens, r.token)
             )
           }
+          onRestoreToken={(id) =>
+            wrapAction(
+              () => api.adminRestoreToken(id),
+              '↩ Token sent back to Saved Tokens (Open Pool).',
+              (r) => upsertById(setTokens, r.token)
+            )
+          }
           onCreateFlyer={(payload) =>
             wrapAction(
               () => api.adminCreateFlyer(payload),

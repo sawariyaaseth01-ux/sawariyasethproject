@@ -57,6 +57,7 @@ export function AdminPanel({
   onCreateToken,
   onUpdateToken,
   onMarkTokenUsed,
+  onRestoreToken,
   onCreateFlyer,
   onDeleteFlyer,
   onReplyChat,
@@ -2745,13 +2746,19 @@ export function AdminPanel({
                             <div className="flex items-center gap-1.5 shrink-0">
                               <button
                                 onClick={() => setTokenPoolModal({ mode: 'view', token: t })}
-                                className="px-3 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 text-navy-900 font-bold border border-slate-200"
+                                className="px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 text-navy-900 font-bold border border-slate-200"
                               >
                                 View
                               </button>
                               <button
+                                onClick={() => setTokenPoolModal({ mode: 'edit', token: { ...t } })}
+                                className="px-2.5 py-1 rounded-lg bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold"
+                              >
+                                Edit
+                              </button>
+                              <button
                                 onClick={() => onMarkTokenUsed(t.id)}
-                                className="px-3 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold border border-amber-300"
+                                className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold border border-amber-300"
                               >
                                 Used by Admin
                               </button>
@@ -2774,29 +2781,52 @@ export function AdminPanel({
                       </div>
                     ) : (
                       <div className="space-y-1.5">
-                        {usedTokens.map((t, idx) => (
-                          <div
-                            key={t.id}
-                            className="py-2 px-3 flex items-center justify-between gap-2 text-xs rounded-xl bg-slate-50/70"
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className="font-bold text-navy-900 w-5 shrink-0">{idx + 1}.</span>
-                              <span className="font-mono font-bold text-navy-900 truncate">{t.serialNumber}</span>
-                              <span className="text-slate-500 truncate">• {t.denomination}</span>
+                        {usedTokens.map((t, idx) => {
+                          const linkedOrder = buyOrders.find((o) => o.tokenId === t.id);
+                          const usedWhereLabel =
+                            t.usedWhere ||
+                            (t.status === 'Used'
+                              ? 'Used by Admin'
+                              : linkedOrder
+                              ? `${linkedOrder.productName || 'USDT'} Sale (${linkedOrder.id})`
+                              : 'USDT Sale');
+                          const isOrderUsage = t.status === 'Assigned' || Boolean(linkedOrder);
+                          return (
+                            <div
+                              key={t.id}
+                              className="py-2 px-3 flex flex-wrap items-center justify-between gap-2 text-xs rounded-xl bg-slate-50/70"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="font-bold text-navy-900 w-5 shrink-0">{idx + 1}.</span>
+                                <span className="font-mono font-bold text-navy-900 truncate">{t.serialNumber}</span>
+                                <span className="text-slate-500 truncate">• {t.denomination}</span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
+                                    isOrderUsage
+                                      ? 'bg-sky-100 text-sky-900 border border-sky-200'
+                                      : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                  }`}
+                                >
+                                  {usedWhereLabel}
+                                </span>
+                                <button
+                                  onClick={() => setTokenPoolModal({ mode: 'view', token: t })}
+                                  className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 text-navy-900 font-bold border border-slate-200"
+                                >
+                                  View
+                                </button>
+                                <button
+                                  onClick={() => onRestoreToken(t.id)}
+                                  className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-navy-900 font-bold border border-gold-500/60"
+                                >
+                                  Resend to Saved Token
+                                </button>
+                              </div>
                             </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
-                                {t.status === 'Used' ? 'Used by Admin' : t.status}
-                              </span>
-                              <button
-                                onClick={() => setTokenPoolModal({ mode: 'view', token: t })}
-                                className="px-3 py-1 rounded-lg bg-white hover:bg-slate-100 text-navy-900 font-bold border border-slate-200"
-                              >
-                                View
-                              </button>
-                            </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>
