@@ -1,3 +1,4 @@
+from datetime import timedelta
 import re
 from fastapi import APIRouter, Depends, HTTPException, status
 
@@ -60,12 +61,15 @@ def client_login(body: ClientLoginRequest):
         client,
         "First-Time Login (Web Portal)" if first_login else "Login (Web Portal)",
     )
-    token = create_access_token({
-        "sub": client["id"],
-        "code": client["code"],
-        "username": client["username"],
-        "role": "client",
-    })
+    token = create_access_token(
+        {
+            "sub": client["id"],
+            "code": client["code"],
+            "username": client["username"],
+            "role": "client",
+        },
+        expires_delta=timedelta(days=30),
+    )
     return {
         "access_token": token,
         "token_type": "bearer",
@@ -92,12 +96,15 @@ def client_pin_login(body: ClientPinLoginRequest):
 
     sb.table("clients").update({"failed_pin_attempts": 0}).eq("id", client["id"]).execute()
     record_attendance(sb, client, "Login (Web Portal)")
-    token = create_access_token({
-        "sub": client["id"],
-        "code": client["code"],
-        "username": client["username"],
-        "role": "client",
-    })
+    token = create_access_token(
+        {
+            "sub": client["id"],
+            "code": client["code"],
+            "username": client["username"],
+            "role": "client",
+        },
+        expires_delta=timedelta(days=30),
+    )
     return {
         "access_token": token,
         "token_type": "bearer",
@@ -109,8 +116,19 @@ def client_pin_login(body: ClientPinLoginRequest):
 @router.post("/client/complete-first-setup")
 def complete_first_setup(body: ClientCompleteFirstSetupRequest, client: dict = Depends(get_current_client)):
     sb = get_supabase()
+    if not verify_secret(body.old_password, client.get("password_hash") or ""):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Old password is incorrect.",
+        )
+    old_pin = body.old_pin.strip()
+    if not verify_secret(old_pin, client.get("pin_hash") or ""):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Old 4-digit PIN is incorrect.",
+        )
     new_pin = body.new_pin.strip()
-    if verify_secret(new_pin, client.get("pin_hash") or ""):
+    if new_pin == old_pin or verify_secret(new_pin, client.get("pin_hash") or ""):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Please choose a new 4-digit PIN different from your initial PIN.",
@@ -141,6 +159,7 @@ def client_pin_unlock(body: ClientPinUnlockRequest, client: dict = Depends(get_c
     sb = get_supabase()
     if verify_secret(body.pin, client["pin_hash"]):
         sb.table("clients").update({"failed_pin_attempts": 0}).eq("id", client["id"]).execute()
+        record_attendance(sb, client, "PIN Re-entry (Web Portal)")
         return {"unlocked": True, "client": serialize_client(client)}
 
     attempts = int(client.get("failed_pin_attempts") or 0) + 1

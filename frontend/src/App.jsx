@@ -6,6 +6,21 @@ import { BrandLogo } from './components/BrandLogo';
 import { ClientPortal } from './components/ClientPortal';
 import { PhotoViewerModal, SevenFieldTokenModal } from './components/Modals';
 
+const CLIENT_LAST_ACTIVE_KEY = 'sstt_client_last_activity';
+const CLIENT_PIN_LOCKED_KEY = 'sstt_client_pin_locked';
+const INACTIVITY_LOCK_MS = 60 * 60 * 1000; // 1 hour
+
+const touchClientActivity = () => {
+  localStorage.setItem(CLIENT_LAST_ACTIVE_KEY, String(Date.now()));
+  localStorage.removeItem(CLIENT_PIN_LOCKED_KEY);
+};
+
+const isClientInactivityExpired = () => {
+  if (localStorage.getItem(CLIENT_PIN_LOCKED_KEY) === '1') return true;
+  const raw = Number(localStorage.getItem(CLIENT_LAST_ACTIVE_KEY) || 0);
+  return raw > 0 && Date.now() - raw >= INACTIVITY_LOCK_MS;
+};
+
 export default function App() {
   const [booting, setBooting] = useState(true);
   const [role, setRole] = useState(''); // '' | 'client' | 'admin'
@@ -120,7 +135,13 @@ export default function App() {
           setClientUser(me.client);
           setRole('client');
           if (me.client.firstLoginCompleted && !me.client.mustChangePassword) {
-            await refreshData('client');
+            if (isClientInactivityExpired()) {
+              localStorage.setItem(CLIENT_PIN_LOCKED_KEY, '1');
+              setMobileAppLocked(true);
+            } else {
+              touchClientActivity();
+              await refreshData('client');
+            }
           }
         } else if (me.role === 'admin') {
           setAdminUser(me.admin);
@@ -139,18 +160,57 @@ export default function App() {
   useEffect(() => {
     if (!role) return;
     const interval = setInterval(() => {
-      if (document.visibilityState === 'visible' && busyRef.current === 0) {
+      if (document.visibilityState === 'visible' && busyRef.current === 0 && !mobileAppLocked) {
         refreshData(role);
       }
     }, 15000);
     return () => clearInterval(interval);
-  }, [role, refreshData]);
+  }, [role, mobileAppLocked, refreshData]);
+
+  // Section 3.3: Stay logged in; lock with 4-Digit PIN after 1 hour of inactivity
+  useEffect(() => {
+    const activeClient =
+      role === 'client' && clientUser?.firstLoginCompleted && !clientUser?.mustChangePassword;
+    if (!activeClient) return;
+
+    let lastWrite = 0;
+    const recordActivity = () => {
+      if (mobileAppLocked) return;
+      const now = Date.now();
+      if (now - lastWrite >= 15000) {
+        lastWrite = now;
+        localStorage.setItem(CLIENT_LAST_ACTIVE_KEY, String(now));
+      }
+    };
+
+    const checkTimeout = () => {
+      if (!mobileAppLocked && isClientInactivityExpired()) {
+        localStorage.setItem(CLIENT_PIN_LOCKED_KEY, '1');
+        setMobileAppLocked(true);
+      }
+    };
+
+    const events = ['mousedown', 'mousemove', 'keydown', 'touchstart', 'scroll', 'click'];
+    events.forEach((ev) => window.addEventListener(ev, recordActivity, { passive: true }));
+    window.addEventListener('focus', checkTimeout);
+    document.addEventListener('visibilitychange', checkTimeout);
+    const timer = setInterval(checkTimeout, 30000);
+
+    return () => {
+      events.forEach((ev) => window.removeEventListener(ev, recordActivity));
+      window.removeEventListener('focus', checkTimeout);
+      document.removeEventListener('visibilitychange', checkTimeout);
+      clearInterval(timer);
+    };
+  }, [role, clientUser, mobileAppLocked]);
 
   const handleLogout = () => {
     if (role === 'client' && getStoredToken()) {
       api.clientLogout().catch(() => {});
     }
     clearAuthSession();
+    localStorage.removeItem(CLIENT_LAST_ACTIVE_KEY);
+    localStorage.removeItem(CLIENT_PIN_LOCKED_KEY);
     sessionStorage.removeItem('sstt_client_view');
     setRole('');
     setClientUser(null);
@@ -168,13 +228,15 @@ export default function App() {
     try {
       const res = await api.clientLogin(payload);
       setAuthSession(res.access_token, 'client');
+      touchClientActivity();
+      setMobileAppLocked(false);
       setClientUser(res.client);
       setRole('client');
       if (res.client.firstLoginCompleted && !res.client.mustChangePassword) {
         await refreshData('client');
         showToast(`✅ Welcome, ${res.client.username}!`, 'success');
       } else {
-        showToast('🔐 Verified! Please set your new Password & 4-Digit PIN.', 'info');
+        showToast('🔐 Verified! Please reset your Password & 4-Digit PIN.', 'info');
       }
     } catch (err) {
       showToast(`❌ ${err.message}`, 'error');
@@ -185,6 +247,8 @@ export default function App() {
     try {
       const res = await api.clientPinLogin(pin);
       setAuthSession(res.access_token, 'client');
+      touchClientActivity();
+      setMobileAppLocked(false);
       setClientUser(res.client);
       if (res.client.firstLoginCompleted && !res.client.mustChangePassword) {
         await refreshData('client');
@@ -218,9 +282,11 @@ export default function App() {
   const handleCompleteFirstSetup = async (payload) => {
     try {
       const res = await api.clientCompleteFirstSetup(payload);
+      touchClientActivity();
+      setMobileAppLocked(false);
       setClientUser(res.client);
       await refreshData('client');
-      showToast('✅ Password & new 4-Digit PIN saved! From now on, use only your PIN to login.', 'success');
+      showToast('✅ Password & new 4-Digit PIN saved! You will stay logged in (1-hr inactivity PIN lock active).', 'success');
     } catch (err) {
       showToast(`❌ ${err.message}`, 'error');
     }
@@ -310,7 +376,9 @@ export default function App() {
           onUnlockMobilePin={async (pin) => {
             try {
               await api.clientPinUnlock(pin);
+              touchClientActivity();
               setMobileAppLocked(false);
+              await refreshData('client');
               showToast(`✅ Welcome back, ${clientUser.username}! Unlocked via 4-Digit PIN.`, 'success');
             } catch (err) {
               showToast(`❌ ${err.message}`, 'error');
@@ -320,8 +388,9 @@ export default function App() {
             }
           }}
           onReopenMobileLock={() => {
+            localStorage.setItem(CLIENT_PIN_LOCKED_KEY, '1');
             setMobileAppLocked(true);
-            showToast('📱 Mobile App locked — 4-Digit PIN Lock active.', 'info');
+            showToast('🔒 Session locked — Enter 4-Digit PIN to unlock.', 'info');
           }}
           onToggleStar={async (productId) => {
             const isStarred = starredProductIds.includes(productId);

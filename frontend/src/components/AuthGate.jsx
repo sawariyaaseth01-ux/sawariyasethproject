@@ -30,25 +30,44 @@ export function AuthGate({
   const [loading, setLoading] = useState(false);
 
   // First-time mandatory change of Password + PIN
+  const [oldPass, setOldPass] = useState('');
   const [newPass, setNewPass] = useState('');
   const [confPass, setConfPass] = useState('');
+  const [oldPin, setOldPin] = useState('');
   const [newPin, setNewPin] = useState('');
   const [confPin, setConfPin] = useState('');
 
   if (firstSetupClient) {
     const handleFirstSetupSave = async (e) => {
       e.preventDefault();
+      if (!oldPass) {
+        showToast('Please enter your old password.', 'error');
+        return;
+      }
       if (!newPass || newPass.length < 4 || newPass !== confPass) {
-        showToast('New Password and Confirm Password must match (min 4 characters).', 'error');
+        showToast('New Password and Confirm New Password must match (min 4 characters).', 'error');
+        return;
+      }
+      if (!/^\d{4}$/.test(oldPin)) {
+        showToast('Please enter your old 4-digit PIN.', 'error');
         return;
       }
       if (!/^\d{4}$/.test(newPin) || newPin !== confPin) {
-        showToast('New 4-Digit PIN and Confirm PIN must match (4 numeric digits).', 'error');
+        showToast('New 4-Digit PIN and Re-enter New PIN must match (4 numeric digits).', 'error');
+        return;
+      }
+      if (newPin === oldPin) {
+        showToast('New 4-Digit PIN must be different from your old PIN.', 'error');
         return;
       }
       setLoading(true);
       try {
-        await onCompleteFirstSetup({ new_password: newPass, new_pin: newPin });
+        await onCompleteFirstSetup({
+          old_password: oldPass,
+          new_password: newPass,
+          old_pin: oldPin,
+          new_pin: newPin,
+        });
       } finally {
         setLoading(false);
       }
@@ -64,39 +83,63 @@ export function AuthGate({
               </div>
             </div>
             <h2 className="text-lg font-extrabold text-navy-900">
-              First-Login Security Setup
+              First-Time Password &amp; PIN Reset
             </h2>
             <p className="text-xs text-slate-600">
-              Welcome, <strong>{firstSetupClient.username}</strong>. Please set a new personal{' '}
-              <strong>Password</strong> and a new unique <strong>4-Digit PIN</strong>. From your next login onward, you will only need your new 4-Digit PIN to sign in.
+              Welcome, <strong>{firstSetupClient.username}</strong>. Verify your issued credentials and set your permanent personal{' '}
+              <strong>Password</strong> &amp; <strong>4-Digit PIN</strong>.
             </p>
           </div>
-          <form onSubmit={handleFirstSetupSave} className="space-y-3 text-xs">
+          <form onSubmit={handleFirstSetupSave} className="space-y-2.5 text-xs">
             <div>
-              <label className="block font-semibold mb-1 text-navy-900">New Personal Password</label>
+              <label className="block font-semibold mb-1 text-navy-900">1. Enter Old Password</label>
+              <input
+                type="password"
+                value={oldPass}
+                onChange={(e) => setOldPass(e.target.value)}
+                required
+                className="w-full px-3.5 py-2 border rounded-xl"
+                placeholder="Enter old password..."
+              />
+            </div>
+            <div>
+              <label className="block font-semibold mb-1 text-navy-900">2. Enter New Password</label>
               <input
                 type="password"
                 value={newPass}
                 onChange={(e) => setNewPass(e.target.value)}
                 required
-                className="w-full px-3.5 py-2.5 border rounded-xl"
+                className="w-full px-3.5 py-2 border rounded-xl"
                 placeholder="Enter new password..."
               />
             </div>
             <div>
-              <label className="block font-semibold mb-1 text-navy-900">Confirm New Password</label>
+              <label className="block font-semibold mb-1 text-navy-900">3. Confirm New Password</label>
               <input
                 type="password"
                 value={confPass}
                 onChange={(e) => setConfPass(e.target.value)}
                 required
-                className="w-full px-3.5 py-2.5 border rounded-xl"
+                className="w-full px-3.5 py-2 border rounded-xl"
                 placeholder="Confirm new password..."
               />
             </div>
-            <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <div>
+              <label className="block font-semibold mb-1 text-navy-900">4. Enter Old PIN</label>
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={4}
+                value={oldPin}
+                onChange={(e) => setOldPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                required
+                className="w-full px-3 py-2 border rounded-xl font-mono text-center text-base tracking-[0.5em]"
+                placeholder="••••"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block font-semibold mb-1 text-navy-900">New 4-Digit PIN</label>
+                <label className="block font-semibold mb-1 text-navy-900">5. Enter New PIN</label>
                 <input
                   type="password"
                   inputMode="numeric"
@@ -104,12 +147,12 @@ export function AuthGate({
                   value={newPin}
                   onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
                   required
-                  className="w-full px-3 py-2.5 border rounded-xl font-mono text-center text-base tracking-[0.5em]"
+                  className="w-full px-3 py-2 border rounded-xl font-mono text-center text-base tracking-[0.5em]"
                   placeholder="••••"
                 />
               </div>
               <div>
-                <label className="block font-semibold mb-1 text-navy-900">Confirm 4-Digit PIN</label>
+                <label className="block font-semibold mb-1 text-navy-900">6. Re-enter New PIN</label>
                 <input
                   type="password"
                   inputMode="numeric"
@@ -117,7 +160,7 @@ export function AuthGate({
                   value={confPin}
                   onChange={(e) => setConfPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
                   required
-                  className="w-full px-3 py-2.5 border rounded-xl font-mono text-center text-base tracking-[0.5em]"
+                  className="w-full px-3 py-2 border rounded-xl font-mono text-center text-base tracking-[0.5em]"
                   placeholder="••••"
                 />
               </div>
@@ -125,9 +168,9 @@ export function AuthGate({
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3 rounded-xl gold-gradient text-navy-950 font-extrabold text-sm shadow"
+              className="w-full py-3 rounded-xl gold-gradient text-navy-950 font-extrabold text-sm shadow mt-1"
             >
-              {loading ? 'Saving...' : 'Save Password & PIN & Enter Portal →'}
+              {loading ? 'Saving...' : 'Save & Enter Portal →'}
             </button>
             <button
               type="button"

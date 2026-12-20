@@ -13,7 +13,9 @@ class ClientPinLoginRequest(BaseModel):
 
 
 class ClientCompleteFirstSetupRequest(BaseModel):
+    old_password: str = Field(..., min_length=1)
     new_password: str = Field(..., min_length=4)
+    old_pin: str = Field(..., pattern=r"^\d{4}$")
     new_pin: str = Field(..., pattern=r"^\d{4}$")
 
 

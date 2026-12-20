@@ -167,11 +167,27 @@ class TestSSTWBackend(unittest.TestCase):
             self.assertTrue(body["client"]["mustChangePassword"])
             headers = {"Authorization": f"Bearer {body['access_token']}"}
 
+            # Wrong old password during first setup -> 400
+            res_bad_old_pw = self.client.post(
+                "/api/auth/client/complete-first-setup",
+                headers=headers,
+                json={"old_password": "WrongPassword", "new_password": "NewPass@2026", "old_pin": "2580", "new_pin": "7744"},
+            )
+            self.assertEqual(res_bad_old_pw.status_code, 400)
+
+            # Wrong old PIN during first setup -> 400
+            res_bad_old_pin = self.client.post(
+                "/api/auth/client/complete-first-setup",
+                headers=headers,
+                json={"old_password": "Password@123", "new_password": "NewPass@2026", "old_pin": "9999", "new_pin": "7744"},
+            )
+            self.assertEqual(res_bad_old_pin.status_code, 400)
+
             # Reusing initial admin PIN during first setup -> 400
             res_same_pin = self.client.post(
                 "/api/auth/client/complete-first-setup",
                 headers=headers,
-                json={"new_password": "NewPass@2026", "new_pin": "2580"},
+                json={"old_password": "Password@123", "new_password": "NewPass@2026", "old_pin": "2580", "new_pin": "2580"},
             )
             self.assertEqual(res_same_pin.status_code, 400)
 
@@ -179,7 +195,7 @@ class TestSSTWBackend(unittest.TestCase):
             res_setup = self.client.post(
                 "/api/auth/client/complete-first-setup",
                 headers=headers,
-                json={"new_password": "NewPass@2026", "new_pin": "7744"},
+                json={"old_password": "Password@123", "new_password": "NewPass@2026", "old_pin": "2580", "new_pin": "7744"},
             )
             self.assertEqual(res_setup.status_code, 200)
             self.assertTrue(res_setup.json()["client"]["firstLoginCompleted"])

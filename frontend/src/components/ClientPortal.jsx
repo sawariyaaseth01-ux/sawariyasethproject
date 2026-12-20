@@ -124,43 +124,63 @@ export function ClientPortal({
     }
   }, [selectedProductId, products]);
 
-  // Mobile Quick PIN Lock screen
-  if (isMobile && mobileAppLocked) {
+  // 1-Hour Inactivity / Quick PIN Lock screen (Web & Mobile)
+  if (mobileAppLocked) {
+    const submitPinUnlock = async (e) => {
+      e.preventDefault();
+      if (!/^\d{4}$/.test(pinUnlockInput)) {
+        showToast('Please enter your 4-digit PIN.', 'error');
+        return;
+      }
+      await onUnlockMobilePin(pinUnlockInput);
+      setPinUnlockInput('');
+    };
     return (
-      <div className="flex-1 bg-navy-950 text-white p-6 flex flex-col items-center justify-between">
-        <div className="pt-4 text-center space-y-2">
-          <div className="flex justify-center">
-            <BrandLogo compact />
+      <div className="min-h-screen flex-1 bg-navy-950 text-white p-6 flex items-center justify-center">
+        <form
+          onSubmit={submitPinUnlock}
+          className="w-full max-w-sm bg-navy-900/90 border border-gold-500/40 rounded-3xl p-6 shadow-2xl space-y-5 text-center"
+        >
+          <div className="space-y-2">
+            <div className="flex justify-center">
+              <BrandLogo compact />
+            </div>
+            <div className="text-xs text-gold-300 font-semibold uppercase tracking-widest">
+              Session PIN Lock
+            </div>
+            <div className="text-base font-bold text-white">{client.username}</div>
+            <p className="text-[11px] text-slate-300">
+              Locked after inactivity • Enter your 4-Digit PIN to resume
+            </p>
           </div>
-          <div className="text-xs text-gold-300 font-semibold uppercase tracking-widest">Quick PIN Unlock</div>
-          <div className="text-sm font-bold">{client.username}</div>
-          <p className="text-[11px] text-slate-400">Session active • Enter your 4-Digit PIN</p>
-        </div>
 
-        <div className="w-full space-y-3">
-          <input
-            type="password"
-            maxLength={4}
-            inputMode="numeric"
-            value={pinUnlockInput}
-            onChange={(e) => setPinUnlockInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
-            placeholder="• • • •"
-            className="w-full py-3 rounded-2xl bg-navy-900 border border-gold-500/50 text-center text-2xl tracking-[0.75em] font-mono text-gold-300"
-          />
-          <button
-            onClick={async () => {
-              await onUnlockMobilePin(pinUnlockInput);
-              setPinUnlockInput('');
-            }}
-            className="w-full py-3 rounded-2xl gold-gradient text-navy-950 font-bold text-sm shadow-lg"
-          >
-            Unlock S$TT App
-          </button>
-          <button onClick={onLogout} className="w-full py-1.5 text-xs text-gold-300 hover:underline">
-            Login with Password
-          </button>
-        </div>
-        <div className="text-[10px] text-slate-500">5 failed attempts clears session automatically</div>
+          <div className="space-y-3">
+            <input
+              type="password"
+              maxLength={4}
+              inputMode="numeric"
+              autoFocus
+              value={pinUnlockInput}
+              onChange={(e) => setPinUnlockInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              placeholder="• • • •"
+              className="w-full py-3 rounded-2xl bg-navy-950 border border-gold-500/50 text-center text-2xl tracking-[0.75em] font-mono text-gold-300 focus:outline-none focus:border-gold-400"
+            />
+            <button
+              type="submit"
+              className="w-full py-3 rounded-2xl gold-gradient text-navy-950 font-extrabold text-sm shadow-lg"
+            >
+              Unlock Portal with PIN →
+            </button>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="w-full py-1.5 text-xs text-gold-300 hover:underline"
+            >
+              Sign Out (Login with User ID &amp; Password)
+            </button>
+          </div>
+          <div className="text-[10px] text-slate-400">5 failed attempts clears session automatically</div>
+        </form>
       </div>
     );
   }
