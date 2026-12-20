@@ -69,6 +69,7 @@ export const api = {
   getPlatformStatus: () => request('/api/platform/status'),
   getProducts: () => request('/api/platform/products'),
   getFlyers: () => request('/api/platform/flyers'),
+  getRateHistory: () => request('/api/platform/rate-history'),
 
   // Client
   getClientBootstrap: () => request('/api/client/bootstrap'),

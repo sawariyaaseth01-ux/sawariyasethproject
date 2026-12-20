@@ -60,6 +60,7 @@ export default function App() {
   const [tokens, setTokens] = useState([]);
   const [attendanceLogs, setAttendanceLogs] = useState([]);
   const [liveClients, setLiveClients] = useState([]);
+  const [rateHistory, setRateHistory] = useState([]);
 
   // Modals & Toasts
   const [toasts, setToasts] = useState([]);
@@ -90,6 +91,7 @@ export default function App() {
     if (data.sellOrders) setSellOrders(data.sellOrders);
     if (data.domesticTransfers) setDomesticTransfers(data.domesticTransfers);
     if (data.chatMessages) setChatMessages(data.chatMessages);
+    if (data.rateHistory) setRateHistory(data.rateHistory);
 
     if (activeRole === 'client') {
       if (data.starredProductIds) setStarredProductIds(data.starredProductIds);
@@ -384,6 +386,7 @@ export default function App() {
           sellOrders={sellOrders}
           domesticTransfers={domesticTransfers}
           chatMessages={chatMessages}
+          rateHistory={rateHistory}
           mobileAppLocked={mobileAppLocked}
           onUnlockMobilePin={async (pin) => {
             try {
@@ -575,6 +578,7 @@ export default function App() {
           chatMessages={chatMessages}
           attendanceLogs={attendanceLogs}
           liveClients={liveClients}
+          rateHistory={rateHistory}
           onToggleAfterHoursOverride={() =>
             wrapAction(
               () => api.toggleAfterHoursOverride(),
@@ -593,7 +597,10 @@ export default function App() {
             wrapAction(
               () => api.updateProductRates(id, { base_buy_rate, base_sell_rate }),
               '🤖 Live rates updated! All robot slabs recalculated automatically.',
-              (r) => upsertById(setProducts, r.product)
+              (r) => {
+                upsertById(setProducts, r.product);
+                if (r.rateHistory) setRateHistory(r.rateHistory);
+              }
             )
           }
           onToggleProductSuspend={(id, field) =>
@@ -630,7 +637,10 @@ export default function App() {
                   })),
                 }),
               '✅ Saved slabs & robot rules!',
-              (r) => upsertById(setProducts, r.product)
+              (r) => {
+                upsertById(setProducts, r.product);
+                if (r.rateHistory) setRateHistory(r.rateHistory);
+              }
             )
           }
           onCreateProduct={(payload) =>

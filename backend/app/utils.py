@@ -414,3 +414,99 @@ def mark_attendance_read(sb) -> None:
         with _ATTENDANCE_LOCK:
             for item in _ATTENDANCE_FALLBACK:
                 item["unread_by_admin"] = False
+
+
+_RATE_HISTORY_LOCK = threading.Lock()
+_RATE_HISTORY_FALLBACK: list[dict] = []
+
+
+def _serialize_rate_history_row(r: dict) -> dict:
+    def _pair(b, s):
+        if b is None and s is None:
+            return None
+        return {
+            "buy": float(b) if b is not None else None,
+            "sell": float(s) if s is not None else None,
+        }
+
+    return {
+        "id": r["id"],
+        "dateTime": r.get("recorded_at_label") or "",
+        "updatedProductId": r.get("updated_product_id") or "",
+        "usdt": _pair(r.get("usdt_buy"), r.get("usdt_sell")),
+        "aed": _pair(r.get("aed_buy"), r.get("aed_sell")),
+        "gbp": _pair(r.get("gbp_buy"), r.get("gbp_sell")),
+        "thb": _pair(r.get("thb_buy"), r.get("thb_sell")),
+        "extraRates": r.get("extra_rates") or {},
+    }
+
+
+def record_rate_history(sb, updated_product_id: str = "") -> None:
+    prods = sb.table("products").select("id,name,base_buy_rate,base_sell_rate").execute().data or []
+    by_id = {p["id"]: p for p in prods}
+
+    def _rates(pid: str):
+        p = by_id.get(pid)
+        if not p:
+            return (None, None)
+        return (float(p["base_buy_rate"]), float(p["base_sell_rate"]))
+
+    usdt_b, usdt_s = _rates("usdt")
+    aed_b, aed_s = _rates("aed")
+    gbp_b, gbp_s = _rates("london-thumka")
+    thb_b, thb_s = _rates("thai-mango")
+
+    known = {"usdt", "aed", "london-thumka", "thai-mango"}
+    extra = {
+        p["id"]: {
+            "name": p["name"],
+            "buy": float(p["base_buy_rate"]),
+            "sell": float(p["base_sell_rate"]),
+        }
+        for p in prods
+        if p["id"] not in known
+    }
+
+    row = {
+        "id": f"RH-{uuid.uuid4().hex[:8].upper()}",
+        "recorded_at_label": format_ist_label(),
+        "updated_product_id": updated_product_id,
+        "usdt_buy": usdt_b,
+        "usdt_sell": usdt_s,
+        "aed_buy": aed_b,
+        "aed_sell": aed_s,
+        "gbp_buy": gbp_b,
+        "gbp_sell": gbp_s,
+        "thb_buy": thb_b,
+        "thb_sell": thb_s,
+        "extra_rates": extra,
+    }
+    try:
+        sb.table("rate_history").insert(row).execute()
+    except Exception:
+        with _RATE_HISTORY_LOCK:
+            _RATE_HISTORY_FALLBACK.insert(0, row)
+            del _RATE_HISTORY_FALLBACK[300:]
+    ttl_invalidate("rate_history")
+
+
+def get_rate_history(sb, limit: int = 200) -> list[dict]:
+    cached = ttl_get("rate_history")
+    if cached is not None:
+        return cached
+    try:
+        rows = (
+            sb.table("rate_history")
+            .select("*")
+            .order("created_at", desc=True)
+            .limit(limit)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        with _RATE_HISTORY_LOCK:
+            rows = list(_RATE_HISTORY_FALLBACK[:limit])
+    serialized = [_serialize_rate_history_row(r) for r in rows]
+    ttl_set("rate_history", serialized, 20.0)
+    return serialized

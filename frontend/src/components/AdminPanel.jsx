@@ -9,6 +9,7 @@ import {
   shareTokenTextViaWhatsApp,
 } from '../utils/helpers';
 import { ModalShell } from './Modals';
+import { RateHistoryTable } from './RateHistoryTable';
 
 export function AdminPanel({
   platformStatus,
@@ -23,6 +24,7 @@ export function AdminPanel({
   chatMessages,
   attendanceLogs = [],
   liveClients = [],
+  rateHistory = [],
   onToggleAfterHoursOverride,
   onUpdatePolicies,
   onUpdateProductRates,
@@ -174,6 +176,7 @@ export function AdminPanel({
     { id: 'attendance', icon: '🟢', label: '13. ATTENDANCE', badge: liveClientCount > 0 ? liveClientCount : unreadAttendanceCount },
     { id: 'policies', icon: '📜', label: '14. TERMS & WALLET SAFETY', badge: 0 },
     { id: 'working-hours', icon: '🕒', label: '15. WORKING HOURS & GO LIVE', badge: 0 },
+    { id: 'rate-history', icon: '📈', label: '16. RATE HISTORY', badge: 0 },
   ];
 
   const getTokenDraft = (key, item, isBuy) => {
@@ -626,7 +629,7 @@ export function AdminPanel({
         <div className="px-2.5 py-2 mb-2 border-b border-gold-500/20 flex items-center justify-between gap-2">
           <div>
             <div className="text-xs font-bold text-gold-400 uppercase tracking-wider">S$TT Admin Control</div>
-            <div className="text-[11px] text-slate-400">All 15 Management Modules</div>
+            <div className="text-[11px] text-slate-400">All 16 Management Modules</div>
           </div>
           <button
             onClick={() => setActiveModule('update-rates')}
@@ -777,9 +780,17 @@ export function AdminPanel({
                 </button>
               </div>
 
-              <h2 className="text-xl font-bold text-navy-900 uppercase">
-                1. UPDATE RATES (LIVE RATE &amp; STOCK CONTROL)
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-xl font-bold text-navy-900 uppercase">
+                  1. UPDATE RATES (LIVE RATE &amp; STOCK CONTROL)
+                </h2>
+                <button
+                  onClick={() => setActiveModule('rate-history')}
+                  className="px-3.5 py-1.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold text-xs shadow"
+                >
+                  📈 View Rate History ({rateHistory.length}) →
+                </button>
+              </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {products.map((p) => {
@@ -3517,6 +3528,14 @@ export function AdminPanel({
               </div>
             );
           })()}
+
+          {/* 16. RATE HISTORY */}
+          {activeModule === 'rate-history' && (
+            <div className="space-y-4">
+              <h2 className="text-xl font-bold text-navy-900 uppercase">16. RATE HISTORY</h2>
+              <RateHistoryTable rateHistory={rateHistory} />
+            </div>
+          )}
         </div>
       </section>
 

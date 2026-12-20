@@ -28,7 +28,9 @@ from app.utils import (
     get_attendance_logs,
     get_live_clients,
     get_platform_status_dict,
+    get_rate_history,
     mark_attendance_read,
+    record_rate_history,
     run_parallel,
     serialize_buy_order,
     serialize_client,
@@ -53,6 +55,7 @@ def _next_code(sb, table: str, col: str, prefix: str, start_num: int) -> str:
 
 @router.get("/bootstrap")
 def admin_bootstrap():
+    sb = get_supabase()
     data = run_parallel({
         "platformStatus": get_platform_status_dict,
         "products": list_products,
@@ -63,6 +66,7 @@ def admin_bootstrap():
         "flyers": admin_list_flyers,
         "chats": admin_list_chats,
         "attendance": admin_list_attendance,
+        "rateHistory": lambda: get_rate_history(sb),
     })
     return {
         "platformStatus": data["platformStatus"],
@@ -77,6 +81,7 @@ def admin_bootstrap():
         "chatMessages": data["chats"]["messages"],
         "attendanceLogs": data["attendance"]["logs"],
         "liveClients": data["attendance"]["liveClients"],
+        "rateHistory": data["rateHistory"],
     }
 
 
@@ -119,8 +124,9 @@ def update_product_rates(product_id: str, body: ProductRatesUpdateRequest):
     if not res.data:
         raise HTTPException(status_code=404, detail="Product not found.")
     ttl_invalidate("products_all")
+    record_rate_history(sb, product_id)
     slabs = sb.table("product_slabs").select("*").eq("product_id", product_id).order("sort_order").execute().data or []
-    return {"product": serialize_product(res.data[0], slabs)}
+    return {"product": serialize_product(res.data[0], slabs), "rateHistory": get_rate_history(sb)}
 
 
 @router.put("/products/{product_id}/suspend")
@@ -146,6 +152,9 @@ def toggle_product_suspend(product_id: str, body: ProductSuspendRequest):
 @router.put("/products/{product_id}")
 def edit_product(product_id: str, body: ProductEditRequest):
     sb = get_supabase()
+    prev_res = sb.table("products").select("base_buy_rate,base_sell_rate").eq("id", product_id).limit(1).execute()
+    prev_buy = float(prev_res.data[0]["base_buy_rate"]) if prev_res.data else None
+    prev_sell = float(prev_res.data[0]["base_sell_rate"]) if prev_res.data else None
     updates: dict = {
         "name": body.name.strip(),
         "short_name": body.name.strip(),
@@ -189,8 +198,10 @@ def edit_product(product_id: str, body: ProductEditRequest):
     if rows:
         sb.table("product_slabs").insert(rows).execute()
     ttl_invalidate("products_all")
+    if prev_buy != float(body.base_buy_rate) or prev_sell != float(body.base_sell_rate):
+        record_rate_history(sb, product_id)
     slabs = sb.table("product_slabs").select("*").eq("product_id", product_id).order("sort_order").execute().data or []
-    return {"product": serialize_product(updated.data[0], slabs)}
+    return {"product": serialize_product(updated.data[0], slabs), "rateHistory": get_rate_history(sb)}
 
 
 @router.post("/products")

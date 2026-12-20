@@ -19,6 +19,7 @@ from app.utils import (
     format_ist_label,
     format_ist_short_time,
     get_platform_status_dict,
+    get_rate_history,
     mark_client_online,
     require_platform_live,
     run_parallel,
@@ -109,6 +110,7 @@ def client_heartbeat(body: dict | None = None, client: dict = Depends(get_curren
 @router.get("/bootstrap")
 def get_client_bootstrap(client: dict = Depends(get_current_client)):
     mark_client_online(client, "Web Portal")
+    sb = get_supabase()
     data = run_parallel({
         "platformStatus": get_platform_status_dict,
         "products": list_products,
@@ -116,6 +118,7 @@ def get_client_bootstrap(client: dict = Depends(get_current_client)):
         "starred": lambda: get_starred_products(client),
         "orders": lambda: get_client_orders(client),
         "chat": lambda: get_client_chat(client),
+        "rateHistory": lambda: get_rate_history(sb),
     })
     return {
         "platformStatus": data["platformStatus"],
@@ -126,6 +129,7 @@ def get_client_bootstrap(client: dict = Depends(get_current_client)):
         "sellOrders": data["orders"]["sellOrders"],
         "domesticTransfers": data["orders"]["domesticTransfers"],
         "chatMessages": data["chat"]["messages"],
+        "rateHistory": data["rateHistory"],
     }
 
 

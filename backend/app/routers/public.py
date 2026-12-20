@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 
 from app.supabase_client import get_supabase
-from app.utils import get_platform_status_dict, run_parallel, serialize_product, ttl_get, ttl_set
+from app.utils import get_platform_status_dict, get_rate_history, run_parallel, serialize_product, ttl_get, ttl_set
 
 router = APIRouter(prefix="/api/platform", tags=["Platform"])
 
@@ -54,3 +54,9 @@ def list_active_flyers():
     ]
     ttl_set("flyers_active", serialized, 10.0)
     return serialized
+
+
+@router.get("/rate-history")
+def platform_rate_history():
+    sb = get_supabase()
+    return {"rateHistory": get_rate_history(sb)}

@@ -11,6 +11,7 @@ import {
 } from '../utils/helpers';
 import { BrandLogo } from './BrandLogo';
 import { ClientProfileModal, ModalShell } from './Modals';
+import { RateHistoryTable } from './RateHistoryTable';
 
 export function ClientPortal({
   isMobile = false,
@@ -23,6 +24,7 @@ export function ClientPortal({
   sellOrders,
   domesticTransfers,
   chatMessages,
+  rateHistory = [],
   mobileAppLocked,
   onUnlockMobilePin,
   onReopenMobileLock,
@@ -1355,17 +1357,30 @@ export function ClientPortal({
                 );
               })}
             </div>
-            <button
-              onClick={() => setActiveView('domestic-transfers')}
-              className={`w-full py-1.5 px-3 rounded-xl text-[11px] font-bold text-center transition border flex items-center justify-center gap-1.5 ${
-                activeView === 'domestic-transfers'
-                  ? 'gold-gradient text-navy-950 border-gold-300 shadow'
-                  : 'bg-navy-800 text-gold-300 border-gold-500/40'
-              }`}
-            >
-              <span>🚚</span>
-              <span>Domestic Transfers</span>
-            </button>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                onClick={() => setActiveView('domestic-transfers')}
+                className={`w-full py-1.5 px-3 rounded-xl text-[11px] font-bold text-center transition border flex items-center justify-center gap-1.5 ${
+                  activeView === 'domestic-transfers'
+                    ? 'gold-gradient text-navy-950 border-gold-300 shadow'
+                    : 'bg-navy-800 text-gold-300 border-gold-500/40'
+                }`}
+              >
+                <span>🚚</span>
+                <span>Domestic Transfers</span>
+              </button>
+              <button
+                onClick={() => setActiveView('rate-history')}
+                className={`w-full py-1.5 px-3 rounded-xl text-[11px] font-bold text-center transition border flex items-center justify-center gap-1.5 ${
+                  activeView === 'rate-history'
+                    ? 'gold-gradient text-navy-950 border-gold-300 shadow'
+                    : 'bg-navy-800 text-gold-300 border-gold-500/40'
+                }`}
+              >
+                <span>📈</span>
+                <span>Rate History</span>
+              </button>
+            </div>
           </div>
         ) : (
               <aside className="w-full md:w-64 bg-navy-900 text-white p-3 border-r border-gold-500/20 shrink-0 space-y-3">
@@ -1437,6 +1452,18 @@ export function ClientPortal({
                 >
                   <span>📊 All Products (Live Board)</span>
                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-black/20">{liveProducts.length}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('rate-history')}
+                  className={`text-left px-3 py-2 rounded-xl text-xs font-semibold transition shrink-0 flex items-center justify-between gap-2 ${
+                    activeView === 'rate-history'
+                      ? 'gold-gradient text-navy-950 font-bold'
+                      : 'text-slate-200 hover:bg-navy-800'
+                  }`}
+                >
+                  <span>📈 Rate History</span>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-black/20">{rateHistory.length}</span>
                 </button>
                 {liveProducts.map((p) => {
                   const isStarred = starredProductIds.includes(p.id);
@@ -2147,6 +2174,8 @@ export function ClientPortal({
                 </div>
               </div>
             )}
+
+            {activeView === 'rate-history' && <RateHistoryTable rateHistory={rateHistory} />}
 
             {activeView === 'domestic-transfers' && (
               <div className="space-y-4">

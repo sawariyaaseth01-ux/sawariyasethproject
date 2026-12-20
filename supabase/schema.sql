@@ -296,6 +296,25 @@ CREATE INDEX IF NOT EXISTS idx_sell_orders_client ON public.sell_orders(client_i
 CREATE INDEX IF NOT EXISTS idx_domestic_transfers_client ON public.domestic_transfers(client_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_chat_messages_client ON public.chat_messages(client_id, created_at ASC);
 CREATE INDEX IF NOT EXISTS idx_attendance_logs_created ON public.attendance_logs(created_at DESC);
+
+-- 14c. Automatic Rate History (Main Base Rates Only, No Slab Rates)
+CREATE TABLE IF NOT EXISTS public.rate_history (
+    id TEXT PRIMARY KEY,
+    recorded_at_label TEXT NOT NULL DEFAULT '',
+    updated_product_id TEXT NOT NULL DEFAULT '',
+    usdt_buy NUMERIC(12, 2),
+    usdt_sell NUMERIC(12, 2),
+    aed_buy NUMERIC(12, 2),
+    aed_sell NUMERIC(12, 2),
+    gbp_buy NUMERIC(12, 2),
+    gbp_sell NUMERIC(12, 2),
+    thb_buy NUMERIC(12, 2),
+    thb_sell NUMERIC(12, 2),
+    extra_rates JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_rate_history_created ON public.rate_history(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_tokens_status ON public.tokens(status, created_at ASC);
 
 -- 16. Row Level Security & Service Role Permissions
@@ -318,6 +337,7 @@ ALTER TABLE public.domestic_transfers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notice_flyers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.chat_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.attendance_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.rate_history ENABLE ROW LEVEL SECURITY;
 
 -- 17. Supabase Storage Bucket for Receipts, Scanners, Delivery Proofs & Token Photos
 INSERT INTO storage.buckets (id, name, public)
