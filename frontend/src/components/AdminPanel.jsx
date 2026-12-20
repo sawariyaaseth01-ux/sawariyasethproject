@@ -1384,8 +1384,13 @@ export function AdminPanel({
           {activeModule === 'domestic-transfers' && (
             <div className="space-y-4">
               <h2 className="text-xl font-bold text-navy-900 uppercase">
-                3. DOMESTIC TRANSFERS ({domesticTransfers.length} Inquiries)
+                3. DOMESTIC TRANSFERS ({domesticTransfers.length} INQUIRIES)
               </h2>
+              {domesticTransfers.length === 0 && (
+                <div className="bg-white rounded-2xl border border-slate-200 p-6 text-xs text-slate-500">
+                  No domestic transfer inquiries yet. Client requests will appear here so you can quote Charges (INR), send notes, and issue 7-field tokens.
+                </div>
+              )}
               <div className="space-y-4">
                 {domesticTransfers.map((item) => {
                   const dtKey = `dt-${item.id}`;
@@ -1395,57 +1400,57 @@ export function AdminPanel({
                     <div
                       key={item.id}
                       className={`bg-white rounded-2xl border ${
-                        item.unreadByAdmin ? 'border-rose-400' : 'border-slate-200'
+                        item.unreadByAdmin ? 'border-rose-300' : 'border-slate-200'
                       } p-4 shadow-sm space-y-3 text-xs`}
                     >
-                      <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-2">
+                      <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-100 pb-2.5">
                         <div>
-                          <span className="font-mono font-bold px-2 py-0.5 rounded bg-navy-900 text-gold-300">
+                          <span className="font-mono font-bold px-2.5 py-0.5 rounded-lg bg-navy-900 text-gold-300">
                             {item.id}
                           </span>
-                          <strong className="text-sm text-navy-900 ml-1">{item.clientName}</strong>:{' '}
+                          <strong className="text-sm text-navy-900 ml-1.5">{item.clientName}:</strong>{' '}
                           <span className="font-bold text-navy-800">
                             {item.fromCity} → {item.toCity}
                           </span>
                         </div>
                         <div className="flex items-center gap-2">
                           {item.amountInr > 0 && (
-                            <span className="px-2.5 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 font-bold">
+                            <span className="px-3 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">
                               Amount: {formatINR(item.amountInr)}
                             </span>
                           )}
                           {item.weightKg && (
-                            <span className="px-2.5 py-0.5 rounded-lg bg-amber-50 text-amber-900 font-bold">
+                            <span className="px-3 py-0.5 rounded-lg bg-amber-50 text-amber-900 font-bold border border-amber-200">
                               Weight: {item.weightKg}
                             </span>
                           )}
-                          <span className="px-2.5 py-0.5 rounded-full bg-navy-900 text-gold-300 font-bold">
+                          <span className="px-3 py-0.5 rounded-full bg-navy-900 text-gold-300 font-bold">
                             {item.status}
                           </span>
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
                         <div>
-                          <label className="block font-semibold mb-1">Charges (INR)</label>
+                          <label className="block font-bold text-navy-900 mb-1">Charges (INR)</label>
                           <input
                             value={dtReply.charges}
                             onChange={(e) =>
                               setReplyDrafts((p) => ({ ...p, [dtKey]: { ...dtReply, charges: e.target.value } }))
                             }
                             placeholder="e.g., ₹1,250"
-                            className="w-full px-3 py-1.5 border rounded-xl"
+                            className="w-full px-3.5 py-2 border border-slate-200 bg-slate-50 rounded-xl focus:outline-none focus:border-gold-500 focus:bg-white"
                           />
                         </div>
                         <div>
-                          <label className="block font-semibold mb-1">Note from Admin</label>
+                          <label className="block font-bold text-navy-900 mb-1">Note from Admin</label>
                           <input
                             value={dtReply.note}
                             onChange={(e) =>
                               setReplyDrafts((p) => ({ ...p, [dtKey]: { ...dtReply, note: e.target.value } }))
                             }
                             placeholder="Pickup / delivery note..."
-                            className="w-full px-3 py-1.5 border rounded-xl"
+                            className="w-full px-3.5 py-2 border border-slate-200 bg-slate-50 rounded-xl focus:outline-none focus:border-gold-500 focus:bg-white"
                           />
                         </div>
                         <button
@@ -1455,7 +1460,7 @@ export function AdminPanel({
                               admin_note: dtReply.note,
                             })
                           }
-                          className="px-4 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold"
+                          className="px-4 py-2 rounded-xl gold-gradient text-navy-950 font-extrabold shadow-sm hover:opacity-95"
                         >
                           Send Quote Reply
                         </button>
