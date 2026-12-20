@@ -51,3 +51,7 @@ if FRONTEND_DIST.exists() and (FRONTEND_DIST / "index.html").exists():
         if full_path and target.is_file():
             return FileResponse(str(target))
         return FileResponse(str(FRONTEND_DIST / "index.html"))
+else:
+    @app.get("/")
+    def root():
+        return {"status": "ok", "service": "sstw-backend", "health": "/api/health"}
