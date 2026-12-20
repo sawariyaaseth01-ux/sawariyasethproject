@@ -99,7 +99,6 @@ export function AdminPanel({
 
   const [ngName, setNgName] = useState('');
   const [ngMobile, setNgMobile] = useState('');
-  const [ngEmail, setNgEmail] = useState('');
   const [ngGroupName, setNgGroupName] = useState('');
 
   // Upload Token Pool form
@@ -2333,15 +2332,6 @@ export function AdminPanel({
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-300 mb-1">Email</label>
-                  <input
-                    value={ngEmail}
-                    onChange={(e) => setNgEmail(e.target.value)}
-                    placeholder="group@sstw.in"
-                    className="w-full px-3 py-2 rounded-xl bg-navy-800 border border-gold-500/30 text-white"
-                  />
-                </div>
-                <div>
                   <label className="block text-slate-300 mb-1">Group Name</label>
                   <input
                     value={ngGroupName}
@@ -2359,13 +2349,11 @@ export function AdminPanel({
                     const ok = await onCreateGroup({
                       holder_name: ngName.trim(),
                       mobile: ngMobile.trim(),
-                      email: ngEmail.trim(),
                       name: ngGroupName.trim(),
                     });
                     if (ok) {
                       setNgName('');
                       setNgMobile('');
-                      setNgEmail('');
                       setNgGroupName('');
                     }
                   }}
@@ -2406,7 +2394,9 @@ export function AdminPanel({
                       <div>
                         <div className="font-bold text-navy-900 text-sm">{g.name}</div>
                         <div className="text-slate-600">
-                          Holder: <strong>{g.holderName}</strong> • {g.mobile} • {g.email}
+                          Holder: <strong>{g.holderName}</strong>
+                          {g.mobile ? ` • ${g.mobile}` : ''}
+                          {g.email ? ` • ${g.email}` : ''}
                         </div>
                       </div>
                       <span className="px-2.5 py-1 rounded-full bg-gold-300/40 text-navy-900 font-bold">{g.id}</span>

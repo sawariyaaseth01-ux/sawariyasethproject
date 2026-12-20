@@ -672,7 +672,7 @@ def create_group(body: GroupCreateRequest):
         "name": body.name.strip(),
         "holder_name": body.holder_name.strip(),
         "mobile": body.mobile.strip() or "+91 90000 00000",
-        "email": body.email.strip() or "group@sstw.in",
+        "email": body.email.strip(),
     }
     inserted = sb.table("groups").insert(row).execute().data[0]
     return {
