@@ -21,6 +21,7 @@ export function AdminPanel({
   tokens,
   flyers,
   chatMessages,
+  attendanceLogs = [],
   onToggleAfterHoursOverride,
   onUpdatePolicies,
   onUpdateProductRates,
@@ -60,6 +61,7 @@ export function AdminPanel({
   onDeleteFlyer,
   onReplyChat,
   onMarkChatRead,
+  onMarkAttendanceRead,
   onOpenTokenModal,
   onOpenPhotoModal,
   onLogout,
@@ -113,8 +115,6 @@ export function AdminPanel({
 
   // Flyers form
   const [flyTitle, setFlyTitle] = useState('');
-  const [flyChannel, setFlyChannel] = useState('Both');
-  const [flySection, setFlySection] = useState('All Sections');
   const [flyMessage, setFlyMessage] = useState('');
 
   // Chat state
@@ -151,6 +151,7 @@ export function AdminPanel({
   const unreadSaleOrders = buyOrders.filter((o) => o.unreadByAdmin);
   const unreadSaleCount = unreadSaleOrders.length;
   const unreadChatCount = chatMessages.filter((m) => m.sender === 'user' && m.unreadByAdmin).length;
+  const unreadAttendanceCount = attendanceLogs.filter((a) => a.unreadByAdmin).length;
 
   const modules = [
     { id: 'update-rates', icon: '📈', label: '1. UPDATE RATES', badge: 0 },
@@ -167,6 +168,7 @@ export function AdminPanel({
     { id: 'chatbot-logs', icon: '💬', label: '12. CHATBOT LOGS', badge: unreadChatCount },
     { id: 'policies', icon: '📜', label: '13. TERMS & WALLET SAFETY', badge: 0 },
     { id: 'working-hours', icon: '🕒', label: '14. WORKING HOURS & GO LIVE', badge: 0 },
+    { id: 'attendance', icon: '🟢', label: '15. ATTENDANCE', badge: unreadAttendanceCount },
   ];
 
   const getTokenDraft = (key, item, isBuy) => {
@@ -619,7 +621,7 @@ export function AdminPanel({
         <div className="px-2.5 py-2 mb-2 border-b border-gold-500/20 flex items-center justify-between gap-2">
           <div>
             <div className="text-xs font-bold text-gold-400 uppercase tracking-wider">S$TT Admin Control</div>
-            <div className="text-[11px] text-slate-400">All 14 Management Modules</div>
+            <div className="text-[11px] text-slate-400">All 15 Management Modules</div>
           </div>
           <button
             onClick={() => setActiveModule('update-rates')}
@@ -641,6 +643,9 @@ export function AdminPanel({
                 setActiveModule(m.id);
                 if (m.id === 'chatbot-logs' && selectedChatClientCode) {
                   onMarkChatRead(selectedChatClientCode);
+                }
+                if (m.id === 'attendance' && unreadAttendanceCount > 0 && onMarkAttendanceRead) {
+                  onMarkAttendanceRead();
                 }
               }}
               className={`text-left px-3 py-2.5 rounded-xl text-xs font-bold uppercase transition flex items-center justify-between gap-2 ${
@@ -671,10 +676,14 @@ export function AdminPanel({
               {m.badge > 0 && (
                 <span
                   className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold shrink-0 inline-flex items-center gap-1 ${
-                    activeModule === m.id ? 'bg-navy-950 text-gold-300' : 'bg-rose-600 text-white animate-pulse'
+                    m.id === 'attendance'
+                      ? 'bg-emerald-600 text-white'
+                      : activeModule === m.id
+                      ? 'bg-navy-950 text-gold-300'
+                      : 'bg-rose-600 text-white animate-pulse'
                   }`}
                 >
-                  <span>🔔</span>
+                  {m.id !== 'attendance' && <span>🔔</span>}
                   <span>{m.badge}</span>
                 </span>
               )}
@@ -2659,56 +2668,28 @@ export function AdminPanel({
           {activeModule === 'notice-flyers' && (
             <div className="space-y-5">
               <h2 className="text-xl font-bold text-navy-900 uppercase">
-                11. NOTICE FLYERS (Website &amp; Mobile App Broadcasts)
+                11. NOTICE FLYERS
               </h2>
               <div className="bg-white rounded-2xl border border-gold-500/40 p-5 shadow-sm space-y-3 text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-semibold mb-1">Notice Flyer Headline</label>
+                    <label className="block font-bold text-navy-900 mb-1">Headline</label>
                     <input
                       value={flyTitle}
                       onChange={(e) => setFlyTitle(e.target.value)}
-                      placeholder="e.g., Important Desk Notice"
-                      className="w-full px-3 py-2 border rounded-xl"
+                      placeholder="Important Desk Notice"
+                      className="w-full px-3.5 py-2 border border-slate-200 rounded-xl focus:outline-none focus:border-gold-500"
                     />
                   </div>
                   <div>
-                    <label className="block font-semibold mb-1">Send To Platform</label>
-                    <select
-                      value={flyChannel}
-                      onChange={(e) => setFlyChannel(e.target.value)}
-                      className="w-full px-3 py-2 border rounded-xl bg-white font-semibold text-navy-900"
-                    >
-                      <option value="Both">🌐 + 📱 Both (Website &amp; Mobile App)</option>
-                      <option value="Website">🌐 Website Portal Only</option>
-                      <option value="Mobile App">📱 Mobile App Only</option>
-                    </select>
+                    <label className="block font-bold text-navy-900 mb-1">Message</label>
+                    <input
+                      value={flyMessage}
+                      onChange={(e) => setFlyMessage(e.target.value)}
+                      placeholder="Enter notice message..."
+                      className="w-full px-3.5 py-2 border border-slate-200 rounded-xl focus:outline-none focus:border-gold-500"
+                    />
                   </div>
-                  <div>
-                    <label className="block font-semibold mb-1">Target Client Section</label>
-                    <select
-                      value={flySection}
-                      onChange={(e) => setFlySection(e.target.value)}
-                      className="w-full px-3 py-2 border rounded-xl bg-white"
-                    >
-                      <option value="All Sections">All Sections</option>
-                      <option value="Products">Products</option>
-                      <option value="Pending">Pending</option>
-                      <option value="Settled">Settled</option>
-                    </select>
-                  </div>
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">
-                    Notice Message (Displayed under Client&apos;s Name)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={flyMessage}
-                    onChange={(e) => setFlyMessage(e.target.value)}
-                    placeholder="Enter message to display under client's name..."
-                    className="w-full px-3 py-2 border rounded-xl"
-                  />
                 </div>
                 <button
                   onClick={async () => {
@@ -2718,8 +2699,8 @@ export function AdminPanel({
                     }
                     const ok = await onCreateFlyer({
                       title: flyTitle.trim(),
-                      target_channel: flyChannel,
-                      target_section: flySection,
+                      target_channel: 'Both',
+                      target_section: 'All Sections',
                       message: flyMessage.trim(),
                     });
                     if (ok) {
@@ -2741,10 +2722,6 @@ export function AdminPanel({
                     <div>
                       <div className="flex flex-wrap items-center gap-2 text-gold-300 font-bold">
                         <span>📢 {f.title}</span>
-                        <span className="px-2 py-0.5 rounded-full bg-gold-500/20 border border-gold-400/40 text-[10px]">
-                          Platform: {f.targetChannel || 'Both'}
-                        </span>
-                        <span className="text-[11px] text-slate-400 font-normal">• {f.targetSection}</span>
                       </div>
                       <p className="text-slate-200 mt-1">{f.message}</p>
                     </div>
@@ -3212,6 +3189,54 @@ export function AdminPanel({
               </div>
             );
           })()}
+
+          {/* 15. ATTENDANCE */}
+          {activeModule === 'attendance' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-xl font-bold text-navy-900 uppercase">
+                  15. ATTENDANCE (CLIENT ACTIVITY)
+                </h2>
+                {unreadAttendanceCount > 0 && onMarkAttendanceRead && (
+                  <button
+                    onClick={onMarkAttendanceRead}
+                    className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow"
+                  >
+                    ✔ Mark All Seen
+                  </button>
+                )}
+              </div>
+
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-navy-950 text-gold-300 font-bold">
+                    <tr>
+                      <th className="px-4 py-3">Client</th>
+                      <th className="px-4 py-3">Event</th>
+                      <th className="px-4 py-3">Time</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {attendanceLogs.length === 0 ? (
+                      <tr>
+                        <td colSpan={3} className="px-4 py-8 text-center text-slate-400">
+                          No client login or sign out activity recorded yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      attendanceLogs.map((row) => (
+                        <tr key={row.id} className={row.unreadByAdmin ? 'bg-emerald-50/40' : 'hover:bg-slate-50'}>
+                          <td className="px-4 py-3 font-bold text-navy-900">{row.clientName}</td>
+                          <td className="px-4 py-3 text-slate-700 font-medium">{row.event}</td>
+                          <td className="px-4 py-3 font-mono text-slate-500">{row.time}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       </section>
 

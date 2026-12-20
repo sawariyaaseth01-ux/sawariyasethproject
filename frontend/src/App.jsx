@@ -43,6 +43,7 @@ export default function App() {
   const [clients, setClients] = useState([]);
   const [groups, setGroups] = useState([]);
   const [tokens, setTokens] = useState([]);
+  const [attendanceLogs, setAttendanceLogs] = useState([]);
 
   // Modals & Toasts
   const [toasts, setToasts] = useState([]);
@@ -80,6 +81,7 @@ export default function App() {
       if (data.clients) setClients(data.clients);
       if (data.groups) setGroups(data.groups);
       if (data.tokens) setTokens(data.tokens);
+      if (data.attendanceLogs) setAttendanceLogs(data.attendanceLogs);
     }
   }, []);
 
@@ -145,6 +147,9 @@ export default function App() {
   }, [role, refreshData]);
 
   const handleLogout = () => {
+    if (role === 'client' && getStoredToken()) {
+      api.clientLogout().catch(() => {});
+    }
     clearAuthSession();
     sessionStorage.removeItem('sstt_client_view');
     setRole('');
@@ -155,6 +160,7 @@ export default function App() {
     setSellOrders([]);
     setDomesticTransfers([]);
     setChatMessages([]);
+    setAttendanceLogs([]);
     showToast('Signed out securely.', 'info');
   };
 
@@ -485,6 +491,7 @@ export default function App() {
           tokens={tokens}
           flyers={flyers}
           chatMessages={chatMessages}
+          attendanceLogs={attendanceLogs}
           onToggleAfterHoursOverride={() =>
             wrapAction(
               () => api.toggleAfterHoursOverride(),
@@ -782,6 +789,16 @@ export default function App() {
               () =>
                 setChatMessages((prev) =>
                   prev.map((m) => (m.clientId === clientCode ? { ...m, unreadByAdmin: false } : m))
+                )
+            )
+          }
+          onMarkAttendanceRead={() =>
+            wrapAction(
+              () => api.adminMarkAttendanceRead(),
+              null,
+              () =>
+                setAttendanceLogs((prev) =>
+                  prev.map((a) => ({ ...a, unreadByAdmin: false }))
                 )
             )
           }

@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, time
 import threading
 import time as pytime
+import uuid
 from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 
@@ -305,3 +306,65 @@ def serialize_domestic_transfer(d: dict) -> dict:
         "adminReceivedTokenPhotoUrl": d.get("admin_received_token_photo_url") or "",
         "createdAt": d.get("created_at_label") or "",
     }
+
+
+_ATTENDANCE_LOCK = threading.Lock()
+_ATTENDANCE_FALLBACK: list[dict] = []
+
+
+def _format_today_ist_label() -> str:
+    return f"Today, {format_ist_short_time()}"
+
+
+def record_attendance(sb, client: dict, event: str) -> None:
+    row = {
+        "id": f"ATT-{uuid.uuid4().hex[:8].upper()}",
+        "client_id": client.get("id"),
+        "client_name": client.get("username") or client.get("code") or "Client",
+        "event": event,
+        "time_label": _format_today_ist_label(),
+        "unread_by_admin": True,
+    }
+    try:
+        sb.table("attendance_logs").insert(row).execute()
+    except Exception:
+        with _ATTENDANCE_LOCK:
+            _ATTENDANCE_FALLBACK.insert(0, row)
+            del _ATTENDANCE_FALLBACK[200:]
+
+
+def get_attendance_logs(sb, limit: int = 100) -> list[dict]:
+    try:
+        rows = (
+            sb.table("attendance_logs")
+            .select("*")
+            .order("created_at", desc=True)
+            .limit(limit)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        with _ATTENDANCE_LOCK:
+            rows = list(_ATTENDANCE_FALLBACK[:limit])
+
+    return [
+        {
+            "id": r["id"],
+            "clientId": r.get("client_id") or "",
+            "clientName": r.get("client_name") or "",
+            "event": r.get("event") or "",
+            "time": r.get("time_label") or "",
+            "unreadByAdmin": bool(r.get("unread_by_admin", False)),
+        }
+        for r in rows
+    ]
+
+
+def mark_attendance_read(sb) -> None:
+    try:
+        sb.table("attendance_logs").update({"unread_by_admin": False}).eq("unread_by_admin", True).execute()
+    except Exception:
+        with _ATTENDANCE_LOCK:
+            for item in _ATTENDANCE_FALLBACK:
+                item["unread_by_admin"] = False

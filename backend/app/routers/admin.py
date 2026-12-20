@@ -25,7 +25,9 @@ from app.supabase_client import get_supabase, upload_file_to_storage
 from app.utils import (
     format_ist_label,
     format_ist_short_time,
+    get_attendance_logs,
     get_platform_status_dict,
+    mark_attendance_read,
     run_parallel,
     serialize_buy_order,
     serialize_client,
@@ -59,6 +61,7 @@ def admin_bootstrap():
         "tokens": list_tokens,
         "flyers": admin_list_flyers,
         "chats": admin_list_chats,
+        "attendance": admin_list_attendance,
     })
     return {
         "platformStatus": data["platformStatus"],
@@ -71,6 +74,7 @@ def admin_bootstrap():
         "tokens": data["tokens"]["tokens"],
         "flyers": data["flyers"]["flyers"],
         "chatMessages": data["chats"]["messages"],
+        "attendanceLogs": data["attendance"]["logs"],
     }
 
 
@@ -870,4 +874,19 @@ def admin_mark_chat_read(client_code: str):
     if not c_res.data:
         raise HTTPException(status_code=404, detail="Client not found.")
     sb.table("chat_messages").update({"unread_by_admin": False}).eq("client_id", c_res.data[0]["id"]).execute()
+    return {"ok": True}
+
+
+# ---------------- 15. ATTENDANCE ----------------
+
+@router.get("/attendance")
+def admin_list_attendance():
+    sb = get_supabase()
+    return {"logs": get_attendance_logs(sb)}
+
+
+@router.post("/attendance/mark-read")
+def admin_mark_attendance_read():
+    sb = get_supabase()
+    mark_attendance_read(sb)
     return {"ok": True}

@@ -278,12 +278,24 @@ CREATE TABLE IF NOT EXISTS public.chat_messages (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- 14b. Client Attendance & Activity Logs
+CREATE TABLE IF NOT EXISTS public.attendance_logs (
+    id TEXT PRIMARY KEY,
+    client_id UUID REFERENCES public.clients(id) ON DELETE CASCADE,
+    client_name TEXT NOT NULL,
+    event TEXT NOT NULL,
+    time_label TEXT NOT NULL DEFAULT '',
+    unread_by_admin BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- 15. Indexes for Performance
 CREATE INDEX IF NOT EXISTS idx_product_slabs_product ON public.product_slabs(product_id, side, sort_order);
 CREATE INDEX IF NOT EXISTS idx_buy_orders_client ON public.buy_orders(client_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sell_orders_client ON public.sell_orders(client_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_domestic_transfers_client ON public.domestic_transfers(client_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_chat_messages_client ON public.chat_messages(client_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_attendance_logs_created ON public.attendance_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_tokens_status ON public.tokens(status, created_at ASC);
 
 -- 16. Row Level Security & Service Role Permissions
@@ -305,6 +317,7 @@ ALTER TABLE public.sell_orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.domestic_transfers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notice_flyers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.chat_messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.attendance_logs ENABLE ROW LEVEL SECURITY;
 
 -- 17. Supabase Storage Bucket for Receipts, Scanners, Delivery Proofs & Token Photos
 INSERT INTO storage.buckets (id, name, public)

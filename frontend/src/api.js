@@ -59,6 +59,7 @@ export const api = {
     request('/api/auth/client/change-password', { method: 'POST', body: JSON.stringify({ new_password }) }),
   clientChangePin: (payload) =>
     request('/api/auth/client/change-pin', { method: 'POST', body: JSON.stringify(payload) }),
+  clientLogout: () => request('/api/auth/client/logout', { method: 'POST' }),
   adminLogin: (payload) => request('/api/auth/admin/login', { method: 'POST', body: JSON.stringify(payload) }),
   getMe: () => request('/api/auth/me'),
 
@@ -217,4 +218,7 @@ export const api = {
   adminReplyChat: (clientCode, text) =>
     request(`/api/admin/chats/${clientCode}/reply`, { method: 'POST', body: JSON.stringify({ text }) }),
   adminMarkChatRead: (clientCode) => request(`/api/admin/chats/${clientCode}/mark-read`, { method: 'POST' }),
+
+  adminListAttendance: () => request('/api/admin/attendance'),
+  adminMarkAttendanceRead: () => request('/api/admin/attendance/mark-read', { method: 'POST' }),
 };
