@@ -2384,81 +2384,73 @@ export function AdminPanel({
                   </button>
                 ))}
               </div>
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 {clientTab === 'Group Holders' ? (
-                  groups.map((g) => (
-                    <div
-                      key={g.id}
-                      className="bg-white rounded-xl border border-slate-200 p-4 flex justify-between items-center text-xs"
-                    >
-                      <div>
-                        <div className="font-bold text-navy-900 text-sm">{g.name}</div>
-                        <div className="text-slate-600">
-                          Holder: <strong>{g.holderName}</strong>
-                          {g.mobile ? ` • ${g.mobile}` : ''}
-                          {g.email ? ` • ${g.email}` : ''}
-                        </div>
-                      </div>
-                      <span className="px-2.5 py-1 rounded-full bg-gold-300/40 text-navy-900 font-bold">{g.id}</span>
+                  groups.length === 0 ? (
+                    <div className="bg-white rounded-xl border border-slate-200 p-4 text-xs text-slate-500">
+                      No group holders created yet.
                     </div>
-                  ))
-                ) : (
-                  clients
-                    .filter((c) => c.status === (clientTab === 'Active Clients' ? 'Active' : 'Locked'))
-                    .map((c, idx) => (
+                  ) : (
+                    groups.map((g) => (
                       <div
-                        key={c.id}
-                        className="bg-white rounded-xl border border-slate-200 px-3 py-2 shadow-sm flex items-center justify-between gap-2"
+                        key={g.id}
+                        className="bg-white rounded-xl border border-slate-200 p-4 flex justify-between items-center text-xs"
                       >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-xs font-bold text-slate-400 shrink-0">{idx + 1}.</span>
-                          <span className="font-bold text-navy-900 text-sm truncate">{c.username}</span>
+                        <div>
+                          <div className="font-bold text-navy-900 text-sm">{g.name}</div>
+                          <div className="text-slate-600">
+                            Holder: <strong>{g.holderName}</strong>
+                            {g.mobile ? ` • ${g.mobile}` : ''}
+                            {g.email ? ` • ${g.email}` : ''}
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1 shrink-0 text-xs">
-                          <button
-                            onClick={() => setClientModal({ mode: 'password', client: c, password: '' })}
-                            title="Change Password"
-                            className="w-7 h-7 rounded-lg bg-amber-50 hover:bg-amber-100 text-navy-900 font-extrabold border border-amber-300 flex items-center justify-center"
-                          >
-                            C
-                          </button>
-                          <button
-                            onClick={() => onToggleClientLock(c.id)}
-                            title={c.status === 'Active' ? 'Lock Login' : 'Unlock Login'}
-                            className={`w-7 h-7 rounded-lg ${
-                              c.status === 'Active'
-                                ? 'bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-300'
-                                : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300'
-                            } font-extrabold border flex items-center justify-center`}
-                          >
-                            L
-                          </button>
-                          <button
-                            onClick={() => setClientModal({ mode: 'view', client: c })}
-                            className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-navy-900 font-semibold border border-slate-300"
-                          >
-                            View
-                          </button>
-                          <button
-                            onClick={() =>
-                              setClientModal({
-                                mode: 'edit',
-                                client: c,
-                                username: c.username,
-                                phone: c.phone,
-                                email: c.email,
-                                groupName: c.groupName,
-                                pin: '',
-                              })
-                            }
-                            className="px-2.5 py-1 rounded-lg bg-navy-900 hover:bg-navy-800 text-gold-300 font-semibold"
-                          >
-                            Edit
-                          </button>
-                        </div>
+                        <span className="px-2.5 py-1 rounded-full bg-gold-300/40 text-navy-900 font-bold">{g.id}</span>
                       </div>
                     ))
-                )}
+                  )
+                ) : (() => {
+                  const targetStatus = clientTab === 'Active Clients' ? 'Active' : 'Locked';
+                  const visibleClients = clients.filter((c) => c.status === targetStatus);
+                  if (visibleClients.length === 0) {
+                    return (
+                      <div className="bg-white rounded-xl border border-slate-200 p-4 text-xs text-slate-500">
+                        No {clientTab.toLowerCase()} found.
+                      </div>
+                    );
+                  }
+                  return visibleClients.map((c, idx) => (
+                    <div
+                      key={c.id}
+                      className="bg-white rounded-xl border border-slate-200 px-4 py-2.5 shadow-sm flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-xs font-bold text-slate-400 shrink-0">{idx + 1}.</span>
+                        <span className="font-bold text-navy-900 text-sm truncate">{c.username}</span>
+                        {c.phone && (
+                          <span className="text-xs text-slate-500 shrink-0">({c.phone})</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0 text-xs">
+                        <button
+                          onClick={() => onToggleClientLock(c.id)}
+                          className={`px-3.5 py-1.5 rounded-xl font-bold border transition ${
+                            c.status === 'Active'
+                              ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
+                              : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
+                          }`}
+                        >
+                          {c.status === 'Active' ? 'Lock' : 'Unlock'}
+                        </button>
+                        <button
+                          onClick={() => setClientModal({ mode: 'view', client: c })}
+                          className="px-3.5 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-navy-900 font-bold border border-slate-200 transition"
+                        >
+                          View
+                        </button>
+                      </div>
+                    </div>
+                  ));
+                })()}
               </div>
             </div>
           )}
