@@ -40,6 +40,10 @@ class FakeQuery:
         self._filters.append(("eq", col, val))
         return self
 
+    def neq(self, col, val):
+        self._filters.append(("neq", col, val))
+        return self
+
     def ilike(self, col, val):
         self._filters.append(("ilike", col, val))
         return self
@@ -54,6 +58,8 @@ class FakeQuery:
         for op, col, val in self._filters:
             rv = str(row.get(col, ""))
             if op == "eq" and row.get(col) != val:
+                return False
+            if op == "neq" and row.get(col) == val:
                 return False
             if op == "ilike" and rv.lower() != str(val).lower():
                 return False
@@ -257,6 +263,160 @@ class TestSSTWBackend(unittest.TestCase):
             created = [c for c in self.store["clients"] if c["username"] == "Govind Narayan"][0]
             self.assertTrue(verify_secret("4589", created["pin_hash"]))
             self.assertFalse(created["first_login_completed"])
+
+    def test_full_spec_sections_1_to_7(self):
+        from app.utils import ttl_invalidate
+        ttl_invalidate()
+        self.store["platform_settings"] = [
+            {
+                "id": 1,
+                "working_hours_start": "00:00",
+                "working_hours_end": "23:59",
+                "working_days": [0, 1, 2, 3, 4, 5, 6],
+                "admin_after_hours_override": True,
+                "supported_indian_cities": ["Jaipur", "Delhi"],
+            }
+        ]
+        self.store["products"] = [
+            {
+                "id": "usdt",
+                "name": "USDT",
+                "short_name": "USDT",
+                "is_live": True,
+                "buy_enabled": True,
+                "sell_enabled": True,
+                "buy_suspended": False,
+                "sell_suspended": False,
+                "base_buy_rate": 100.0,
+                "base_sell_rate": 98.8,
+                "buy_robot_mode": True,
+                "sell_robot_mode": False,
+                "direct_sell_open": False,
+                "sell_note": "",
+                "disclaimer": "",
+                "sort_order": 1,
+            }
+        ]
+        self.store["product_slabs"] = [
+            {
+                "id": "s1",
+                "product_id": "usdt",
+                "side": "buy",
+                "label": "SLAB 1",
+                "min_qty": 500,
+                "max_qty": 999999,
+                "range_text": "500+",
+                "offset_value": 0.0,
+                "sort_order": 1,
+            }
+        ]
+        self.store["tokens"] = [
+            {
+                "id": "TOK-901",
+                "product_id": "open",
+                "denomination": "₹10 Note",
+                "serial_number": "11A 123456",
+                "holder_name": "Desk",
+                "mobile": "+91 90000 00000",
+                "city": "Jaipur",
+                "amount": "Open / Match Order",
+                "remarks": "",
+                "status": "Open",
+                "returned_star": False,
+            }
+        ]
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+        ):
+            adm_tok = self.client.post(
+                "/api/auth/admin/login",
+                json={"username": "admin", "password": "Admin@123"},
+            ).json()["access_token"]
+            ah = {"Authorization": f"Bearer {adm_tok}"}
+
+            # Sec 1.2 & 1.4 & Sec 6.1: Edit product is_live, disclaimer & auto Rate History
+            ep = self.client.put(
+                "/api/admin/products/usdt",
+                headers=ah,
+                json={
+                    "name": "USDT",
+                    "base_buy_rate": 101.0,
+                    "base_sell_rate": 99.0,
+                    "is_live": True,
+                    "disclaimer": "Spec Disclaimer",
+                    "buy_slabs": [{"id": "s1", "label": "SLAB 1", "min_qty": 500, "max_qty": 999999, "range_text": "500+", "offset_value": 0.0}],
+                    "sell_slabs": [],
+                },
+            )
+            self.assertEqual(ep.status_code, 200)
+            self.assertEqual(ep.json()["product"]["disclaimer"], "Spec Disclaimer")
+            rh = self.client.get("/api/platform/rate-history").json()["rateHistory"]
+            self.assertTrue(len(rh) >= 1 and rh[0]["usdt"]["buy"] == 101.0)
+
+            # Sec 2.1 & 2.2: Token Used by Admin & Resend to Saved Token
+            used = self.client.post("/api/admin/tokens/TOK-901/use", headers=ah).json()["token"]
+            self.assertEqual(used["status"], "Used")
+            self.assertEqual(used["usedWhere"], "Used by Admin")
+            restored = self.client.post("/api/admin/tokens/TOK-901/restore", headers=ah).json()["token"]
+            self.assertEqual(restored["status"], "Open")
+
+            # Sec 3.2 & 4.1: Complete First Setup, PIN Re-entry, Attendance & Live Clients
+            cl_tok = self.client.post(
+                "/api/auth/client/login",
+                json={"username": "Rameshwar Sharma", "password": "Password@123", "pin": "2580"},
+            ).json()["access_token"]
+            ch = {"Authorization": f"Bearer {cl_tok}"}
+            self.assertEqual(
+                self.client.post(
+                    "/api/auth/client/complete-first-setup",
+                    headers=ch,
+                    json={"old_password": "Password@123", "new_password": "New@1234", "old_pin": "2580", "new_pin": "3344"},
+                ).status_code,
+                200,
+            )
+            self.assertEqual(self.client.post("/api/auth/client/pin-unlock", headers=ch, json={"pin": "3344"}).status_code, 200)
+            att = self.client.get("/api/admin/attendance", headers=ah).json()
+            self.assertEqual(len(att["liveClients"]), 1)
+            self.assertTrue(any("PIN Re-entry" in row["event"] for row in att["logs"]))
+
+            # Sec 7.4: USDT Buy + Client Cancel Purchase returning token to Open pool with star
+            bo = self.client.post(
+                "/api/client/buy-orders",
+                headers=ch,
+                json={"product_id": "usdt", "slab_id": "s1", "quantity": 1000},
+            ).json()["order"]
+            self.assertEqual(bo["tokenId"], "TOK-901")
+            cb = self.client.post(f"/api/client/buy-orders/{bo['id']}/cancel", headers=ch).json()["order"]
+            self.assertEqual(cb["status"], "Cancelled")
+            tok_after = self.client.get("/api/admin/tokens", headers=ah).json()["tokens"][0]
+            self.assertEqual(tok_after["status"], "Open")
+            self.assertTrue(tok_after["returnedStar"])
+
+            # Sec 7.2 & 7.3 & 4.1: Domestic Transfer quote + client reply + Sign Out clears live
+            dt = self.client.post(
+                "/api/client/domestic-transfers",
+                headers=ch,
+                json={"from_city": "Jaipur", "to_city": "Delhi", "amount_inr": 50000},
+            ).json()["transfer"]
+            self.assertEqual(
+                self.client.post(f"/api/admin/domestic-transfers/{dt['id']}/reply", headers=ah, json={"charges": "500"}).status_code,
+                200,
+            )
+            dt_rep = self.client.post(
+                f"/api/client/domestic-transfers/{dt['id']}/reply",
+                headers=ch,
+                json={"text": "Pickup timing?"},
+            ).json()["transfer"]
+            self.assertEqual(len(dt_rep["conversation"]), 2)
+            self.assertEqual(self.client.post("/api/auth/client/logout", headers=ch).status_code, 200)
+            att_after_logout = self.client.get("/api/admin/attendance", headers=ah).json()
+            self.assertEqual(len(att_after_logout["liveClients"]), 0)
 
 
 if __name__ == "__main__":
