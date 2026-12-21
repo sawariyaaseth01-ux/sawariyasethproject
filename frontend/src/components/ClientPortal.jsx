@@ -436,97 +436,102 @@ export function ClientPortal({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2.5 ml-auto text-xs sm:text-sm">
-            {!ratesSuspended ? (
-              <>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (hasBuySlabs) {
-                      if (compactBoard) {
-                        navigateTo('product', prod.id);
-                      }
-                      setOpenSlabActionByProduct({ [prod.id]: 'buy' });
-                    } else {
-                      setChatOpen(true);
-                      onOpenChat();
-                      setChatInput(
-                        `Hi, I want to BUY ${prod.name} at ₹${Number(prod.baseBuyRate).toFixed(2)}. Please share location & pickup details.`
-                      );
-                      showToast(
-                        `💬 ${prod.name} is handled via physical desk — Help Chat opened with your BUY inquiry!`,
-                        'info'
-                      );
+          <div className="relative ml-auto">
+            <div
+              className={`flex flex-wrap items-center justify-end gap-2.5 text-xs sm:text-sm ${
+                ratesSuspended ? 'opacity-40 grayscale-[35%] pointer-events-none select-none' : ''
+              }`}
+              aria-disabled={ratesSuspended}
+            >
+              <button
+                type="button"
+                disabled={ratesSuspended}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (ratesSuspended) return;
+                  if (hasBuySlabs) {
+                    if (compactBoard) {
+                      navigateTo('product', prod.id);
                     }
-                  }}
-                  className={`px-4 py-2.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-gold-300 font-extrabold shadow-md uppercase cursor-pointer transition hover:scale-[1.02] ${
-                    activeSlabAction === 'buy' ? 'ring-2 ring-gold-400' : ''
-                  }`}
-                >
-                  BUY:{' '}
-                  <span className="rate-blink text-2xl sm:text-3xl font-black text-amber-300 font-mono">
-                    ₹{Number(prod.baseBuyRate).toFixed(2)}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (hasSellSlabs) {
-                      if (compactBoard) {
-                        navigateTo('product', prod.id);
-                      }
-                      setOpenSlabActionByProduct({ [prod.id]: 'sell' });
-                    } else {
-                      setChatOpen(true);
-                      onOpenChat();
-                      setChatInput(
-                        `Hi, I want to SELL ${prod.name} at ₹${Number(prod.baseSellRate).toFixed(2)}. Please share location & handover details.`
-                      );
-                      showToast(
-                        `💬 ${prod.name} is handled via physical desk — Help Chat opened with your SELL inquiry!`,
-                        'info'
-                      );
+                    setOpenSlabActionByProduct({ [prod.id]: 'buy' });
+                  } else {
+                    setChatOpen(true);
+                    onOpenChat();
+                    setChatInput(
+                      `Hi, I want to BUY ${prod.name} at ₹${Number(prod.baseBuyRate).toFixed(2)}. Please share location & pickup details.`
+                    );
+                    showToast(
+                      `💬 ${prod.name} is handled via physical desk — Help Chat opened with your BUY inquiry!`,
+                      'info'
+                    );
+                  }
+                }}
+                className={`px-4 py-2.5 rounded-xl bg-navy-900 text-gold-300 font-extrabold shadow-md uppercase transition ${
+                  ratesSuspended
+                    ? 'cursor-not-allowed'
+                    : `hover:bg-navy-800 cursor-pointer hover:scale-[1.02] ${
+                        activeSlabAction === 'buy' ? 'ring-2 ring-gold-400' : ''
+                      }`
+                }`}
+              >
+                BUY:{' '}
+                <span className={`${ratesSuspended ? '' : 'rate-blink '}text-2xl sm:text-3xl font-black text-amber-300 font-mono`}>
+                  ₹{Number(prod.baseBuyRate).toFixed(2)}
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={ratesSuspended}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (ratesSuspended) return;
+                  if (hasSellSlabs) {
+                    if (compactBoard) {
+                      navigateTo('product', prod.id);
                     }
-                  }}
-                  className={`px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-navy-900 font-extrabold border-2 shadow uppercase cursor-pointer transition hover:scale-[1.02] ${
-                    activeSlabAction === 'sell' ? 'border-emerald-500 ring-2 ring-emerald-400/60' : 'border-slate-300'
-                  }`}
-                >
-                  SELL:{' '}
-                  <span className="rate-blink text-2xl sm:text-3xl font-black text-emerald-700 font-mono">
-                    ₹{Number(prod.baseSellRate).toFixed(2)}
-                  </span>
-                </button>
-              </>
-            ) : (
-              <>
-                <span
-                  className={`px-4 py-2.5 rounded-xl font-extrabold border shadow uppercase ${
-                    siteLive && outOfStock
-                      ? 'bg-amber-950 text-amber-200 border-amber-500/50'
-                      : 'bg-rose-950 text-rose-200 border-rose-500/50'
-                  }`}
-                >
-                  BUY:{' '}
-                  <span className={`font-mono ${siteLive && outOfStock ? 'text-amber-300' : 'text-rose-300'}`}>
-                    {siteLive && outOfStock ? 'OUT OF STOCK' : 'SUSPENDED'}
-                  </span>
+                    setOpenSlabActionByProduct({ [prod.id]: 'sell' });
+                  } else {
+                    setChatOpen(true);
+                    onOpenChat();
+                    setChatInput(
+                      `Hi, I want to SELL ${prod.name} at ₹${Number(prod.baseSellRate).toFixed(2)}. Please share location & handover details.`
+                    );
+                    showToast(
+                      `💬 ${prod.name} is handled via physical desk — Help Chat opened with your SELL inquiry!`,
+                      'info'
+                    );
+                  }
+                }}
+                className={`px-4 py-2.5 rounded-xl bg-slate-100 text-navy-900 font-extrabold border-2 shadow uppercase transition ${
+                  ratesSuspended
+                    ? 'border-slate-300 cursor-not-allowed'
+                    : `hover:bg-slate-200 cursor-pointer hover:scale-[1.02] ${
+                        activeSlabAction === 'sell' ? 'border-emerald-500 ring-2 ring-emerald-400/60' : 'border-slate-300'
+                      }`
+                }`}
+              >
+                SELL:{' '}
+                <span className={`${ratesSuspended ? '' : 'rate-blink '}text-2xl sm:text-3xl font-black text-emerald-700 font-mono`}>
+                  ₹{Number(prod.baseSellRate).toFixed(2)}
                 </span>
+              </button>
+            </div>
+
+            {ratesSuspended && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-navy-950/30 backdrop-blur-[1px] cursor-not-allowed"
+              >
                 <span
-                  className={`px-4 py-2.5 rounded-xl font-extrabold border shadow uppercase ${
+                  className={`px-4 py-1.5 rounded-lg text-xs sm:text-sm font-black uppercase tracking-widest border shadow-lg ${
                     siteLive && outOfStock
-                      ? 'bg-amber-950 text-amber-200 border-amber-500/50'
-                      : 'bg-rose-950 text-rose-200 border-rose-500/50'
+                      ? 'bg-amber-950/95 text-amber-200 border-amber-400/80'
+                      : 'bg-rose-950/95 text-rose-100 border-rose-400/80'
                   }`}
                 >
-                  SELL:{' '}
-                  <span className={`font-mono ${siteLive && outOfStock ? 'text-amber-300' : 'text-rose-300'}`}>
-                    {siteLive && outOfStock ? 'OUT OF STOCK' : 'SUSPENDED'}
-                  </span>
+                  {siteLive && outOfStock ? '📦 OUT OF STOCK' : '⛔ SUSPENDED'}
                 </span>
-              </>
+              </div>
             )}
           </div>
         </div>
