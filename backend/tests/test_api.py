@@ -465,6 +465,80 @@ class TestSSTWBackend(unittest.TestCase):
         self.assertEqual([r["id"] for r in self.store["buy_orders"]], ["ORD-NEW-MON"])
         self.assertEqual([r["id"] for r in self.store["sell_orders"]], ["SELL-NEW-MON"])
 
+    def test_partial_out_of_stock_selling_vs_purchasing(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        self.store["platform_settings"] = [
+            {"id": 1, "working_hours_start": "11:30", "working_hours_end": "19:00", "working_days": [0, 1, 2, 3, 4, 5], "admin_after_hours_override": True}
+        ]
+        self.store["products"] = [
+            {
+                "id": "aed",
+                "name": "AED (DHIRAM)",
+                "short_name": "AED (DHIRAM)",
+                "is_live": True,
+                "buy_enabled": True,
+                "sell_enabled": True,
+                "buy_suspended": False,
+                "sell_suspended": False,
+                "selling_out_of_stock": False,
+                "purchasing_out_of_stock": False,
+                "base_buy_rate": 27.10,
+                "base_sell_rate": 26.70,
+                "buy_robot_mode": True,
+                "sell_robot_mode": True,
+                "direct_sell_open": True,
+                "sort_order": 1,
+            }
+        ]
+        self.store["product_slabs"] = [
+            {"id": "as1", "product_id": "aed", "side": "buy", "label": "SLAB 1", "min_qty": 1000, "max_qty": 50000, "range_text": "1,000 - 50,000", "offset_value": 0.0, "sort_order": 1},
+            {"id": "ass1", "product_id": "aed", "side": "sell", "label": "SLAB 1", "min_qty": 1000, "max_qty": 50000, "range_text": "1,000 - 50,000", "offset_value": 0.0, "sort_order": 1},
+        ]
+        self.store["clients"][0]["first_login_completed"] = True
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.now_ist", return_value=datetime(2026, 12, 21, 14, 0, tzinfo=ZoneInfo("Asia/Kolkata"))),
+        ):
+            adm = self.client.post("/api/auth/admin/login", json={"username": "admin", "password": "Admin@123"}).json()
+            ah = {"Authorization": f"Bearer {adm['access_token']}"}
+            cli = self.client.post("/api/auth/client/pin-login", json={"pin": "2580"}).json()
+            ch = {"Authorization": f"Bearer {cli['access_token']}"}
+
+            # Mark AED Selling Out of Stock only
+            upd = self.client.put(
+                "/api/admin/products/aed/suspend",
+                headers=ah,
+                json={"field": "stock_status", "selling_out_of_stock": True, "purchasing_out_of_stock": False},
+            )
+            self.assertEqual(upd.status_code, 200)
+            self.assertTrue(upd.json()["product"]["sellingOutOfStock"])
+            self.assertFalse(upd.json()["product"]["purchasingOutOfStock"])
+            self.assertTrue(upd.json()["product"]["isLive"])
+
+            # Client BUY (Admin Selling) must be blocked
+            buy_res = self.client.post(
+                "/api/client/buy-orders",
+                headers=ch,
+                json={"product_id": "aed", "slab_id": "as1", "quantity": 5000, "pickup_city": "Dubai (DXB)"},
+            )
+            self.assertEqual(buy_res.status_code, 403)
+
+            # Client SELL (Admin Buying / Purchasing) stays open!
+            sell_res = self.client.post(
+                "/api/client/sell-orders",
+                headers=ch,
+                json={"product_id": "aed", "slab_id": "ass1", "quantity": 5000, "settlement_mode": "Cash in India", "city": "Jaipur"},
+            )
+            self.assertEqual(sell_res.status_code, 200)
+
 
 if __name__ == "__main__":
     unittest.main()

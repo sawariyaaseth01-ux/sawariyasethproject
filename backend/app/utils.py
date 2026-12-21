@@ -146,10 +146,40 @@ def require_platform_live() -> dict:
     return status_info
 
 
+_PRODUCT_STOCK_SIDE_LOCK = threading.Lock()
+_PRODUCT_STOCK_SIDE_FALLBACK: dict[str, dict[str, bool]] = {}
+
+
+def set_product_stock_sides_fallback(product_id: str, selling_oos: bool, purchasing_oos: bool) -> None:
+    with _PRODUCT_STOCK_SIDE_LOCK:
+        _PRODUCT_STOCK_SIDE_FALLBACK[product_id] = {
+            "selling_out_of_stock": bool(selling_oos),
+            "purchasing_out_of_stock": bool(purchasing_oos),
+        }
+
+
+def get_product_stock_sides(prod: dict) -> tuple[bool, bool]:
+    pid = prod.get("id") or ""
+    with _PRODUCT_STOCK_SIDE_LOCK:
+        fb = _PRODUCT_STOCK_SIDE_FALLBACK.get(pid)
+    if "selling_out_of_stock" in prod or "purchasing_out_of_stock" in prod:
+        selling_oos = bool(prod.get("selling_out_of_stock", False))
+        purchasing_oos = bool(prod.get("purchasing_out_of_stock", False))
+    elif fb is not None:
+        selling_oos = bool(fb.get("selling_out_of_stock", False))
+        purchasing_oos = bool(fb.get("purchasing_out_of_stock", False))
+    else:
+        legacy_oos = not bool(prod.get("is_live", True))
+        selling_oos = legacy_oos
+        purchasing_oos = legacy_oos
+    return selling_oos, purchasing_oos
+
+
 def serialize_product(prod: dict, slabs: list[dict]) -> dict:
     prod_slabs = [s for s in slabs if s["product_id"] == prod["id"]]
     buy_slabs = sorted([s for s in prod_slabs if s["side"] == "buy"], key=lambda x: x["sort_order"])
     sell_slabs = sorted([s for s in prod_slabs if s["side"] == "sell"], key=lambda x: x["sort_order"])
+    selling_oos, purchasing_oos = get_product_stock_sides(prod)
 
     def map_slab(s: dict) -> dict:
         return {
@@ -165,11 +195,13 @@ def serialize_product(prod: dict, slabs: list[dict]) -> dict:
         "id": prod["id"],
         "name": prod["name"],
         "shortName": prod["short_name"],
-        "isLive": bool(prod["is_live"]),
+        "isLive": not (selling_oos and purchasing_oos),
         "buyEnabled": bool(prod["buy_enabled"]),
         "sellEnabled": bool(prod["sell_enabled"]),
         "buySuspended": bool(prod["buy_suspended"]),
         "sellSuspended": bool(prod["sell_suspended"]),
+        "sellingOutOfStock": selling_oos,
+        "purchasingOutOfStock": purchasing_oos,
         "baseBuyRate": float(prod["base_buy_rate"]),
         "baseSellRate": float(prod["base_sell_rate"]),
         "buyRobotMode": bool(prod["buy_robot_mode"]),

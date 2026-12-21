@@ -255,8 +255,8 @@ export function ClientPortal({
       showToast('⛔ Purchases cannot be made outside operating hours (Mon–Sat 11:30 AM to 7:00 PM IST).', 'error');
       return;
     }
-    if (!prod.isLive) {
-      showToast(`📦 ${prod.name} is currently marked Out of Stock by Admin.`, 'error');
+    if (prod.sellingOutOfStock || !prod.isLive) {
+      showToast(`📦 ${prod.name} Selling is currently out of stock and will be back in stock soon.`, 'warning');
       return;
     }
     if (prod.buySuspended) {
@@ -342,10 +342,19 @@ export function ClientPortal({
   const renderSingleProductWorkspace = (prod, compactBoard = false) => {
     if (!prod) return null;
     const siteLive = platformStatus.isEffectivelyLive;
-    const outOfStock = !prod.isLive;
+    const sellingOos = Boolean(prod.sellingOutOfStock || !prod.isLive);
+    const purchasingOos = Boolean(prod.purchasingOutOfStock || !prod.isLive);
+    const anyOutOfStock = sellingOos || purchasingOos;
+    const bothOutOfStock = sellingOos && purchasingOos;
     const productRatesSuspended = Boolean(prod.buySuspended || prod.sellSuspended);
-    const ratesSuspended = !siteLive || outOfStock || productRatesSuspended;
-    const activeSlabAction = !ratesSuspended ? openSlabActionByProduct[prod.id] || null : null;
+    const ratesSuspended = !siteLive || productRatesSuspended;
+    const rawSlabAction = !ratesSuspended ? openSlabActionByProduct[prod.id] || null : null;
+    const activeSlabAction =
+      rawSlabAction === 'buy' && !sellingOos
+        ? 'buy'
+        : rawSlabAction === 'sell' && !purchasingOos
+        ? 'sell'
+        : null;
     const slabsOpen = activeSlabAction === 'buy' || activeSlabAction === 'sell';
     const hasBuySlabs = Boolean(prod.buySlabs && prod.buySlabs.length > 0);
     const hasSellSlabs = Boolean(prod.sellSlabs && prod.sellSlabs.length > 0);
@@ -355,6 +364,15 @@ export function ClientPortal({
     const previewQty = Number(buyQty || 0);
     const previewRate = activeBuySlab ? getSlabEffectiveRate(prod, activeBuySlab, false) : 0;
     const previewValid = activeBuySlab && previewQty >= activeBuySlab.min && previewQty <= activeBuySlab.max;
+
+    const stockLabelText =
+      sellingOos && purchasingOos
+        ? 'OUT OF STOCK (BUYING & SELLING)'
+        : sellingOos
+        ? 'OUT OF STOCK (SELLING)'
+        : purchasingOos
+        ? 'OUT OF STOCK (PURCHASING)'
+        : 'IN STOCK';
 
     return (
       <div
@@ -392,17 +410,9 @@ export function ClientPortal({
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
               {ratesSuspended ? (
-                <span
-                  className={`px-3.5 py-2 rounded-xl font-bold border ${
-                    siteLive && outOfStock
-                      ? 'bg-amber-100 text-amber-900 border-amber-300'
-                      : 'bg-rose-100 text-rose-800 border-rose-300'
-                  }`}
-                >
+                <span className="px-3.5 py-2 rounded-xl font-bold border bg-rose-100 text-rose-800 border-rose-300">
                   {!siteLive
                     ? '⛔ Rates & Transactions Suspended (After Working Hours)'
-                    : outOfStock
-                    ? `📦 ${prod.name} is currently OUT OF STOCK. Please check back soon.`
                     : `⛔ Rates for ${prod.name} are currently SUSPENDED by Admin. All buying and selling are temporarily paused. Be patient as new rates will be update soon!!`}
                 </span>
               ) : (
@@ -436,100 +446,138 @@ export function ClientPortal({
             </div>
           </div>
 
-          <div className="relative ml-auto">
-            <div
-              className={`flex flex-wrap items-center justify-end gap-2.5 text-xs sm:text-sm ${
-                ratesSuspended ? 'opacity-40 grayscale-[35%] pointer-events-none select-none' : ''
-              }`}
-              aria-disabled={ratesSuspended}
-            >
-              <button
-                type="button"
-                disabled={ratesSuspended}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (ratesSuspended) return;
-                  if (hasBuySlabs) {
-                    if (compactBoard) {
-                      navigateTo('product', prod.id);
-                    }
-                    setOpenSlabActionByProduct({ [prod.id]: 'buy' });
-                  } else {
-                    setChatOpen(true);
-                    onOpenChat();
-                    setChatInput(
-                      `Hi, I want to BUY ${prod.name} at ₹${Number(prod.baseBuyRate).toFixed(2)}. Please share location & pickup details.`
-                    );
-                    showToast(
-                      `💬 ${prod.name} is handled via physical desk — Help Chat opened with your BUY inquiry!`,
-                      'info'
-                    );
-                  }
-                }}
-                className={`px-4 py-2.5 rounded-xl bg-navy-900 text-gold-300 font-extrabold shadow-md uppercase transition ${
-                  ratesSuspended
-                    ? 'cursor-not-allowed'
-                    : `hover:bg-navy-800 cursor-pointer hover:scale-[1.02] ${
-                        activeSlabAction === 'buy' ? 'ring-2 ring-gold-400' : ''
-                      }`
-                }`}
-              >
-                BUY:{' '}
-                <span className={`${ratesSuspended ? '' : 'rate-blink '}text-2xl sm:text-3xl font-black text-amber-300 font-mono`}>
-                  ₹{Number(prod.baseBuyRate).toFixed(2)}
-                </span>
-              </button>
-              <button
-                type="button"
-                disabled={ratesSuspended}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (ratesSuspended) return;
-                  if (hasSellSlabs) {
-                    if (compactBoard) {
-                      navigateTo('product', prod.id);
-                    }
-                    setOpenSlabActionByProduct({ [prod.id]: 'sell' });
-                  } else {
-                    setChatOpen(true);
-                    onOpenChat();
-                    setChatInput(
-                      `Hi, I want to SELL ${prod.name} at ₹${Number(prod.baseSellRate).toFixed(2)}. Please share location & handover details.`
-                    );
-                    showToast(
-                      `💬 ${prod.name} is handled via physical desk — Help Chat opened with your SELL inquiry!`,
-                      'info'
-                    );
-                  }
-                }}
-                className={`px-4 py-2.5 rounded-xl bg-slate-100 text-navy-900 font-extrabold border-2 shadow uppercase transition ${
-                  ratesSuspended
-                    ? 'border-slate-300 cursor-not-allowed'
-                    : `hover:bg-slate-200 cursor-pointer hover:scale-[1.02] ${
-                        activeSlabAction === 'sell' ? 'border-emerald-500 ring-2 ring-emerald-400/60' : 'border-slate-300'
-                      }`
-                }`}
-              >
-                SELL:{' '}
-                <span className={`${ratesSuspended ? '' : 'rate-blink '}text-2xl sm:text-3xl font-black text-emerald-700 font-mono`}>
-                  ₹{Number(prod.baseSellRate).toFixed(2)}
-                </span>
-              </button>
-            </div>
-
-            {ratesSuspended && (
+          <div className="flex flex-col items-end gap-2 ml-auto">
+            <div className="relative">
               <div
-                onClick={(e) => e.stopPropagation()}
-                className="absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-navy-950/30 backdrop-blur-[1px] cursor-not-allowed"
+                className={`flex flex-wrap items-center justify-end gap-2.5 text-xs sm:text-sm ${
+                  ratesSuspended ? 'opacity-40 grayscale-[35%] pointer-events-none select-none' : ''
+                }`}
+                aria-disabled={ratesSuspended}
               >
-                <span
-                  className={`px-4 py-1.5 rounded-lg text-xs sm:text-sm font-black uppercase tracking-widest border shadow-lg ${
-                    siteLive && outOfStock
-                      ? 'bg-amber-950/95 text-amber-200 border-amber-400/80'
-                      : 'bg-rose-950/95 text-rose-100 border-rose-400/80'
+                <button
+                  type="button"
+                  disabled={ratesSuspended}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (ratesSuspended) return;
+                    if (sellingOos) {
+                      showToast(
+                        `📦 ${prod.name} Selling is currently out of stock and will be back in stock soon.`,
+                        'warning'
+                      );
+                      return;
+                    }
+                    if (hasBuySlabs) {
+                      if (compactBoard) {
+                        navigateTo('product', prod.id);
+                      }
+                      setOpenSlabActionByProduct({ [prod.id]: 'buy' });
+                    } else {
+                      setChatOpen(true);
+                      onOpenChat();
+                      setChatInput(
+                        `Hi, I want to BUY ${prod.name} at ₹${Number(prod.baseBuyRate).toFixed(2)}. Please share location & pickup details.`
+                      );
+                      showToast(
+                        `💬 ${prod.name} is handled via physical desk — Help Chat opened with your BUY inquiry!`,
+                        'info'
+                      );
+                    }
+                  }}
+                  className={`px-4 py-2.5 rounded-xl bg-navy-900 text-gold-300 font-extrabold shadow-md uppercase transition ${
+                    ratesSuspended
+                      ? 'cursor-not-allowed'
+                      : sellingOos
+                      ? 'opacity-55 grayscale-[35%] cursor-not-allowed border border-amber-400/60'
+                      : `hover:bg-navy-800 cursor-pointer hover:scale-[1.02] ${
+                          activeSlabAction === 'buy' ? 'ring-2 ring-gold-400' : ''
+                        }`
                   }`}
                 >
-                  {siteLive && outOfStock ? '📦 OUT OF STOCK' : '⛔ SUSPENDED'}
+                  BUY:{' '}
+                  <span
+                    className={`${
+                      ratesSuspended || sellingOos ? '' : 'rate-blink '
+                    }text-2xl sm:text-3xl font-black text-amber-300 font-mono`}
+                  >
+                    ₹{Number(prod.baseBuyRate).toFixed(2)}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={ratesSuspended}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (ratesSuspended) return;
+                    if (purchasingOos) {
+                      showToast(
+                        `📦 ${prod.name} Purchasing is currently out of stock and will be back in stock soon.`,
+                        'warning'
+                      );
+                      return;
+                    }
+                    if (hasSellSlabs) {
+                      if (compactBoard) {
+                        navigateTo('product', prod.id);
+                      }
+                      setOpenSlabActionByProduct({ [prod.id]: 'sell' });
+                    } else {
+                      setChatOpen(true);
+                      onOpenChat();
+                      setChatInput(
+                        `Hi, I want to SELL ${prod.name} at ₹${Number(prod.baseSellRate).toFixed(2)}. Please share location & handover details.`
+                      );
+                      showToast(
+                        `💬 ${prod.name} is handled via physical desk — Help Chat opened with your SELL inquiry!`,
+                        'info'
+                      );
+                    }
+                  }}
+                  className={`px-4 py-2.5 rounded-xl bg-slate-100 text-navy-900 font-extrabold border-2 shadow uppercase transition ${
+                    ratesSuspended
+                      ? 'border-slate-300 cursor-not-allowed'
+                      : purchasingOos
+                      ? 'opacity-55 grayscale-[35%] cursor-not-allowed border-amber-400'
+                      : `hover:bg-slate-200 cursor-pointer hover:scale-[1.02] ${
+                          activeSlabAction === 'sell' ? 'border-emerald-500 ring-2 ring-emerald-400/60' : 'border-slate-300'
+                        }`
+                  }`}
+                >
+                  SELL:{' '}
+                  <span
+                    className={`${
+                      ratesSuspended || purchasingOos ? '' : 'rate-blink '
+                    }text-2xl sm:text-3xl font-black text-emerald-700 font-mono`}
+                  >
+                    ₹{Number(prod.baseSellRate).toFixed(2)}
+                  </span>
+                </button>
+              </div>
+
+              {ratesSuspended && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-navy-950/30 backdrop-blur-[1px] cursor-not-allowed"
+                >
+                  <span className="px-4 py-1.5 rounded-lg text-xs sm:text-sm font-black uppercase tracking-widest border shadow-lg bg-rose-950/95 text-rose-100 border-rose-400/80">
+                    ⛔ SUSPENDED
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {!ratesSuspended && (
+              <div className="flex items-center justify-end">
+                <span
+                  className={`rate-blink px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider border shadow-sm ${
+                    !anyOutOfStock
+                      ? 'bg-emerald-100 text-emerald-800 border-emerald-400'
+                      : bothOutOfStock
+                      ? 'bg-rose-100 text-rose-800 border-rose-400'
+                      : 'bg-amber-100 text-amber-900 border-amber-400'
+                  }`}
+                >
+                  {!anyOutOfStock ? `● ${stockLabelText}` : `📦 ${stockLabelText}`}
                 </span>
               </div>
             )}
@@ -737,6 +785,13 @@ export function ClientPortal({
             </div>
             <button
               onClick={async () => {
+                if (purchasingOos || !prod.isLive) {
+                  showToast(
+                    `📦 ${prod.name} Purchasing is currently out of stock and will be back in stock soon.`,
+                    'warning'
+                  );
+                  return;
+                }
                 const ok = await onCreateSellOrder({
                   product_id: 'aed',
                   slab_id: aedSellSlabId || prod.sellSlabs[0].id,

@@ -617,10 +617,10 @@ export default function App() {
               }
             )
           }
-          onToggleProductSuspend={(id, field) =>
+          onToggleProductSuspend={(id, field, extra = {}) =>
             wrapAction(
-              () => api.toggleProductSuspend(id, field),
-              '✅ Product rate/live status updated.',
+              () => api.toggleProductSuspend(id, field, extra),
+              '✅ Product rate/stock status updated.',
               (r) => upsertById(setProducts, r.product)
             )
           }

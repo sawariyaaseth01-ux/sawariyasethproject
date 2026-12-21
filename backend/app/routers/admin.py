@@ -41,6 +41,7 @@ from app.utils import (
     serialize_domestic_transfer,
     serialize_product,
     serialize_sell_order,
+    set_product_stock_sides_fallback,
     ttl_invalidate,
 )
 
@@ -149,11 +150,34 @@ def toggle_product_suspend(product_id: str, body: ProductSuspendRequest):
     if body.field == "buy_suspended":
         next_val = not bool(prod.get("buy_suspended", False))
         updates = {"buy_suspended": next_val, "sell_suspended": next_val}
+        updated = sb.table("products").update(updates).eq("id", product_id).execute().data[0]
     elif body.field == "sell_suspended":
         updates = {"sell_suspended": not bool(prod.get("sell_suspended", False))}
+        updated = sb.table("products").update(updates).eq("id", product_id).execute().data[0]
     else:
-        updates = {"is_live": not bool(prod.get("is_live", True))}
-    updated = sb.table("products").update(updates).eq("id", product_id).execute().data[0]
+        if body.field == "stock_status":
+            selling_oos = bool(body.selling_out_of_stock)
+            purchasing_oos = bool(body.purchasing_out_of_stock)
+        else:
+            next_oos = bool(prod.get("is_live", True))
+            selling_oos = next_oos
+            purchasing_oos = next_oos
+        next_is_live = not (selling_oos and purchasing_oos)
+        set_product_stock_sides_fallback(product_id, selling_oos, purchasing_oos)
+        try:
+            updated = (
+                sb.table("products")
+                .update({
+                    "is_live": next_is_live,
+                    "selling_out_of_stock": selling_oos,
+                    "purchasing_out_of_stock": purchasing_oos,
+                })
+                .eq("id", product_id)
+                .execute()
+                .data[0]
+            )
+        except Exception:
+            updated = sb.table("products").update({"is_live": next_is_live}).eq("id", product_id).execute().data[0]
     ttl_invalidate("products_all")
     slabs = sb.table("product_slabs").select("*").eq("product_id", product_id).order("sort_order").execute().data or []
     return {"product": serialize_product(updated, slabs)}

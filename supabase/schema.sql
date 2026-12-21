@@ -91,6 +91,8 @@ CREATE TABLE IF NOT EXISTS public.products (
     sell_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     buy_suspended BOOLEAN NOT NULL DEFAULT FALSE,
     sell_suspended BOOLEAN NOT NULL DEFAULT FALSE,
+    selling_out_of_stock BOOLEAN NOT NULL DEFAULT FALSE,
+    purchasing_out_of_stock BOOLEAN NOT NULL DEFAULT FALSE,
     base_buy_rate NUMERIC(12, 2) NOT NULL DEFAULT 0,
     base_sell_rate NUMERIC(12, 2) NOT NULL DEFAULT 0,
     buy_robot_mode BOOLEAN NOT NULL DEFAULT TRUE,

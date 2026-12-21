@@ -96,7 +96,9 @@ class ProductRatesUpdateRequest(BaseModel):
 
 
 class ProductSuspendRequest(BaseModel):
-    field: Literal["is_live", "buy_suspended", "sell_suspended"]
+    field: Literal["is_live", "buy_suspended", "sell_suspended", "stock_status"]
+    selling_out_of_stock: Optional[bool] = None
+    purchasing_out_of_stock: Optional[bool] = None
 
 
 class ProductEditRequest(BaseModel):

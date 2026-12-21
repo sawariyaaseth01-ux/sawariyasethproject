@@ -139,8 +139,8 @@ export const api = {
     request('/api/admin/platform/policies', { method: 'PUT', body: JSON.stringify(payload) }),
   updateProductRates: (productId, payload) =>
     request(`/api/admin/products/${productId}/rates`, { method: 'PUT', body: JSON.stringify(payload) }),
-  toggleProductSuspend: (productId, field) =>
-    request(`/api/admin/products/${productId}/suspend`, { method: 'PUT', body: JSON.stringify({ field }) }),
+  toggleProductSuspend: (productId, field, extra = {}) =>
+    request(`/api/admin/products/${productId}/suspend`, { method: 'PUT', body: JSON.stringify({ field, ...extra }) }),
   editProduct: (productId, payload) =>
     request(`/api/admin/products/${productId}`, { method: 'PUT', body: JSON.stringify(payload) }),
   createProduct: (payload) => request('/api/admin/products', { method: 'POST', body: JSON.stringify(payload) }),

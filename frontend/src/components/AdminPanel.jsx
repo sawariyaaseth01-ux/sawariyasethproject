@@ -143,6 +143,7 @@ export function AdminPanel({
   const [clientProfileLogs, setClientProfileLogs] = useState([]);
   const [loadingClientProfileLogs, setLoadingClientProfileLogs] = useState(false);
   const [tokenPoolModal, setTokenPoolModal] = useState(null); // { mode: 'view'|'edit', token }
+  const [stockPromptProduct, setStockPromptProduct] = useState(null);
 
   useEffect(() => {
     if (clientModal?.mode !== 'view' || !clientModal?.client?.id) {
@@ -974,7 +975,17 @@ export function AdminPanel({
                     buy: p.baseBuyRate,
                     sell: p.baseSellRate,
                   };
-                  const outOfStock = !p.isLive;
+                  const sellingOos = Boolean(p.sellingOutOfStock || !p.isLive);
+                  const purchasingOos = Boolean(p.purchasingOutOfStock || !p.isLive);
+                  const anyOutOfStock = sellingOos || purchasingOos;
+                  const outOfStockLabel =
+                    sellingOos && purchasingOos
+                      ? 'OUT OF STOCK (BOTH)'
+                      : sellingOos
+                      ? 'OUT OF STOCK (SELLING)'
+                      : purchasingOos
+                      ? 'OUT OF STOCK (PURCHASING)'
+                      : 'IN STOCK';
                   const suspended = Boolean(p.buySuspended || p.sellSuspended);
                   const ratesDirty =
                     Number(draft.buy) !== Number(p.baseBuyRate) ||
@@ -984,7 +995,7 @@ export function AdminPanel({
                     <div
                       key={p.id}
                       className={`bg-white rounded-2xl border p-5 shadow-sm space-y-4 text-xs transition ${
-                        outOfStock
+                        anyOutOfStock
                           ? 'border-amber-400 bg-amber-50/20'
                           : suspended
                           ? 'border-rose-300 bg-rose-50/20'
@@ -999,12 +1010,12 @@ export function AdminPanel({
                         <div className="flex flex-wrap items-center justify-end gap-1.5">
                           <span
                             className={`px-2.5 py-1 rounded-lg font-extrabold text-[11px] uppercase tracking-wide ${
-                              outOfStock
+                              anyOutOfStock
                                 ? 'bg-amber-100 text-amber-900 border border-amber-300'
                                 : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                             }`}
                           >
-                            {outOfStock ? 'OUT OF STOCK' : 'IN STOCK'}
+                            {outOfStockLabel}
                           </span>
                           {suspended && (
                             <span className="px-2.5 py-1 rounded-lg font-extrabold text-[11px] uppercase tracking-wide bg-rose-100 text-rose-800 border border-rose-300">
@@ -1056,16 +1067,37 @@ export function AdminPanel({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 pt-1">
-                        <button
-                          onClick={() => onToggleProductSuspend(p.id, 'is_live')}
-                          className={`px-3 py-2 rounded-xl font-bold border transition ${
-                            outOfStock
-                              ? 'bg-amber-600 hover:bg-amber-700 text-white border-amber-700'
-                              : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
-                          }`}
-                        >
-                          {outOfStock ? '✅ Mark In Stock' : '📦 Out of Stock'}
-                        </button>
+                        <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (anyOutOfStock) {
+                                onToggleProductSuspend(p.id, 'stock_status', {
+                                  selling_out_of_stock: false,
+                                  purchasing_out_of_stock: false,
+                                });
+                              }
+                            }}
+                            className={`px-3 py-1.5 rounded-lg font-bold transition ${
+                              !anyOutOfStock
+                                ? 'bg-emerald-600 text-white shadow-sm'
+                                : 'text-slate-600 hover:text-navy-900'
+                            }`}
+                          >
+                            ● In Stock
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setStockPromptProduct(p)}
+                            className={`px-3 py-1.5 rounded-lg font-bold transition ${
+                              anyOutOfStock
+                                ? 'bg-amber-600 text-white shadow-sm'
+                                : 'text-slate-600 hover:text-navy-900'
+                            }`}
+                          >
+                            📦 Out of Stock
+                          </button>
+                        </div>
                         <button
                           onClick={() => onToggleProductSuspend(p.id, 'buy_suspended')}
                           className={`px-3 py-2 rounded-xl font-bold border transition ${
@@ -1106,7 +1138,17 @@ export function AdminPanel({
                 {products.map((p) => {
                   const isExpanded = expandedProductId === p.id;
                   const isEditing = editingProductId === p.id && editProdDraft;
-                  const outOfStock = !p.isLive;
+                  const sellingOos = Boolean(p.sellingOutOfStock || !p.isLive);
+                  const purchasingOos = Boolean(p.purchasingOutOfStock || !p.isLive);
+                  const anyOutOfStock = sellingOos || purchasingOos;
+                  const outOfStockLabel =
+                    sellingOos && purchasingOos
+                      ? 'OUT OF STOCK (BOTH)'
+                      : sellingOos
+                      ? 'OUT OF STOCK (SELLING)'
+                      : purchasingOos
+                      ? 'OUT OF STOCK (PURCHASING)'
+                      : 'IN STOCK';
                   const suspended = Boolean(p.buySuspended || p.sellSuspended);
                   return (
                     <div
@@ -1126,12 +1168,12 @@ export function AdminPanel({
                           <div className="flex flex-wrap items-center justify-end gap-1.5">
                             <span
                               className={`px-2.5 py-1 rounded-lg font-extrabold text-[11px] uppercase tracking-wide ${
-                                outOfStock
+                                anyOutOfStock
                                   ? 'bg-amber-100 text-amber-900 border border-amber-300'
                                   : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                               }`}
                             >
-                              {outOfStock ? 'OUT OF STOCK' : 'IN STOCK'}
+                              {outOfStockLabel}
                             </span>
                             {suspended && (
                               <span className="px-2.5 py-1 rounded-lg font-extrabold text-[11px] uppercase tracking-wide bg-rose-100 text-rose-800 border border-rose-300">
@@ -1162,10 +1204,15 @@ export function AdminPanel({
                             <button
                               type="button"
                               onClick={() => {
-                                if (!p.isLive) onToggleProductSuspend(p.id, 'is_live');
+                                if (anyOutOfStock) {
+                                  onToggleProductSuspend(p.id, 'stock_status', {
+                                    selling_out_of_stock: false,
+                                    purchasing_out_of_stock: false,
+                                  });
+                                }
                               }}
                               className={`px-3 py-1.5 rounded-lg font-bold transition ${
-                                p.isLive
+                                !anyOutOfStock
                                   ? 'bg-emerald-600 text-white shadow-sm'
                                   : 'text-slate-600 hover:text-navy-900'
                               }`}
@@ -1174,11 +1221,9 @@ export function AdminPanel({
                             </button>
                             <button
                               type="button"
-                              onClick={() => {
-                                if (p.isLive) onToggleProductSuspend(p.id, 'is_live');
-                              }}
+                              onClick={() => setStockPromptProduct(p)}
                               className={`px-3 py-1.5 rounded-lg font-bold transition ${
-                                !p.isLive
+                                anyOutOfStock
                                   ? 'bg-amber-600 text-white shadow-sm'
                                   : 'text-slate-600 hover:text-navy-900'
                               }`}
@@ -4179,6 +4224,100 @@ export function AdminPanel({
             >
               Save Token Changes
             </button>
+          </div>
+        )}
+      </ModalShell>
+
+      {/* Out of Stock Side Prompt Modal */}
+      <ModalShell open={Boolean(stockPromptProduct)} onClose={() => setStockPromptProduct(null)}>
+        {stockPromptProduct && (
+          <div className="space-y-3.5 text-xs">
+            <div className="flex justify-between items-center border-b pb-2">
+              <h3 className="font-bold text-navy-900 text-sm uppercase">
+                📦 Out of Stock — {stockPromptProduct.name}
+              </h3>
+              <button
+                onClick={() => setStockPromptProduct(null)}
+                className="text-slate-400 hover:text-slate-700 font-bold"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="text-slate-600 leading-relaxed">
+              Select which side to mark <strong>Out of Stock</strong>. Rates will remain visible on the Client Portal with a blinking status label.
+            </p>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const prodId = stockPromptProduct.id;
+                  setStockPromptProduct(null);
+                  await onToggleProductSuspend(prodId, 'stock_status', {
+                    selling_out_of_stock: true,
+                    purchasing_out_of_stock: false,
+                  });
+                }}
+                className="w-full text-left p-3 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 transition"
+              >
+                <div className="font-extrabold text-amber-950">📦 Selling Out of Stock Only</div>
+                <div className="text-[11px] text-amber-800 mt-0.5">
+                  Stops clients from buying from us (BUY rate); Buying from clients (SELL rate) stays open.
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  const prodId = stockPromptProduct.id;
+                  setStockPromptProduct(null);
+                  await onToggleProductSuspend(prodId, 'stock_status', {
+                    selling_out_of_stock: false,
+                    purchasing_out_of_stock: true,
+                  });
+                }}
+                className="w-full text-left p-3 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 transition"
+              >
+                <div className="font-extrabold text-amber-950">📦 Buying (Purchasing) Out of Stock Only</div>
+                <div className="text-[11px] text-amber-800 mt-0.5">
+                  Stops clients from selling to us (SELL rate); Selling to clients (BUY rate) stays open.
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  const prodId = stockPromptProduct.id;
+                  setStockPromptProduct(null);
+                  await onToggleProductSuspend(prodId, 'stock_status', {
+                    selling_out_of_stock: true,
+                    purchasing_out_of_stock: true,
+                  });
+                }}
+                className="w-full text-left p-3 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 transition"
+              >
+                <div className="font-extrabold text-rose-900">⛔ Both Sides Out of Stock</div>
+                <div className="text-[11px] text-rose-800 mt-0.5">
+                  Disables both Selling and Buying (Purchasing) while keeping rates visible.
+                </div>
+              </button>
+
+              {(stockPromptProduct.sellingOutOfStock || stockPromptProduct.purchasingOutOfStock || !stockPromptProduct.isLive) && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const prodId = stockPromptProduct.id;
+                    setStockPromptProduct(null);
+                    await onToggleProductSuspend(prodId, 'stock_status', {
+                      selling_out_of_stock: false,
+                      purchasing_out_of_stock: false,
+                    });
+                  }}
+                  className="w-full text-center py-2.5 rounded-xl border border-emerald-400 bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition"
+                >
+                  ✅ Mark Both Sides In Stock
+                </button>
+              )}
+            </div>
           </div>
         )}
       </ModalShell>

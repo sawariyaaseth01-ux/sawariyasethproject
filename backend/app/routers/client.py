@@ -21,6 +21,7 @@ from app.utils import (
     format_ist_short_time,
     get_client_profile_logs,
     get_platform_status_dict,
+    get_product_stock_sides,
     get_rate_history,
     mark_client_online,
     record_client_profile_change,
@@ -216,8 +217,12 @@ def create_buy_order(body: BuyOrderCreateRequest, client: dict = Depends(get_cur
     if not prod_res.data:
         raise HTTPException(status_code=404, detail="Product not found.")
     prod = prod_res.data[0]
-    if not prod.get("is_live"):
-        raise HTTPException(status_code=403, detail="Sorry, this product is currently marked Out of Stock by Admin.")
+    selling_oos, _purchasing_oos = get_product_stock_sides(prod)
+    if selling_oos or not prod.get("is_live"):
+        raise HTTPException(
+            status_code=403,
+            detail=f"{prod['name']} Selling is currently out of stock and will be back in stock soon.",
+        )
     if prod.get("buy_suspended"):
         raise HTTPException(status_code=403, detail="Buying rates are currently suspended for this product.")
 
@@ -442,8 +447,12 @@ def create_sell_order(body: SellOrderCreateRequest, client: dict = Depends(get_c
     if not prod_res.data:
         raise HTTPException(status_code=404, detail="Product not found.")
     prod = prod_res.data[0]
-    if not prod.get("is_live"):
-        raise HTTPException(status_code=403, detail="Sorry, this product is currently marked Out of Stock by Admin.")
+    _selling_oos, purchasing_oos = get_product_stock_sides(prod)
+    if purchasing_oos or not prod.get("is_live"):
+        raise HTTPException(
+            status_code=403,
+            detail=f"{prod['name']} Purchasing is currently out of stock and will be back in stock soon.",
+        )
     if prod.get("buy_suspended") or prod.get("sell_suspended"):
         raise HTTPException(status_code=403, detail="Rates for this product are currently suspended by Admin.")
 
