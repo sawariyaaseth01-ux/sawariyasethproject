@@ -6,6 +6,7 @@ import {
   format7FieldTokenText,
   formatINR,
   formatWeightKg,
+  getChargesTotalBreakdown,
   getSlabEffectiveRate,
   shareTokenOrProofViaWhatsApp,
   shareTokenTextViaWhatsApp,
@@ -540,6 +541,7 @@ export function AdminPanel({
     const replyState = replyDrafts[key] || { charges: item.charges || '', note: item.adminNote || '' };
     const tokDraft = getTokenDraft(key, item, isBuy);
     const { preToken: preConvo, postToken: postConvo } = splitConversationStages(item.aedConversation);
+    const chargeCalc = getChargesTotalBreakdown(item.charges, isBuy ? item.totalAmount : item.totalInr);
 
     return (
       <div className="space-y-2.5 pt-1">
@@ -591,8 +593,16 @@ export function AdminPanel({
               </div>
             </div>
             {!minimizedPanels[`notice-${key}`] && (
-              <div className="px-2.5 py-1.5 rounded bg-amber-50 text-navy-950 font-semibold border border-amber-200 text-[11px]">
-                {item.adminNote}
+              <div className="space-y-1.5">
+                <div className="px-2.5 py-1.5 rounded bg-amber-50 text-navy-950 font-semibold border border-amber-200 text-[11px]">
+                  {item.adminNote}
+                </div>
+                {chargeCalc && (
+                  <div className="px-2.5 py-1.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-950 font-bold text-[11px]">
+                    💰 {formatINR(chargeCalc.chargesAmount)} (Charges) + {formatINR(chargeCalc.realAmount)} (Real Amount) ={' '}
+                    <strong className="text-navy-900">{formatINR(chargeCalc.totalAmount)} Total</strong>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -2386,11 +2396,23 @@ export function AdminPanel({
                               </button>
                             </div>
                           </div>
-                          {!minimizedPanels[`notice-${dtKey}`] && (
-                            <div className="text-slate-700">
-                              <strong>Charges:</strong> {item.charges || '—'} • <strong>Note:</strong> {item.adminNote || '—'}
+                          {!minimizedPanels[`notice-${dtKey}`] && (() => {
+                            const dtChargeCalc = getChargesTotalBreakdown(item.charges, item.amountInr);
+                            return (
+                            <div className="space-y-1.5 text-slate-700">
+                              <div>
+                                <strong>Charges:</strong> {item.charges || '—'} • <strong>Note:</strong> {item.adminNote || '—'}
+                              </div>
+                              {dtChargeCalc && (
+                                <div className="px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-950 font-bold text-[11px]">
+                                  💰 {formatINR(dtChargeCalc.chargesAmount)} (Charges) +{' '}
+                                  {formatINR(dtChargeCalc.realAmount)} (Real Amount) ={' '}
+                                  <strong className="text-navy-900">{formatINR(dtChargeCalc.totalAmount)} Total</strong>
+                                </div>
+                              )}
                             </div>
-                          )}
+                            );
+                          })()}
                         </div>
                       )}
 

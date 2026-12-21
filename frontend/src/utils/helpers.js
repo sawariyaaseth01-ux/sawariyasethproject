@@ -18,6 +18,27 @@ export function splitConversationStages(messages = []) {
   };
 }
 
+export function parseChargeAmount(charges) {
+  const raw = String(charges || '').trim();
+  if (!raw || /per\s*(kg|unit|gram)|delhi\s*=|\/|\bor\b/i.test(raw)) return null;
+  const cleaned = raw.replace(/,/g, '');
+  const matches = cleaned.match(/\d+(?:\.\d+)?/g);
+  if (!matches || matches.length !== 1) return null;
+  const val = Number(matches[0]);
+  return Number.isFinite(val) && val > 0 ? val : null;
+}
+
+export function getChargesTotalBreakdown(charges, baseAmount) {
+  const realAmt = Number(baseAmount || 0);
+  const extraCharge = parseChargeAmount(charges);
+  if (extraCharge === null || realAmt <= 0) return null;
+  return {
+    chargesAmount: extraCharge,
+    realAmount: realAmt,
+    totalAmount: realAmt + extraCharge,
+  };
+}
+
 export function getSlabEffectiveRate(product, slab, isSell = false) {
   const base = isSell ? Number(product.baseSellRate) : Number(product.baseBuyRate);
   return Number((base + Number(slab.offset || 0)).toFixed(2));

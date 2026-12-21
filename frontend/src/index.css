@@ -50,16 +50,10 @@ input.no-spinner {
   animation: goldenBlink 1.35s infinite ease-in-out;
 }
 
-@keyframes ratePulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.35; transform: scale(1.06); }
-}
-
 .rate-blink {
-  animation: ratePulse 1.1s infinite ease-in-out;
   display: inline-block;
-  font-weight: 900;
-  letter-spacing: 0.02em;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
 }
 
 @keyframes flyerMarquee {

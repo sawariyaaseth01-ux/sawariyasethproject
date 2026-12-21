@@ -6,6 +6,7 @@ import {
   format7FieldTokenText,
   formatINR,
   formatWeightKg,
+  getChargesTotalBreakdown,
   getSlabEffectiveRate,
   shareTokenOrProofViaWhatsApp,
   shareTokenTextViaWhatsApp,
@@ -570,22 +571,21 @@ export function ClientPortal({
                       );
                     }
                   }}
-                  className={`px-4 py-2.5 rounded-xl bg-navy-900 text-gold-300 font-extrabold shadow-md uppercase transition ${
+                  className={`min-w-[122px] sm:min-w-[136px] px-4 py-2 rounded-xl bg-gradient-to-br from-navy-900 to-navy-950 text-left flex flex-col gap-0.5 border shadow-sm transition-all duration-150 ${
                     ratesSuspended
-                      ? 'cursor-not-allowed'
+                      ? 'border-slate-700 cursor-not-allowed'
                       : sellingOos
-                      ? 'opacity-55 grayscale-[35%] cursor-not-allowed border border-amber-400/60'
-                      : `hover:bg-navy-800 cursor-pointer hover:scale-[1.02] ${
-                          activeSlabAction === 'buy' ? 'ring-2 ring-gold-400' : ''
+                      ? 'opacity-55 grayscale-[35%] cursor-not-allowed border-amber-400/60'
+                      : `border-gold-500/45 hover:border-gold-400 hover:shadow-md cursor-pointer ${
+                          activeSlabAction === 'buy' ? 'ring-2 ring-gold-400 border-gold-300' : ''
                         }`
                   }`}
                 >
-                  BUY:{' '}
-                  <span
-                    className={`${
-                      ratesSuspended || sellingOos ? '' : 'rate-blink '
-                    }text-2xl sm:text-3xl font-black text-amber-300 font-mono`}
-                  >
+                  <span className="text-[10px] font-bold tracking-[0.14em] uppercase text-gold-300 flex items-center gap-1.5">
+                    <span className={`w-1.5 h-1.5 rounded-full ${sellingOos || ratesSuspended ? 'bg-amber-400' : 'bg-gold-400'}`} />
+                    <span>BUY</span>
+                  </span>
+                  <span className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-white tracking-tight leading-tight">
                     ₹{Number(prod.baseBuyRate).toFixed(2)}
                   </span>
                 </button>
@@ -619,22 +619,21 @@ export function ClientPortal({
                       );
                     }
                   }}
-                  className={`px-4 py-2.5 rounded-xl bg-slate-100 text-navy-900 font-extrabold border-2 shadow uppercase transition ${
+                  className={`min-w-[122px] sm:min-w-[136px] px-4 py-2 rounded-xl bg-white text-left flex flex-col gap-0.5 border shadow-sm transition-all duration-150 ${
                     ratesSuspended
                       ? 'border-slate-300 cursor-not-allowed'
                       : purchasingOos
                       ? 'opacity-55 grayscale-[35%] cursor-not-allowed border-amber-400'
-                      : `hover:bg-slate-200 cursor-pointer hover:scale-[1.02] ${
-                          activeSlabAction === 'sell' ? 'border-emerald-500 ring-2 ring-emerald-400/60' : 'border-slate-300'
+                      : `border-slate-300 hover:border-emerald-500 hover:bg-emerald-50/30 hover:shadow-md cursor-pointer ${
+                          activeSlabAction === 'sell' ? 'border-emerald-500 ring-2 ring-emerald-400/50' : ''
                         }`
                   }`}
                 >
-                  SELL:{' '}
-                  <span
-                    className={`${
-                      ratesSuspended || purchasingOos ? '' : 'rate-blink '
-                    }text-2xl sm:text-3xl font-black text-emerald-700 font-mono`}
-                  >
+                  <span className="text-[10px] font-bold tracking-[0.14em] uppercase text-slate-600 flex items-center gap-1.5">
+                    <span className={`w-1.5 h-1.5 rounded-full ${purchasingOos || ratesSuspended ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+                    <span>SELL</span>
+                  </span>
+                  <span className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-emerald-700 tracking-tight leading-tight">
                     ₹{Number(prod.baseSellRate).toFixed(2)}
                   </span>
                 </button>
@@ -655,15 +654,24 @@ export function ClientPortal({
             {!ratesSuspended && (
               <div className="flex items-center justify-end">
                 <span
-                  className={`rate-blink px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider border shadow-sm ${
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border inline-flex items-center gap-1.5 ${
                     !anyOutOfStock
-                      ? 'bg-emerald-100 text-emerald-800 border-emerald-400'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
                       : bothOutOfStock
-                      ? 'bg-rose-100 text-rose-800 border-rose-400'
-                      : 'bg-amber-100 text-amber-900 border-amber-400'
+                      ? 'bg-rose-50 text-rose-700 border-rose-300'
+                      : 'bg-amber-50 text-amber-800 border-amber-300'
                   }`}
                 >
-                  {!anyOutOfStock ? `● ${stockLabelText}` : `📦 ${stockLabelText}`}
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      !anyOutOfStock
+                        ? 'bg-emerald-500 animate-pulse'
+                        : bothOutOfStock
+                        ? 'bg-rose-500'
+                        : 'bg-amber-500'
+                    }`}
+                  />
+                  <span>{stockLabelText}</span>
                 </span>
               </div>
             )}
@@ -939,6 +947,7 @@ export function ClientPortal({
     const key = `${kind}-${item.id}`;
     const isTxOpen = Boolean(expandedTxIds[key]);
     const { preToken: preConvo, postToken: postConvo } = splitConversationStages(item.aedConversation);
+    const chargeCalc = getChargesTotalBreakdown(item.charges, isBuy ? item.totalAmount : item.totalInr);
     const cityState = aedCityInputs[item.id] || {};
     const destForm = destTokenForms[key] || { city: isBuy ? item.pickupCity || 'Dubai (DXB)' : item.city || 'Jaipur' };
 
@@ -1002,8 +1011,19 @@ export function ClientPortal({
               </div>
             </div>
             {!minimizedPanels[`notice-${key}`] && (
-              <div className="p-2 rounded-lg bg-amber-50 text-navy-950 font-semibold border border-amber-200">
-                {item.adminNote}
+              <div className="space-y-1.5">
+                <div className="p-2 rounded-lg bg-amber-50 text-navy-950 font-semibold border border-amber-200">
+                  {item.adminNote}
+                </div>
+                {chargeCalc && (
+                  <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-950 font-bold flex flex-wrap items-center gap-1.5">
+                    <span>💰 Calculation:</span>
+                    <span>
+                      {formatINR(chargeCalc.chargesAmount)} (Charges) + {formatINR(chargeCalc.realAmount)} (Real Amount) ={' '}
+                      <strong className="text-navy-900">{formatINR(chargeCalc.totalAmount)} Total</strong>
+                    </span>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1085,6 +1105,12 @@ export function ClientPortal({
                 ) : null}
                 , then you will receive your funds/AED at the destination. Do you agree to proceed?
               </p>
+              {chargeCalc && (
+                <div className="p-2 rounded-lg bg-white border border-emerald-300 text-emerald-950 font-bold">
+                  💰 {formatINR(chargeCalc.chargesAmount)} (Charges) + {formatINR(chargeCalc.realAmount)} (Real Amount) ={' '}
+                  <strong className="text-navy-900">{formatINR(chargeCalc.totalAmount)} Total</strong>
+                </div>
+              )}
               <div className="flex flex-wrap gap-2">
                 <button
                   onClick={() => (isBuy ? onAgreeAedBuy(item.id) : onAgreeSellOrder(item.id))}
@@ -2897,17 +2923,27 @@ export function ClientPortal({
                                   </button>
                                 </div>
                               </div>
-                              {!minimizedPanels[`notice-${key}`] && (
-                                <div className="space-y-1 pt-0.5">
+                              {!minimizedPanels[`notice-${key}`] && (() => {
+                                const dtChargeCalc = getChargesTotalBreakdown(dt.charges, dt.amountInr);
+                                return (
+                                <div className="space-y-1.5 pt-0.5">
                                   <div>
                                     <strong>Charges:</strong>{' '}
                                     <span className="text-emerald-700 font-bold">{dt.charges}</span>
                                   </div>
+                                  {dtChargeCalc && (
+                                    <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-950 font-bold">
+                                      💰 Calculation: {formatINR(dtChargeCalc.chargesAmount)} (Charges) +{' '}
+                                      {formatINR(dtChargeCalc.realAmount)} (Real Amount) ={' '}
+                                      <strong className="text-navy-900">{formatINR(dtChargeCalc.totalAmount)} Total</strong>
+                                    </div>
+                                  )}
                                   <div>
                                     <strong>Note from Admin:</strong> {dt.adminNote}
                                   </div>
                                 </div>
-                              )}
+                                );
+                              })()}
                             </div>
 
                             {(() => {
@@ -2929,12 +2965,21 @@ export function ClientPortal({
                               <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 font-bold">
                                 ❌ Domestic transfer was declined / cancelled.
                               </div>
-                            ) : !dt.clientAgreed ? (
+                            ) : !dt.clientAgreed ? (() => {
+                              const dtChargeCalc = getChargesTotalBreakdown(dt.charges, dt.amountInr);
+                              return (
                               <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
                                 <div className="font-bold text-navy-900">Proceed for Payment — Fund Disclaimer:</div>
                                 <p className="text-amber-950">
                                   First you have to pay the funds &amp; charges to us at <strong>{dt.fromCity}</strong>, then you will receive the desired amount in <strong>{dt.toCity}</strong>. Do you agree on this condition?
                                 </p>
+                                {dtChargeCalc && (
+                                  <div className="p-2 rounded-lg bg-white border border-emerald-300 text-emerald-950 font-bold">
+                                    💰 {formatINR(dtChargeCalc.chargesAmount)} (Charges) +{' '}
+                                    {formatINR(dtChargeCalc.realAmount)} (Real Amount) ={' '}
+                                    <strong className="text-navy-900">{formatINR(dtChargeCalc.totalAmount)} Total</strong>
+                                  </div>
+                                )}
                                 <div className="flex flex-wrap gap-2">
                                   <button
                                     onClick={() => onAgreeDomesticTransfer(dt.id)}
@@ -2953,7 +2998,8 @@ export function ClientPortal({
                                   )}
                                 </div>
                               </div>
-                            ) : !dt.originToken ? (
+                              );
+                            })() : !dt.originToken ? (
                               <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 font-semibold">
                                 ⏳ Waiting for Admin to issue your {dt.fromCity} Payment Token...
                               </div>
