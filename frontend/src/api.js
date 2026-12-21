@@ -171,6 +171,8 @@ export const api = {
     request(`/api/admin/buy-orders/${orderId}/reply`, { method: 'POST', body: JSON.stringify(payload) }),
   adminIssueBuyToken: (orderId, token) =>
     request(`/api/admin/buy-orders/${orderId}/issue-token`, { method: 'POST', body: JSON.stringify(token) }),
+  adminUpdateBuyDestToken: (orderId, token) =>
+    request(`/api/admin/buy-orders/${orderId}/update-destination-token`, { method: 'POST', body: JSON.stringify(token) }),
   adminUploadBuyReceivedPhoto: (orderId, file) => {
     const fd = new FormData();
     fd.append('file', file);
@@ -183,6 +185,8 @@ export const api = {
   adminMarkSellRead: (sellId) => request(`/api/admin/sell-orders/${sellId}/mark-read`, { method: 'POST' }),
   adminIssueSellToken: (sellId, token) =>
     request(`/api/admin/sell-orders/${sellId}/issue-token`, { method: 'POST', body: JSON.stringify(token) }),
+  adminUpdateSellDestToken: (sellId, token) =>
+    request(`/api/admin/sell-orders/${sellId}/update-destination-token`, { method: 'POST', body: JSON.stringify(token) }),
   adminConfirmSellReceipt: (sellId) => request(`/api/admin/sell-orders/${sellId}/confirm-receipt`, { method: 'POST' }),
   adminUploadSellReceivedPhoto: (sellId, file) => {
     const fd = new FormData();
@@ -205,6 +209,8 @@ export const api = {
     request(`/api/admin/domestic-transfers/${dtId}/chat`, { method: 'POST', body: JSON.stringify({ text, stage }) }),
   adminIssueDomesticToken: (dtId, token) =>
     request(`/api/admin/domestic-transfers/${dtId}/issue-token`, { method: 'POST', body: JSON.stringify(token) }),
+  adminUpdateDomesticDestToken: (dtId, token) =>
+    request(`/api/admin/domestic-transfers/${dtId}/update-destination-token`, { method: 'POST', body: JSON.stringify(token) }),
   adminConfirmDomesticReceipt: (dtId) =>
     request(`/api/admin/domestic-transfers/${dtId}/confirm-receipt`, { method: 'POST' }),
   adminUploadDomesticReceivedPhoto: (dtId, file) => {

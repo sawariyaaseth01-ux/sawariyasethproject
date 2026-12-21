@@ -1006,14 +1006,21 @@ export default function App() {
           onIssueBuyToken={(id, tok) =>
             wrapAction(
               () => api.adminIssueBuyToken(id, tok),
-              `🎫 7-Field Token issued for ${id}!`,
+              `🎫 7-Field Token sent to Client for ${id}!`,
+              (r) => upsertById(setBuyOrders, r.order)
+            )
+          }
+          onUpdateBuyDestToken={(id, tok) =>
+            wrapAction(
+              () => api.adminUpdateBuyDestToken(id, tok),
+              `✅ Updated token details sent to Client for ${id}!`,
               (r) => upsertById(setBuyOrders, r.order)
             )
           }
           onUploadBuyReceivedPhoto={(id, file) =>
             wrapAction(
               () => api.adminUploadBuyReceivedPhoto(id, file),
-              `🖼️ Token image uploaded for ${id}!`,
+              `✅ Token image sent! If payment was confirmed, ${id} moved to Completed.`,
               (r) => upsertById(setBuyOrders, r.order)
             )
           }
@@ -1042,7 +1049,14 @@ export default function App() {
           onIssueSellToken={(id, tok) =>
             wrapAction(
               () => api.adminIssueSellToken(id, tok),
-              `🎫 7-Field Token issued for ${id}!`,
+              `🎫 7-Field Token sent to Client for ${id}!`,
+              (r) => upsertById(setSellOrders, r.order)
+            )
+          }
+          onUpdateSellDestToken={(id, tok) =>
+            wrapAction(
+              () => api.adminUpdateSellDestToken(id, tok),
+              `✅ Updated token details sent to Client for ${id}!`,
               (r) => upsertById(setSellOrders, r.order)
             )
           }
@@ -1056,7 +1070,7 @@ export default function App() {
           onUploadSellReceivedPhoto={(id, file) =>
             wrapAction(
               () => api.adminUploadSellReceivedPhoto(id, file),
-              `🖼️ Token image uploaded for ${id}!`,
+              `✅ Token image sent! If payment was confirmed, ${id} moved to Completed.`,
               (r) => upsertById(setSellOrders, r.order)
             )
           }
@@ -1106,7 +1120,14 @@ export default function App() {
           onIssueDomesticToken={(id, tok) =>
             wrapAction(
               () => api.adminIssueDomesticToken(id, tok),
-              `🎫 Origin Token issued for ${id}!`,
+              `🎫 Origin Token sent to Client for ${id}!`,
+              (r) => upsertById(setDomesticTransfers, r.transfer)
+            )
+          }
+          onUpdateDomesticDestToken={(id, tok) =>
+            wrapAction(
+              () => api.adminUpdateDomesticDestToken(id, tok),
+              `✅ Updated receiver token sent to Client for ${id}!`,
               (r) => upsertById(setDomesticTransfers, r.transfer)
             )
           }
@@ -1120,7 +1141,7 @@ export default function App() {
           onUploadDomesticReceivedPhoto={(id, file) =>
             wrapAction(
               () => api.adminUploadDomesticReceivedPhoto(id, file),
-              `🖼️ Token image uploaded for ${id}!`,
+              `✅ Token image sent! If payment was confirmed, ${id} moved to Completed.`,
               (r) => upsertById(setDomesticTransfers, r.transfer)
             )
           }

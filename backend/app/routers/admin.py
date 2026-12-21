@@ -625,25 +625,68 @@ def issue_aed_buy_token(order_id: str, body: SevenFieldToken):
 @router.post("/buy-orders/{order_id}/received-token-photo")
 async def upload_buy_received_token_photo(order_id: str, file: UploadFile = File(...)):
     sb = get_supabase()
+    existing = sb.table("buy_orders").select("*").eq("id", order_id).limit(1).execute()
+    if not existing.data:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    existing_row = existing.data[0]
     filename, url = await upload_file_to_storage(file, f"buy_admin_tokens/{order_id}")
-    res = sb.table("buy_orders").update({
+    updates = {
         "admin_received_token_photo_name": filename,
         "admin_received_token_photo_url": url,
+        "unread_by_admin": False,
+    }
+    auto_completed = bool(existing_row.get("payment_confirmed_by_admin"))
+    if auto_completed:
+        updates.update({
+            "delivery_screenshot_uploaded": True,
+            "delivery_screenshot_file_name": filename,
+            "delivery_screenshot_url": url,
+            "status": "Completed Sale",
+        })
+    res = sb.table("buy_orders").update(updates).eq("id", order_id).execute()
+    ord_row = res.data[0]
+    reset_order_unread(order_id)
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=ord_row["client_id"],
+        client_name=ord_row["client_name"],
+        event_type="completed" if auto_completed else "info",
+        category="buy",
+        ref_id=order_id,
+        target_view="settled" if auto_completed else ("unsettled" if ord_row.get("payment_receipt_uploaded") else "pending"),
+        title=f"🎉 Order Completed ({order_id})" if auto_completed else f"🖼️ Admin Uploaded Token Photo ({order_id})",
+        message=(
+            f"Admin uploaded final DXB token / delivery proof ({filename}). {order_id} moved to Completed!"
+            if auto_completed
+            else f"Admin uploaded received token photo ({filename}) for {order_id}."
+        ),
+    )
+    return {"order": serialize_buy_order(ord_row)}
+
+
+@router.post("/buy-orders/{order_id}/update-destination-token")
+def admin_update_buy_destination_token(order_id: str, body: SevenFieldToken):
+    sb = get_supabase()
+    res = sb.table("buy_orders").update({
+        "destination_token": body.model_dump(),
+        "unread_by_admin": False,
     }).eq("id", order_id).execute()
     if not res.data:
         raise HTTPException(status_code=404, detail="Order not found.")
+    reset_order_unread(order_id)
     ord_row = res.data[0]
     record_activity_notification(
         sb,
         target_role="client",
         client_id=ord_row["client_id"],
         client_name=ord_row["client_name"],
-        event_type="info",
+        event_type="accepted",
         category="buy",
         ref_id=order_id,
         target_view="unsettled" if ord_row.get("payment_receipt_uploaded") else "pending",
-        title=f"🖼️ Admin Uploaded Token Photo ({order_id})",
-        message=f"Admin uploaded received token photo ({filename}) for {order_id}.",
+        title=f"🎫 Token Updated & Verified by Admin ({order_id})",
+        message=f"Admin updated/verified your receiving token (Serial: {body.serial}) for {order_id}.",
     )
     return {"order": serialize_buy_order(ord_row)}
 
@@ -772,25 +815,68 @@ def confirm_sell_receipt(sell_id: str):
 @router.post("/sell-orders/{sell_id}/received-token-photo")
 async def upload_sell_received_token_photo(sell_id: str, file: UploadFile = File(...)):
     sb = get_supabase()
+    existing = sb.table("sell_orders").select("*").eq("id", sell_id).limit(1).execute()
+    if not existing.data:
+        raise HTTPException(status_code=404, detail="Sell order not found.")
+    existing_row = existing.data[0]
     filename, url = await upload_file_to_storage(file, f"sell_admin_tokens/{sell_id}")
-    res = sb.table("sell_orders").update({
+    updates = {
         "admin_received_token_photo_name": filename,
         "admin_received_token_photo_url": url,
+        "unread_by_admin": False,
+    }
+    auto_completed = bool(existing_row.get("payment_confirmed_by_admin"))
+    if auto_completed:
+        updates.update({
+            "delivery_screenshot_uploaded": True,
+            "delivery_screenshot_file_name": filename,
+            "delivery_screenshot_url": url,
+            "status": "Completed Purchase",
+        })
+    res = sb.table("sell_orders").update(updates).eq("id", sell_id).execute()
+    row = res.data[0]
+    reset_order_unread(sell_id)
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=row["client_id"],
+        client_name=row["client_name"],
+        event_type="completed" if auto_completed else "info",
+        category="sell",
+        ref_id=sell_id,
+        target_view="settled" if auto_completed else ("unsettled" if row.get("payment_receipt_uploaded") else "pending"),
+        title=f"🎉 Sell Order Completed ({sell_id})" if auto_completed else f"🖼️ Admin Uploaded Token Photo ({sell_id})",
+        message=(
+            f"Admin uploaded final token proof ({filename}). {sell_id} moved to Completed!"
+            if auto_completed
+            else f"Admin uploaded received token image ({filename}) for {sell_id}."
+        ),
+    )
+    return {"order": serialize_sell_order(row)}
+
+
+@router.post("/sell-orders/{sell_id}/update-destination-token")
+def admin_update_sell_destination_token(sell_id: str, body: SevenFieldToken):
+    sb = get_supabase()
+    res = sb.table("sell_orders").update({
+        "destination_token": body.model_dump(),
+        "unread_by_admin": False,
     }).eq("id", sell_id).execute()
     if not res.data:
         raise HTTPException(status_code=404, detail="Sell order not found.")
+    reset_order_unread(sell_id)
     row = res.data[0]
     record_activity_notification(
         sb,
         target_role="client",
         client_id=row["client_id"],
         client_name=row["client_name"],
-        event_type="info",
+        event_type="accepted",
         category="sell",
         ref_id=sell_id,
         target_view="unsettled" if row.get("payment_receipt_uploaded") else "pending",
-        title=f"🖼️ Admin Uploaded Token Photo ({sell_id})",
-        message=f"Admin uploaded received token image ({filename}) for {sell_id}.",
+        title=f"🎫 Token Updated & Verified by Admin ({sell_id})",
+        message=f"Admin updated/verified your receiving token (Serial: {body.serial}) for {sell_id}.",
     )
     return {"order": serialize_sell_order(row)}
 
@@ -1026,10 +1112,51 @@ def confirm_domestic_receipt(dt_id: str):
 @router.post("/domestic-transfers/{dt_id}/received-token-photo")
 async def upload_domestic_received_token_photo(dt_id: str, file: UploadFile = File(...)):
     sb = get_supabase()
+    existing = sb.table("domestic_transfers").select("*").eq("id", dt_id).limit(1).execute()
+    if not existing.data:
+        raise HTTPException(status_code=404, detail="Domestic transfer not found.")
+    existing_row = existing.data[0]
     filename, url = await upload_file_to_storage(file, f"dt_admin_tokens/{dt_id}")
-    res = sb.table("domestic_transfers").update({
+    updates = {
         "admin_received_token_photo_name": filename,
         "admin_received_token_photo_url": url,
+        "unread_by_admin": False,
+    }
+    auto_completed = bool(existing_row.get("payment_confirmed_by_admin"))
+    if auto_completed:
+        updates.update({
+            "delivery_screenshot_uploaded": True,
+            "delivery_screenshot_file_name": filename,
+            "delivery_screenshot_url": url,
+            "status": "Completed",
+        })
+    res = sb.table("domestic_transfers").update(updates).eq("id", dt_id).execute()
+    row = res.data[0]
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=row["client_id"],
+        client_name=row["client_name"],
+        event_type="completed" if auto_completed else "info",
+        category="domestic",
+        ref_id=dt_id,
+        target_view="domestic-transfers",
+        title=f"🎉 Domestic Transfer Completed ({dt_id})" if auto_completed else f"🖼️ Admin Uploaded Token Photo ({dt_id})",
+        message=(
+            f"Admin uploaded final token proof ({filename}). Domestic transfer {dt_id} is Completed!"
+            if auto_completed
+            else f"Admin uploaded received token image ({filename}) for {dt_id}."
+        ),
+    )
+    return {"transfer": serialize_domestic_transfer(row)}
+
+
+@router.post("/domestic-transfers/{dt_id}/update-destination-token")
+def admin_update_domestic_destination_token(dt_id: str, body: SevenFieldToken):
+    sb = get_supabase()
+    res = sb.table("domestic_transfers").update({
+        "destination_token": body.model_dump(),
+        "unread_by_admin": False,
     }).eq("id", dt_id).execute()
     if not res.data:
         raise HTTPException(status_code=404, detail="Domestic transfer not found.")
@@ -1039,12 +1166,12 @@ async def upload_domestic_received_token_photo(dt_id: str, file: UploadFile = Fi
         target_role="client",
         client_id=row["client_id"],
         client_name=row["client_name"],
-        event_type="info",
+        event_type="accepted",
         category="domestic",
         ref_id=dt_id,
         target_view="domestic-transfers",
-        title=f"🖼️ Admin Uploaded Token Photo ({dt_id})",
-        message=f"Admin uploaded received token image ({filename}) for {dt_id}.",
+        title=f"🎫 Receiver Token Updated & Verified ({dt_id})",
+        message=f"Admin updated/verified {row['to_city']} receiver token (Serial: {body.serial}) for {dt_id}.",
     )
     return {"transfer": serialize_domestic_transfer(row)}
 

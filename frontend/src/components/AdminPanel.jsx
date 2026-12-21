@@ -50,11 +50,13 @@ export function AdminPanel({
   onReplyBuyOrder,
   onMarkBuyRead,
   onIssueBuyToken,
+  onUpdateBuyDestToken,
   onUploadBuyReceivedPhoto,
   onIntimateBuyOffice,
   onReplySellOrder,
   onMarkSellRead,
   onIssueSellToken,
+  onUpdateSellDestToken,
   onConfirmSellReceipt,
   onUploadSellReceivedPhoto,
   onIntimateSellOffice,
@@ -64,6 +66,7 @@ export function AdminPanel({
   onMarkDomesticRead,
   onChatDomesticTransfer,
   onIssueDomesticToken,
+  onUpdateDomesticDestToken,
   onConfirmDomesticReceipt,
   onUploadDomesticReceivedPhoto,
   onIntimateDomesticOffice,
@@ -158,6 +161,8 @@ export function AdminPanel({
   const [replyDrafts, setReplyDrafts] = useState({});
   const [tokenIssueDrafts, setTokenIssueDrafts] = useState({});
   const [editingOriginTokenIds, setEditingOriginTokenIds] = useState({});
+  const [originSavedIds, setOriginSavedIds] = useState({});
+  const [destTokenUpdateDrafts, setDestTokenUpdateDrafts] = useState({});
 
   // Client & Token management modals
   const [clientModal, setClientModal] = useState(null); // { mode: 'view'|'edit'|'password'|'pin', client }
@@ -522,6 +527,300 @@ export function AdminPanel({
       ...prev,
       [key]: { ...base, [field]: val },
     }));
+    setOriginSavedIds((prev) => ({ ...prev, [key]: false }));
+  };
+
+  const renderClientReceivingTokenVerticalBox = ({
+    draftKey,
+    item,
+    tokenTitle,
+    tokenLabel,
+    photoLabel,
+    onUpdateDestToken,
+    onUploadPhoto,
+    onAutoCompleted,
+  }) => {
+    const dest = item.destinationToken;
+    const draft = destTokenUpdateDrafts[draftKey] || {};
+    const activeToken = draft.fields || dest;
+    const verticalText = format7FieldTokenText(activeToken);
+
+    const openDestEdit = () => {
+      setDestTokenUpdateDrafts((prev) => ({
+        ...prev,
+        [draftKey]: {
+          ...prev[draftKey],
+          editing: !prev[draftKey]?.editing,
+          fields: prev[draftKey]?.fields || { ...dest },
+          saved: false,
+        },
+      }));
+    };
+
+    const setDestField = (field, val) => {
+      setDestTokenUpdateDrafts((prev) => ({
+        ...prev,
+        [draftKey]: {
+          ...prev[draftKey],
+          fields: { ...(prev[draftKey]?.fields || dest), [field]: val },
+          saved: false,
+        },
+      }));
+    };
+
+    const handleSelectDestPhoto = (event) => {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (!file) return;
+      setDestTokenUpdateDrafts((prev) => {
+        const oldUrl = prev[draftKey]?.photoPreviewUrl;
+        if (oldUrl) {
+          try {
+            URL.revokeObjectURL(oldUrl);
+          } catch {}
+        }
+        return {
+          ...prev,
+          [draftKey]: {
+            ...prev[draftKey],
+            fields: prev[draftKey]?.fields || { ...dest },
+            photoFile: file,
+            photoPreviewUrl: URL.createObjectURL(file),
+            saved: false,
+          },
+        };
+      });
+    };
+
+    const handleSaveDestUpdate = () => {
+      setDestTokenUpdateDrafts((prev) => ({
+        ...prev,
+        [draftKey]: {
+          ...prev[draftKey],
+          editing: false,
+          fields: prev[draftKey]?.fields || { ...dest },
+          saved: true,
+        },
+      }));
+      showToast('💾 Token update saved! Click "Send to Client" below to send.', 'success');
+    };
+
+    const handleSendToClient = async () => {
+      let latestResult = null;
+      if (draft.fields && onUpdateDestToken) {
+        const res = await onUpdateDestToken(item.id, draft.fields);
+        if (res === false) return;
+        latestResult = res;
+      }
+      if (draft.photoFile && onUploadPhoto) {
+        const res = await onUploadPhoto(item.id, draft.photoFile);
+        if (res === false) return;
+        latestResult = res;
+      }
+      if (!draft.fields && !draft.photoFile && onUpdateDestToken) {
+        const res = await onUpdateDestToken(item.id, dest);
+        if (res === false) return;
+        latestResult = res;
+      }
+      setDestTokenUpdateDrafts((prev) => {
+        const next = { ...prev };
+        if (next[draftKey]?.photoPreviewUrl) {
+          try {
+            URL.revokeObjectURL(next[draftKey].photoPreviewUrl);
+          } catch {}
+        }
+        delete next[draftKey];
+        return next;
+      });
+      const updatedOrder = latestResult?.order || latestResult?.transfer;
+      if (
+        onAutoCompleted &&
+        updatedOrder &&
+        (updatedOrder.status === 'Completed Sale' ||
+          updatedOrder.status === 'Completed Purchase' ||
+          updatedOrder.status === 'Completed')
+      ) {
+        onAutoCompleted(updatedOrder.status);
+      }
+    };
+
+    return (
+      <div className="space-y-2.5">
+        {/* Full Vertical 7-Field Token Display */}
+        {!draft.editing ? (
+          <div className="bg-white p-3 rounded-xl border border-amber-300 space-y-2">
+            <div className="font-mono text-xs text-slate-900 space-y-0.5 leading-relaxed">
+              <div>1. Denomination: {activeToken.denomination || '-'}</div>
+              <div>2. Serial: {activeToken.serial || '-'}</div>
+              <div>3. Name: {activeToken.name || '-'}</div>
+              <div>4. Mobile number: {activeToken.mobile || '-'}</div>
+              <div>5. City: {activeToken.city || '-'}</div>
+              <div>6. Amount: {activeToken.amount || '-'}</div>
+              <div>7. Remark: {activeToken.remark || '-'}</div>
+            </div>
+            {/* Right below token on same screen: Copy Token & Send Token to WhatsApp */}
+            <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => copyTextToClipboard(verticalText, tokenLabel, showToast)}
+                className="flex-1 min-w-[130px] py-1.5 px-3 rounded-lg bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold text-[11px]"
+              >
+                📋 Copy Token
+              </button>
+              <button
+                type="button"
+                onClick={() => shareTokenTextViaWhatsApp(verticalText, tokenTitle, showToast)}
+                className="flex-1 min-w-[160px] py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px]"
+              >
+                📲 Send Token to WhatsApp
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="bg-white p-3 rounded-xl border border-amber-400 space-y-1.5">
+            <div className="font-bold text-navy-900 text-[11px] uppercase">Edit 7-Field Token Details</div>
+            <input
+              value={activeToken.denomination || ''}
+              onChange={(e) => setDestField('denomination', e.target.value)}
+              placeholder="1. Denomination"
+              className="w-full px-2.5 py-1.5 border rounded-lg bg-slate-50 text-xs"
+            />
+            <input
+              value={activeToken.serial || ''}
+              onChange={(e) => setDestField('serial', e.target.value)}
+              placeholder="2. Serial Number"
+              className="w-full px-2.5 py-1.5 border rounded-lg bg-slate-50 font-mono text-xs"
+            />
+            <input
+              value={activeToken.name || ''}
+              onChange={(e) => setDestField('name', e.target.value)}
+              placeholder="3. Name"
+              className="w-full px-2.5 py-1.5 border rounded-lg bg-slate-50 text-xs"
+            />
+            <input
+              value={activeToken.mobile || ''}
+              onChange={(e) => setDestField('mobile', e.target.value)}
+              placeholder="4. Mobile Number"
+              className="w-full px-2.5 py-1.5 border rounded-lg bg-slate-50 text-xs"
+            />
+            <input
+              value={activeToken.city || ''}
+              onChange={(e) => setDestField('city', e.target.value)}
+              placeholder="5. City"
+              className="w-full px-2.5 py-1.5 border rounded-lg bg-slate-50 text-xs"
+            />
+            <input
+              value={activeToken.amount || ''}
+              onChange={(e) => setDestField('amount', e.target.value)}
+              placeholder="6. Amount"
+              className="w-full px-2.5 py-1.5 border rounded-lg bg-slate-50 text-xs"
+            />
+            <input
+              value={activeToken.remark || ''}
+              onChange={(e) => setDestField('remark', e.target.value)}
+              placeholder="7. Remark"
+              className="w-full px-2.5 py-1.5 border rounded-lg bg-slate-50 text-xs"
+            />
+          </div>
+        )}
+
+        {/* Token Image Picker (Staged cleanly for View / Edit / Save -> Send to Client) */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="px-3 py-1.5 rounded-lg gold-gradient text-navy-950 font-bold text-[11px] cursor-pointer inline-flex items-center gap-1 shadow-sm">
+            <span>🖼️ {draft.photoFile ? 'Change Token Image' : 'Upload DXB / Final Token Image'}</span>
+            <input type="file" accept="image/*" onChange={handleSelectDestPhoto} className="hidden" />
+          </label>
+          {(draft.photoFile || item.adminReceivedTokenPhotoName) && (
+            <span className="font-mono text-emerald-800 font-bold text-[11px] truncate">
+              ✔ {draft.photoFile ? `Staged: ${draft.photoFile.name}` : item.adminReceivedTokenPhotoName}
+            </span>
+          )}
+        </div>
+
+        {/* 3 Options: View, Edit, Save — and right below Save: Send to Client */}
+        <div className="p-2.5 rounded-xl bg-white border border-slate-200 space-y-2">
+          <div className="grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (draft.photoFile && draft.photoPreviewUrl) {
+                  onOpenPhotoModal({
+                    title: photoLabel,
+                    subtitle: draft.photoFile.name,
+                    location: getAdminOrderLocation(item),
+                    fileName: draft.photoFile.name,
+                    previewUrl: draft.photoPreviewUrl,
+                  });
+                } else if (item.adminReceivedTokenPhotoUrl) {
+                  onOpenPhotoModal({
+                    title: photoLabel,
+                    subtitle: 'Uploaded Token Image',
+                    location: getAdminOrderLocation(item),
+                    fileName: item.adminReceivedTokenPhotoName || 'token_image.png',
+                    previewUrl: item.adminReceivedTokenPhotoUrl,
+                  });
+                } else {
+                  onOpenTokenModal({ title: tokenTitle, token: activeToken });
+                }
+              }}
+              className="py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-navy-900 border border-slate-300 font-bold text-[11px]"
+            >
+              👁️ View
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (draft.photoFile && onPreviewImageUpload) {
+                  onPreviewImageUpload(photoLabel, draft.photoFile, (editedFile) => {
+                    setDestTokenUpdateDrafts((prev) => {
+                      const oldUrl = prev[draftKey]?.photoPreviewUrl;
+                      if (oldUrl) {
+                        try {
+                          URL.revokeObjectURL(oldUrl);
+                        } catch {}
+                      }
+                      return {
+                        ...prev,
+                        [draftKey]: {
+                          ...prev[draftKey],
+                          fields: prev[draftKey]?.fields || { ...dest },
+                          photoFile: editedFile,
+                          photoPreviewUrl: URL.createObjectURL(editedFile),
+                          saved: false,
+                        },
+                      };
+                    });
+                  });
+                } else {
+                  openDestEdit();
+                }
+              }}
+              className="py-1.5 px-2 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 font-bold text-[11px]"
+            >
+              ✏️ {draft.editing ? 'Done Edit' : 'Edit'}
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveDestUpdate}
+              className={`py-1.5 px-2 rounded-lg font-bold text-[11px] border ${
+                draft.saved
+                  ? 'bg-emerald-600 text-white border-emerald-700'
+                  : 'bg-blue-600 hover:bg-blue-700 text-white border-blue-700'
+              }`}
+            >
+              {draft.saved ? '✔ Saved' : '💾 Save'}
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={handleSendToClient}
+            className="w-full py-2 rounded-xl gold-gradient text-navy-950 font-extrabold text-xs shadow hover:brightness-105"
+          >
+            📤 Send to Client
+          </button>
+        </div>
+      </div>
+    );
   };
 
   const prefillFromOpenPool = (key, item, isBuy) => {
@@ -699,20 +998,46 @@ export function AdminPanel({
           <>
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
               {item.originToken && !editingOriginTokenIds[key] ? (
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">✔ SENT</span>
-                    <span className="font-bold text-navy-900">{tokenDirectionLabel}:</span>
-                    <span className="font-mono font-bold">{item.originToken.serial}</span>
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">✔ SENT TO CLIENT</span>
+                      <span className="font-bold text-navy-900">{tokenDirectionLabel}</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        onClick={() =>
+                          onOpenTokenModal({ title: `${tokenDirectionLabel} (${item.id})`, token: item.originToken })
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 font-bold"
+                      >
+                        👁️ View
+                      </button>
+                      <button
+                        onClick={() => setEditingOriginTokenIds((p) => ({ ...p, [key]: true }))}
+                        className="px-2.5 py-1 rounded-lg bg-amber-100 border border-amber-300 text-amber-950 font-bold"
+                      >
+                        ✏️ Edit
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="bg-white p-2.5 rounded-xl border border-slate-200 font-mono text-[11px] space-y-0.5 leading-relaxed text-slate-900">
+                    <div>1. Denomination: {item.originToken.denomination || '-'}</div>
+                    <div>2. Serial: {item.originToken.serial || '-'}</div>
+                    <div>3. Name: {item.originToken.name || '-'}</div>
+                    <div>4. Mobile number: {item.originToken.mobile || '-'}</div>
+                    <div>5. City: {item.originToken.city || '-'}</div>
+                    <div>6. Amount: {item.originToken.amount || '-'}</div>
+                    <div>7. Remark: {item.originToken.remark || '-'}</div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
                     <button
                       onClick={() =>
-                        onOpenTokenModal({ title: `${tokenDirectionLabel} (${item.id})`, token: item.originToken })
+                        copyTextToClipboard(format7FieldTokenText(item.originToken), tokenDirectionLabel, showToast)
                       }
-                      className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 font-bold"
+                      className="flex-1 py-1.5 px-3 rounded-lg bg-navy-900 text-gold-300 font-bold text-[11px]"
                     >
-                      View
+                      📋 Copy Token
                     </button>
                     <button
                       onClick={() =>
@@ -722,15 +1047,9 @@ export function AdminPanel({
                           showToast
                         )
                       }
-                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold"
+                      className="flex-1 py-1.5 px-3 rounded-lg bg-emerald-600 text-white font-bold text-[11px]"
                     >
-                      📲 Share via WhatsApp
-                    </button>
-                    <button
-                      onClick={() => setEditingOriginTokenIds((p) => ({ ...p, [key]: true }))}
-                      className="px-2.5 py-1 rounded-lg bg-navy-900 text-gold-300 font-bold"
-                    >
-                      Edit
+                      📲 Send Token to WhatsApp
                     </button>
                   </div>
                 </div>
@@ -795,17 +1114,53 @@ export function AdminPanel({
                       placeholder="7. Remark"
                       className="w-full px-3 py-1.5 border rounded-lg bg-white"
                     />
-                    <button
-                      onClick={async () => {
-                        const ok = isBuy
-                          ? await onIssueBuyToken(item.id, tokDraft)
-                          : await onIssueSellToken(item.id, tokDraft);
-                        if (ok) setEditingOriginTokenIds((p) => ({ ...p, [key]: false }));
-                      }}
-                      className="px-4 py-2 rounded-xl gold-gradient text-navy-950 font-bold"
-                    >
-                      Approve &amp; Issue Token to Client
-                    </button>
+                    <div className="space-y-1.5 pt-1">
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onOpenTokenModal({ title: `${tokenDirectionLabel} (${item.id})`, token: tokDraft })}
+                          className="py-1.5 px-2 rounded-lg bg-white border border-slate-300 text-navy-900 font-bold text-[11px]"
+                        >
+                          👁️ View
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setOriginSavedIds((p) => ({ ...p, [key]: false }))}
+                          className="py-1.5 px-2 rounded-lg bg-amber-100 border border-amber-300 text-amber-950 font-bold text-[11px]"
+                        >
+                          ✏️ Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOriginSavedIds((p) => ({ ...p, [key]: true }));
+                            showToast('💾 Token saved! Click "Send to Client" below.', 'success');
+                          }}
+                          className={`py-1.5 px-2 rounded-lg font-bold text-[11px] border ${
+                            originSavedIds[key]
+                              ? 'bg-emerald-600 text-white border-emerald-700'
+                              : 'bg-blue-600 hover:bg-blue-700 text-white border-blue-700'
+                          }`}
+                        >
+                          {originSavedIds[key] ? '✔ Saved' : '💾 Save'}
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = isBuy
+                            ? await onIssueBuyToken(item.id, tokDraft)
+                            : await onIssueSellToken(item.id, tokDraft);
+                          if (ok) {
+                            setEditingOriginTokenIds((p) => ({ ...p, [key]: false }));
+                            setOriginSavedIds((p) => ({ ...p, [key]: false }));
+                          }
+                        }}
+                        className="w-full py-2 rounded-xl gold-gradient text-navy-950 font-extrabold text-xs shadow"
+                      >
+                        📤 Send to Client
+                      </button>
+                    </div>
                   </div>
                 </>
               )}
@@ -885,60 +1240,19 @@ export function AdminPanel({
               <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
                 <div className="font-bold text-navy-900">Client Receiving Token ({destLabel}):</div>
                 {item.destinationToken ? (
-                  <>
-                    <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-2 rounded-lg border">
-                      <span className="font-mono font-bold truncate">
-                        {item.destinationToken.serial} ({item.destinationToken.name})
-                      </span>
-                      <button
-                        onClick={() =>
-                          onOpenTokenModal({
-                            title: `Client Receiving Token (${item.id})`,
-                            token: item.destinationToken,
-                          })
-                        }
-                        className="px-2.5 py-1 rounded bg-navy-900 text-gold-300 font-bold shrink-0"
-                      >
-                        View 7 Fields
-                      </button>
-                    </div>
-                    <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
-                      <label className="px-3 py-1.5 rounded-lg gold-gradient text-navy-950 font-bold text-[11px] cursor-pointer inline-flex items-center gap-1">
-                        <span>🖼️ Upload Token Image</span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={(e) =>
-                            stageAdminImage(`Admin Token Photo (${item.id})`, e, (f) =>
-                              isBuy ? onUploadBuyReceivedPhoto(item.id, f) : onUploadSellReceivedPhoto(item.id, f)
-                            )
-                          }
-                          className="hidden"
-                        />
-                      </label>
-                      {item.adminReceivedTokenPhotoName && (
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-mono text-emerald-800 font-bold text-[11px]">
-                            ✔ {item.adminReceivedTokenPhotoName}
-                          </span>
-                          <button
-                            onClick={() =>
-                              onOpenPhotoModal({
-                                title: `Uploaded Token Image (${item.id})`,
-                                subtitle: 'Uploaded by Admin Desk',
-                                location: getAdminOrderLocation(item),
-                                fileName: item.adminReceivedTokenPhotoName,
-                                previewUrl: item.adminReceivedTokenPhotoUrl,
-                              })
-                            }
-                            className="px-2 py-0.5 rounded bg-navy-900 text-gold-300 font-bold text-[10px]"
-                          >
-                            🔍 View
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </>
+                  renderClientReceivingTokenVerticalBox({
+                    draftKey: key,
+                    item,
+                    tokenTitle: `Client Receiving Token (${item.id})`,
+                    tokenLabel: `${destLabel} Token`,
+                    photoLabel: `Admin Token Photo (${item.id})`,
+                    onUpdateDestToken: isBuy ? onUpdateBuyDestToken : onUpdateSellDestToken,
+                    onUploadPhoto: isBuy ? onUploadBuyReceivedPhoto : onUploadSellReceivedPhoto,
+                    onAutoCompleted: (newStatus) => {
+                      if (newStatus === 'Completed Sale') setAedSaleFilter('Completed Sale');
+                      if (newStatus === 'Completed Purchase') setAedPurchaseFilter('Completed Purchase');
+                    },
+                  })
                 ) : (
                   <div className="text-slate-500">⏳ Client has not submitted receiving token yet.</div>
                 )}
@@ -2513,25 +2827,55 @@ export function AdminPanel({
                         <>
                           <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                             {item.originToken && !editingOriginTokenIds[dtKey] ? (
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex items-center gap-2">
-                                  <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">
-                                    ✔ SENT
-                                  </span>
-                                  <span className="font-bold text-navy-900">{item.fromCity} Token:</span>
-                                  <span className="font-mono font-bold">{item.originToken.serial}</span>
+                              <div className="space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2">
+                                    <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">
+                                      ✔ SENT TO CLIENT
+                                    </span>
+                                    <span className="font-bold text-navy-900">{item.fromCity} Token</span>
+                                  </div>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    <button
+                                      onClick={() =>
+                                        onOpenTokenModal({
+                                          title: `${item.fromCity} Origin Token (${item.id})`,
+                                          token: item.originToken,
+                                        })
+                                      }
+                                      className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 font-bold"
+                                    >
+                                      👁️ View
+                                    </button>
+                                    <button
+                                      onClick={() => setEditingOriginTokenIds((p) => ({ ...p, [dtKey]: true }))}
+                                      className="px-2.5 py-1 rounded-lg bg-amber-100 border border-amber-300 text-amber-950 font-bold"
+                                    >
+                                      ✏️ Edit
+                                    </button>
+                                  </div>
                                 </div>
-                                <div className="flex flex-wrap gap-1.5">
+                                <div className="bg-white p-2.5 rounded-xl border border-slate-200 font-mono text-[11px] space-y-0.5 leading-relaxed text-slate-900">
+                                  <div>1. Denomination: {item.originToken.denomination || '-'}</div>
+                                  <div>2. Serial: {item.originToken.serial || '-'}</div>
+                                  <div>3. Name: {item.originToken.name || '-'}</div>
+                                  <div>4. Mobile number: {item.originToken.mobile || '-'}</div>
+                                  <div>5. City: {item.originToken.city || '-'}</div>
+                                  <div>6. Amount: {item.originToken.amount || '-'}</div>
+                                  <div>7. Remark: {item.originToken.remark || '-'}</div>
+                                </div>
+                                <div className="flex flex-wrap gap-2">
                                   <button
                                     onClick={() =>
-                                      onOpenTokenModal({
-                                        title: `${item.fromCity} Origin Token (${item.id})`,
-                                        token: item.originToken,
-                                      })
+                                      copyTextToClipboard(
+                                        format7FieldTokenText(item.originToken),
+                                        `${item.fromCity} Token`,
+                                        showToast
+                                      )
                                     }
-                                    className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 font-bold"
+                                    className="flex-1 py-1.5 px-3 rounded-lg bg-navy-900 text-gold-300 font-bold text-[11px]"
                                   >
-                                    View
+                                    📋 Copy Token
                                   </button>
                                   <button
                                     onClick={() =>
@@ -2541,15 +2885,9 @@ export function AdminPanel({
                                         showToast
                                       )
                                     }
-                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold"
+                                    className="flex-1 py-1.5 px-3 rounded-lg bg-emerald-600 text-white font-bold text-[11px]"
                                   >
-                                    📲 Share via WhatsApp
-                                  </button>
-                                  <button
-                                    onClick={() => setEditingOriginTokenIds((p) => ({ ...p, [dtKey]: true }))}
-                                    className="px-2.5 py-1 rounded-lg bg-navy-900 text-gold-300 font-bold"
-                                  >
-                                    Edit
+                                    📲 Send Token to WhatsApp
                                   </button>
                                 </div>
                               </div>
@@ -2620,15 +2958,56 @@ export function AdminPanel({
                                     placeholder="7. Remark"
                                     className="w-full px-3 py-1.5 border rounded-lg bg-white"
                                   />
-                                  <button
-                                    onClick={async () => {
-                                      const ok = await onIssueDomesticToken(item.id, dtTok);
-                                      if (ok) setEditingOriginTokenIds((p) => ({ ...p, [dtKey]: false }));
-                                    }}
-                                    className="px-4 py-2 rounded-xl gold-gradient text-navy-950 font-bold"
-                                  >
-                                    Approve &amp; Issue Token to Client
-                                  </button>
+                                  <div className="space-y-1.5 pt-1">
+                                    <div className="grid grid-cols-3 gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onOpenTokenModal({
+                                            title: `${item.fromCity} Origin Token (${item.id})`,
+                                            token: dtTok,
+                                          })
+                                        }
+                                        className="py-1.5 px-2 rounded-lg bg-white border border-slate-300 text-navy-900 font-bold text-[11px]"
+                                      >
+                                        👁️ View
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setOriginSavedIds((p) => ({ ...p, [dtKey]: false }))}
+                                        className="py-1.5 px-2 rounded-lg bg-amber-100 border border-amber-300 text-amber-950 font-bold text-[11px]"
+                                      >
+                                        ✏️ Edit
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOriginSavedIds((p) => ({ ...p, [dtKey]: true }));
+                                          showToast('💾 Token saved! Click "Send to Client" below.', 'success');
+                                        }}
+                                        className={`py-1.5 px-2 rounded-lg font-bold text-[11px] border ${
+                                          originSavedIds[dtKey]
+                                            ? 'bg-emerald-600 text-white border-emerald-700'
+                                            : 'bg-blue-600 hover:bg-blue-700 text-white border-blue-700'
+                                        }`}
+                                      >
+                                        {originSavedIds[dtKey] ? '✔ Saved' : '💾 Save'}
+                                      </button>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        const ok = await onIssueDomesticToken(item.id, dtTok);
+                                        if (ok) {
+                                          setEditingOriginTokenIds((p) => ({ ...p, [dtKey]: false }));
+                                          setOriginSavedIds((p) => ({ ...p, [dtKey]: false }));
+                                        }
+                                      }}
+                                      className="w-full py-2 rounded-xl gold-gradient text-navy-950 font-extrabold text-xs shadow"
+                                    >
+                                      📤 Send to Client
+                                    </button>
+                                  </div>
                                 </div>
                               </>
                             )}
@@ -2706,60 +3085,15 @@ export function AdminPanel({
                             <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
                               <div className="font-bold text-navy-900">Client {item.toCity} Receiver Token:</div>
                               {item.destinationToken ? (
-                                <>
-                                  <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-2 rounded-lg border">
-                                    <span className="font-mono font-bold truncate">
-                                      {item.destinationToken.serial} ({item.destinationToken.name})
-                                    </span>
-                                    <button
-                                      onClick={() =>
-                                        onOpenTokenModal({
-                                          title: `${item.toCity} Receiver Token (${item.id})`,
-                                          token: item.destinationToken,
-                                        })
-                                      }
-                                      className="px-2.5 py-1 rounded bg-navy-900 text-gold-300 font-bold shrink-0"
-                                    >
-                                      View 7 Fields
-                                    </button>
-                                  </div>
-                                  <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
-                                    <label className="px-3 py-1.5 rounded-lg gold-gradient text-navy-950 font-bold text-[11px] cursor-pointer inline-flex items-center gap-1">
-                                      <span>🖼️ Upload Token Image</span>
-                                      <input
-                                        type="file"
-                                        accept="image/*"
-                                        onChange={(e) =>
-                                          stageAdminImage(`Uploaded Token Image (${item.id})`, e, (f) =>
-                                            onUploadDomesticReceivedPhoto(item.id, f)
-                                          )
-                                        }
-                                        className="hidden"
-                                      />
-                                    </label>
-                                    {item.adminReceivedTokenPhotoName && (
-                                      <div className="flex items-center gap-1.5">
-                                        <span className="font-mono text-emerald-800 font-bold text-[11px]">
-                                          ✔ {item.adminReceivedTokenPhotoName}
-                                        </span>
-                                        <button
-                                          onClick={() =>
-                                            onOpenPhotoModal({
-                                              title: `Uploaded Token Image (${item.id})`,
-                                              subtitle: 'Uploaded by Admin Desk',
-                                              location: getAdminOrderLocation(item),
-                                              fileName: item.adminReceivedTokenPhotoName,
-                                              previewUrl: item.adminReceivedTokenPhotoUrl,
-                                            })
-                                          }
-                                          className="px-2 py-0.5 rounded bg-navy-900 text-gold-300 font-bold text-[10px]"
-                                        >
-                                          🔍 View
-                                        </button>
-                                      </div>
-                                    )}
-                                  </div>
-                                </>
+                                renderClientReceivingTokenVerticalBox({
+                                  draftKey: dtKey,
+                                  item,
+                                  tokenTitle: `${item.toCity} Receiver Token (${item.id})`,
+                                  tokenLabel: `${item.toCity} Receiver Token`,
+                                  photoLabel: `Uploaded Token Image (${item.id})`,
+                                  onUpdateDestToken: onUpdateDomesticDestToken,
+                                  onUploadPhoto: onUploadDomesticReceivedPhoto,
+                                })
                               ) : (
                                 <div className="text-slate-500">
                                   ⏳ Client has not submitted {item.toCity} receiver token yet.

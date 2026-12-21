@@ -520,6 +520,9 @@ class TestSSTWBackend(unittest.TestCase):
         ]
         self.store["clients"][0]["first_login_completed"] = True
 
+        async def fake_upload(file, prefix):
+            return (file.filename or "file.png", f"https://example.test/{prefix}/{file.filename or 'file.png'}")
+
         with (
             patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
             patch("app.auth.get_supabase", return_value=self.fake_sb),
@@ -527,6 +530,8 @@ class TestSSTWBackend(unittest.TestCase):
             patch("app.routers.client.get_supabase", return_value=self.fake_sb),
             patch("app.routers.public.get_supabase", return_value=self.fake_sb),
             patch("app.utils.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.upload_file_to_storage", side_effect=fake_upload),
+            patch("app.routers.admin.upload_file_to_storage", side_effect=fake_upload),
             patch("app.utils.now_ist", return_value=datetime(2026, 12, 21, 14, 0, tzinfo=ZoneInfo("Asia/Kolkata"))),
         ):
             adm = self.client.post("/api/auth/admin/login", json={"username": "admin", "password": "Admin@123"}).json()
@@ -668,6 +673,9 @@ class TestSSTWBackend(unittest.TestCase):
         ]
         self.store["clients"][0]["first_login_completed"] = True
 
+        async def fake_upload(file, prefix):
+            return (file.filename or "file.png", f"https://example.test/{prefix}/{file.filename or 'file.png'}")
+
         with (
             patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
             patch("app.auth.get_supabase", return_value=self.fake_sb),
@@ -675,6 +683,8 @@ class TestSSTWBackend(unittest.TestCase):
             patch("app.routers.client.get_supabase", return_value=self.fake_sb),
             patch("app.routers.public.get_supabase", return_value=self.fake_sb),
             patch("app.utils.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.upload_file_to_storage", side_effect=fake_upload),
+            patch("app.routers.admin.upload_file_to_storage", side_effect=fake_upload),
             patch("app.utils.now_ist", return_value=datetime(2026, 12, 21, 14, 0, tzinfo=ZoneInfo("Asia/Kolkata"))),
         ):
             adm = self.client.post("/api/auth/admin/login", json={"username": "admin", "password": "Admin@123"}).json()
@@ -723,6 +733,41 @@ class TestSSTWBackend(unittest.TestCase):
             issued_ord = iss.json()["order"]
             self.assertEqual(issued_ord["originToken"]["amount"], "₹ 2,51,500.00")
             self.assertIn("6. Amount: ₹ 2,51,500.00", issued_ord["tokenSummary"])
+
+            # Client submits paid token receipt & parallel DXB destination token -> Admin verifies -> Admin updates dest token & uploads DXB token image -> auto-moves to Completed Sale
+            rcp = self.client.post(
+                f"/api/client/buy-orders/{order_id}/receipt",
+                headers=ch,
+                files={"file": ("paid_inr.png", b"PNGDATA", "image/png")},
+            )
+            self.assertEqual(rcp.status_code, 200)
+            dest = self.client.post(
+                f"/api/client/buy-orders/{order_id}/destination-token",
+                headers=ch,
+                json={"denomination": "10 AED", "serial": "DXB-101", "name": "Ali", "mobile": "971500000", "city": "Dubai", "amount": "10000 AED", "remark": "Desk"},
+            )
+            self.assertEqual(dest.status_code, 200)
+            conf = self.client.post(f"/api/admin/buy-orders/{order_id}/confirm-payment", headers=ah)
+            self.assertEqual(conf.status_code, 200)
+            self.assertTrue(conf.json()["order"]["paymentConfirmedByAdmin"])
+
+            upd_dest = self.client.post(
+                f"/api/admin/buy-orders/{order_id}/update-destination-token",
+                headers=ah,
+                json={"denomination": "10 AED", "serial": "DXB-101-VERIFIED", "name": "Ali", "mobile": "971500000", "city": "Dubai", "amount": "10000 AED", "remark": "Verified"},
+            )
+            self.assertEqual(upd_dest.status_code, 200)
+            self.assertEqual(upd_dest.json()["order"]["destinationToken"]["serial"], "DXB-101-VERIFIED")
+
+            dxb_up = self.client.post(
+                f"/api/admin/buy-orders/{order_id}/received-token-photo",
+                headers=ah,
+                files={"file": ("dxb_final_token.png", b"DXBDATA", "image/png")},
+            )
+            self.assertEqual(dxb_up.status_code, 200)
+            completed_ord = dxb_up.json()["order"]
+            self.assertEqual(completed_ord["status"], "Completed Sale")
+            self.assertTrue(completed_ord["deliveryScreenshotUploaded"])
 
 
 if __name__ == "__main__":
