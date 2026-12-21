@@ -65,6 +65,7 @@ export function ClientPortal({
   const setActiveView = (view) => {
     sessionStorage.setItem('sstt_client_view', view);
     setOpenSlabActionByProduct({});
+    setExpandedDtIds({});
     setActiveViewState(view);
   };
   const navigateTo = (view, productId = null) => {
@@ -97,6 +98,7 @@ export function ClientPortal({
   const [dtTo, setDtTo] = useState('');
   const [dtAmount, setDtAmount] = useState('');
   const [dtWeight, setDtWeight] = useState('');
+  const [expandedDtIds, setExpandedDtIds] = useState({});
 
   // Section 7.3: Auto minimize/maximize state for Admin Notice & Conversation
   const [minimizedPanels, setMinimizedPanels] = useState({});
@@ -2405,17 +2407,45 @@ export function ClientPortal({
                   {domesticTransfers.map((dt) => {
                     const key = `dt-${dt.id}`;
                     const destForm = destTokenForms[key] || { city: dt.toCity };
+                    const isDtOpen = Boolean(expandedDtIds[dt.id]);
                     return (
                       <div key={dt.id} className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3 text-xs">
-                        <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-2">
-                          <div>
+                        <div className={`flex flex-wrap justify-between items-center gap-2 ${isDtOpen ? 'border-b pb-2' : ''}`}>
+                          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                             <span className="font-mono font-bold px-2 py-0.5 rounded bg-navy-900 text-gold-300">{dt.id}</span>
-                            <strong className="text-sm text-navy-900 ml-1">
+                            <strong className="text-sm text-navy-900 ml-0.5">
                               {dt.fromCity} → {dt.toCity}
                             </strong>
+                            {!isDtOpen && dt.amountInr > 0 && (
+                              <span className="text-[11px] font-semibold text-emerald-700 ml-1">
+                                • {formatINR(dt.amountInr)}
+                              </span>
+                            )}
+                            {!isDtOpen && dt.weightKg && (
+                              <span className="text-[11px] font-semibold text-amber-800 ml-1">
+                                • {dt.weightKg} kg
+                              </span>
+                            )}
                           </div>
-                          <span className="px-2.5 py-0.5 rounded-full bg-gold-300/40 text-navy-900 font-bold">{dt.status}</span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setExpandedDtIds((prev) => ({ ...prev, [dt.id]: !isDtOpen }))}
+                              className={`px-3 py-1 rounded-xl text-[11px] font-bold border transition inline-flex items-center gap-1 ${
+                                isDtOpen
+                                  ? 'bg-navy-900 text-gold-300 border-navy-900'
+                                  : 'bg-slate-50 hover:bg-slate-100 text-navy-900 border-slate-300'
+                              }`}
+                            >
+                              <span>View</span>
+                              <span>{isDtOpen ? '▲' : '▼'}</span>
+                            </button>
+                            <span className="px-2.5 py-0.5 rounded-full bg-gold-300/40 text-navy-900 font-bold">{dt.status}</span>
+                          </div>
                         </div>
+
+                        {isDtOpen && (
+                          <>
                         <div className="flex flex-wrap gap-3 text-slate-700">
                           {dt.amountInr > 0 && (
                             <span>
@@ -2811,6 +2841,8 @@ export function ClientPortal({
                               </button>
                             </div>
                           </div>
+                        )}
+                          </>
                         )}
                       </div>
                     );
