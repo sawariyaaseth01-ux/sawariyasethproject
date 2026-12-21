@@ -49,6 +49,37 @@ export function format7FieldTokenText(tok) {
   return `1. Denomination: ${tok.denomination || '-'}\n2. Serial: ${tok.serial || '-'}\n3. Name: ${tok.name || '-'}\n4. Mobile number: ${tok.mobile || '-'}\n5. City: ${tok.city || '-'}\n6. Amount: ${tok.amount || '-'}\n7. Remark: ${tok.remark || '-'}`;
 }
 
+export function getVerticalTokenText(ord) {
+  if (!ord) return '';
+  if (ord.originToken && typeof ord.originToken === 'object') {
+    return format7FieldTokenText(ord.originToken);
+  }
+  const raw = String(ord.tokenSummary || '').trim();
+  if (!raw) return '';
+  if (raw.includes('\n')) return raw;
+  if (raw.includes('|')) {
+    const parts = raw.split('|').map((s) => s.trim()).filter(Boolean);
+    if (parts.length >= 4 && /^Serial:/i.test(parts[0])) {
+      const serial = parts[0].replace(/^Serial:\s*/i, '').trim() || '-';
+      const denomination = parts[1] || '-';
+      const holderRaw = parts[2].replace(/^Holder:\s*/i, '').trim();
+      const holderMatch = holderRaw.match(/^(.*?)\s*\(([^)]*)\)$/);
+      const name = holderMatch ? holderMatch[1].trim() || '-' : holderRaw || '-';
+      const mobile = holderMatch ? holderMatch[2].trim() || '-' : '-';
+      const city = parts[3] || '-';
+      return [
+        `1. Denomination: ${denomination}`,
+        `2. Serial: ${serial}`,
+        `3. Name: ${name}`,
+        `4. Mobile number: ${mobile}`,
+        `5. City: ${city}`,
+      ].join('\n');
+    }
+    return parts.join('\n');
+  }
+  return raw;
+}
+
 export function copyTextToClipboard(text, label = 'Details', showToast) {
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(text).then(

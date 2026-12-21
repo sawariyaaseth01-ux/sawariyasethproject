@@ -8,6 +8,7 @@ import {
   formatWeightKg,
   getChargesTotalBreakdown,
   getSlabEffectiveRate,
+  getVerticalTokenText,
   shareTokenOrProofViaWhatsApp,
   shareTokenTextViaWhatsApp,
   splitConversationStages,
@@ -2876,8 +2877,11 @@ export function AdminPanel({
                     </div>
                   </div>
                   <div className="space-y-1.5">
-                    <div>
-                      <strong>Issued Token:</strong> <span className="font-mono">{ord.tokenSummary}</span>
+                    <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 space-y-1">
+                      <strong>Issued Token:</strong>
+                      <div className="font-mono whitespace-pre-line text-slate-800 leading-relaxed">
+                        {getVerticalTokenText(ord)}
+                      </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <strong>Client Paid Token Receipt:</strong>

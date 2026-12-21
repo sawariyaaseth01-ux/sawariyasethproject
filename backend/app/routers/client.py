@@ -323,9 +323,23 @@ def create_buy_order(body: BuyOrderCreateRequest, client: dict = Depends(get_cur
     open_tok = tok_res.data[0]
     sb.table("tokens").update({"status": "Assigned", "returned_star": False}).eq("id", open_tok["id"]).execute()
 
+    origin_tok = {
+        "denomination": open_tok.get("denomination") or "-",
+        "serial": open_tok.get("serial_number") or "-",
+        "name": open_tok.get("holder_name") or "-",
+        "mobile": open_tok.get("mobile") or "-",
+        "city": open_tok.get("city") or "-",
+        "amount": open_tok.get("amount") or "-",
+        "remark": open_tok.get("remarks") or "-",
+    }
     token_summary = (
-        f"Serial: {open_tok['serial_number']} | {open_tok['denomination']} | "
-        f"Holder: {open_tok['holder_name']} ({open_tok['mobile']}) | {open_tok['city']}"
+        f"1. Denomination: {origin_tok['denomination']}\n"
+        f"2. Serial: {origin_tok['serial']}\n"
+        f"3. Name: {origin_tok['name']}\n"
+        f"4. Mobile number: {origin_tok['mobile']}\n"
+        f"5. City: {origin_tok['city']}\n"
+        f"6. Amount: {origin_tok['amount']}\n"
+        f"7. Remark: {origin_tok['remark']}"
     )
     row = {
         "id": order_id,
@@ -339,6 +353,7 @@ def create_buy_order(body: BuyOrderCreateRequest, client: dict = Depends(get_cur
         "total_amount": total_amount,
         "token_id": open_tok["id"],
         "token_summary": token_summary,
+        "origin_token": origin_tok,
         "status": "Unsettled Sale",
         "unread_by_admin": True,
         "created_at_label": created_label,

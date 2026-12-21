@@ -8,6 +8,7 @@ import {
   formatWeightKg,
   getChargesTotalBreakdown,
   getSlabEffectiveRate,
+  getVerticalTokenText,
   shareTokenOrProofViaWhatsApp,
   shareTokenTextViaWhatsApp,
   splitConversationStages,
@@ -687,21 +688,25 @@ export function ClientPortal({
               <h3 className="text-xs font-bold uppercase tracking-wider text-navy-800 mb-2">
                 BUY RATE SLABS (DISPLAY ONLY)
               </h3>
-              <div className="overflow-x-auto rounded-xl border border-slate-200">
-                <table className="w-full text-left text-xs">
+              <div className="overflow-x-auto rounded-xl border border-slate-300">
+                <table className="w-full table-fixed border-collapse text-xs">
                   <thead className="bg-navy-900 text-gold-300">
                     <tr>
-                      <th className="px-3 py-2">Slab</th>
-                      <th className="px-3 py-2">Quantity Range</th>
-                      <th className="px-3 py-2">Rate (₹)</th>
+                      <th className="w-[26%] px-3 py-2.5 text-left border-b border-r border-navy-700">Slab</th>
+                      <th className="w-[44%] px-3 py-2.5 text-center border-b border-r border-navy-700">Quantity Range</th>
+                      <th className="w-[30%] px-3 py-2.5 text-right border-b border-navy-700">Rate (₹)</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody>
                     {prod.buySlabs.map((s) => (
-                      <tr key={s.id} className="hover:bg-slate-50">
-                        <td className="px-3 py-2 font-bold text-navy-900">{s.label}</td>
-                        <td className="px-3 py-2">{s.rangeText}</td>
-                        <td className="px-3 py-2 font-mono font-bold text-emerald-700">
+                      <tr key={s.id} className="even:bg-slate-50/70 hover:bg-slate-100/70">
+                        <td className="px-3 py-2 text-left font-bold text-navy-900 border-b border-r border-slate-300">
+                          {s.label}
+                        </td>
+                        <td className="px-3 py-2 text-center text-slate-700 border-b border-r border-slate-300">
+                          {s.rangeText}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums font-bold text-emerald-700 border-b border-slate-300">
                           ₹{getSlabEffectiveRate(prod, s, false).toFixed(2)}
                         </td>
                       </tr>
@@ -795,21 +800,25 @@ export function ClientPortal({
             <h3 className="text-xs font-bold uppercase tracking-wider text-navy-800">
               PURCHASE / CLIENT SELL RATES (DISPLAY ONLY)
             </h3>
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full text-left text-xs">
+            <div className="overflow-x-auto rounded-xl border border-slate-300">
+              <table className="w-full table-fixed border-collapse text-xs">
                 <thead className="bg-navy-800 text-white">
                   <tr>
-                    <th className="px-3 py-2">Slab</th>
-                    <th className="px-3 py-2">Quantity Range</th>
-                    <th className="px-3 py-2">Our Buying Rate (₹)</th>
+                    <th className="w-[26%] px-3 py-2.5 text-left border-b border-r border-navy-700">Slab</th>
+                    <th className="w-[44%] px-3 py-2.5 text-center border-b border-r border-navy-700">Quantity Range</th>
+                    <th className="w-[30%] px-3 py-2.5 text-right border-b border-navy-700">Our Buying Rate (₹)</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody>
                   {prod.sellSlabs.map((s) => (
-                    <tr key={s.id}>
-                      <td className="px-3 py-2 font-bold">{s.label}</td>
-                      <td className="px-3 py-2">{s.rangeText}</td>
-                      <td className="px-3 py-2 font-mono font-bold text-navy-900">
+                    <tr key={s.id} className="even:bg-slate-50/70 hover:bg-slate-100/70">
+                      <td className="px-3 py-2 text-left font-bold text-navy-900 border-b border-r border-slate-300">
+                        {s.label}
+                      </td>
+                      <td className="px-3 py-2 text-center text-slate-700 border-b border-r border-slate-300">
+                        {s.rangeText}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums font-bold text-navy-900 border-b border-slate-300">
                         ₹{getSlabEffectiveRate(prod, s, true).toFixed(2)}
                       </td>
                     </tr>
@@ -2066,33 +2075,43 @@ export function ClientPortal({
                             </div>
                             {isTxOpen && (
                               <>
-                            <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 flex flex-wrap justify-between items-center gap-2">
-                              <span className="font-mono text-slate-800">{ord.tokenSummary}</span>
-                              <div className="flex flex-wrap gap-1.5">
-                                <button
-                                  onClick={() => copyTextToClipboard(ord.tokenSummary, 'Token Details', showToast)}
-                                  className="px-2.5 py-1 rounded-lg bg-navy-900 text-gold-300 font-bold text-[11px]"
-                                >
-                                  📋 Copy Token
-                                </button>
-                                <button
-                                  onClick={() =>
-                                    shareTokenTextViaWhatsApp(ord.tokenSummary, `Payment Token (${ord.id})`, showToast)
-                                  }
-                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold text-[11px]"
-                                >
-                                  📲 Share via WhatsApp
-                                </button>
-                                {!ord.paymentReceiptUploaded && onCancelBuyOrder && (
-                                  <button
-                                    onClick={() => onCancelBuyOrder(ord.id)}
-                                    className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px]"
-                                  >
-                                    ❌ Cancel Purchase
-                                  </button>
-                                )}
-                              </div>
-                            </div>
+                            {(() => {
+                              const verticalToken = getVerticalTokenText(ord);
+                              return (
+                                <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2.5">
+                                  <div className="space-y-1">
+                                    <div className="font-bold text-navy-900">Admin Token Details:</div>
+                                    <div className="font-mono text-slate-800 whitespace-pre-line leading-relaxed">
+                                      {verticalToken}
+                                    </div>
+                                  </div>
+                                  <div className="flex flex-wrap gap-1.5 shrink-0">
+                                    <button
+                                      onClick={() => copyTextToClipboard(verticalToken, 'Token Details', showToast)}
+                                      className="px-2.5 py-1 rounded-lg bg-navy-900 text-gold-300 font-bold text-[11px]"
+                                    >
+                                      📋 Copy Token
+                                    </button>
+                                    <button
+                                      onClick={() =>
+                                        shareTokenTextViaWhatsApp(verticalToken, `Payment Token (${ord.id})`, showToast)
+                                      }
+                                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold text-[11px]"
+                                    >
+                                      📲 Share via WhatsApp
+                                    </button>
+                                    {!ord.paymentReceiptUploaded && onCancelBuyOrder && (
+                                      <button
+                                        onClick={() => onCancelBuyOrder(ord.id)}
+                                        className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px]"
+                                      >
+                                        ❌ Cancel Purchase
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })()}
 
                             <OrderChatBox
                               title="💬 Chat with Admin (About Generated Token)"
@@ -2360,33 +2379,43 @@ export function ClientPortal({
                             </div>
                             {isTxOpen && (
                               <>
-                            <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 flex flex-wrap justify-between items-center gap-2">
-                              <span className="font-mono text-slate-800">{ord.tokenSummary}</span>
-                              <div className="flex flex-wrap gap-1.5">
-                                <button
-                                  onClick={() => copyTextToClipboard(ord.tokenSummary, 'Token Details', showToast)}
-                                  className="px-2.5 py-1 rounded-lg bg-navy-900 text-gold-300 font-bold text-[11px]"
-                                >
-                                  📋 Copy Token
-                                </button>
-                                <button
-                                  onClick={() =>
-                                    shareTokenTextViaWhatsApp(ord.tokenSummary, `Payment Token (${ord.id})`, showToast)
-                                  }
-                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold text-[11px]"
-                                >
-                                  📲 Share via WhatsApp
-                                </button>
-                                {!ord.paymentReceiptUploaded && onCancelBuyOrder && (
-                                  <button
-                                    onClick={() => onCancelBuyOrder(ord.id)}
-                                    className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px]"
-                                  >
-                                    ❌ Cancel Purchase
-                                  </button>
-                                )}
-                              </div>
-                            </div>
+                            {(() => {
+                              const verticalToken = getVerticalTokenText(ord);
+                              return (
+                                <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2.5">
+                                  <div className="space-y-1">
+                                    <div className="font-bold text-navy-900">Admin Token Details:</div>
+                                    <div className="font-mono text-slate-800 whitespace-pre-line leading-relaxed">
+                                      {verticalToken}
+                                    </div>
+                                  </div>
+                                  <div className="flex flex-wrap gap-1.5 shrink-0">
+                                    <button
+                                      onClick={() => copyTextToClipboard(verticalToken, 'Token Details', showToast)}
+                                      className="px-2.5 py-1 rounded-lg bg-navy-900 text-gold-300 font-bold text-[11px]"
+                                    >
+                                      📋 Copy Token
+                                    </button>
+                                    <button
+                                      onClick={() =>
+                                        shareTokenTextViaWhatsApp(verticalToken, `Payment Token (${ord.id})`, showToast)
+                                      }
+                                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold text-[11px]"
+                                    >
+                                      📲 Share via WhatsApp
+                                    </button>
+                                    {!ord.paymentReceiptUploaded && onCancelBuyOrder && (
+                                      <button
+                                        onClick={() => onCancelBuyOrder(ord.id)}
+                                        className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px]"
+                                      >
+                                        ❌ Cancel Purchase
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })()}
 
                             <OrderChatBox
                               title="💬 Chat with Admin (About Generated Token)"
@@ -3521,15 +3550,18 @@ export function ClientPortal({
       <ModalShell open={Boolean(issuedTokenModal)} onClose={() => setIssuedTokenModal(null)}>
         {issuedTokenModal && (() => {
           const liveOrd = buyOrders.find((o) => o.id === issuedTokenModal.id) || issuedTokenModal;
+          const verticalToken = getVerticalTokenText(liveOrd);
           return (
             <div className="space-y-4">
               <div className="bg-navy-900 text-white p-4 rounded-xl border border-gold-500/40">
                 <div className="text-xs text-gold-300 font-bold uppercase">Payment Token Issued</div>
                 <div className="text-lg font-extrabold mt-0.5">Payable: {formatINR(liveOrd.totalAmount)}</div>
               </div>
-              <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs space-y-1">
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs space-y-1.5">
                 <div className="font-bold text-navy-900">Admin Token Details:</div>
-                <div className="font-mono text-slate-800">{liveOrd.tokenSummary}</div>
+                <div className="font-mono text-slate-800 whitespace-pre-line leading-relaxed">
+                  {verticalToken}
+                </div>
               </div>
 
               <OrderChatBox
@@ -3545,7 +3577,7 @@ export function ClientPortal({
 
               <div className="flex flex-wrap gap-2">
                 <button
-                  onClick={() => copyTextToClipboard(liveOrd.tokenSummary, 'Token Details', showToast)}
+                  onClick={() => copyTextToClipboard(verticalToken, 'Token Details', showToast)}
                   className="flex-1 py-2.5 rounded-xl bg-navy-900 text-gold-300 font-bold text-xs"
                 >
                   📋 Copy Token Details
@@ -3553,7 +3585,7 @@ export function ClientPortal({
                 <button
                   onClick={() =>
                     shareTokenTextViaWhatsApp(
-                      liveOrd.tokenSummary,
+                      verticalToken,
                       `Payment Token (${liveOrd.id})`,
                       showToast
                     )
@@ -3570,7 +3602,7 @@ export function ClientPortal({
                     }}
                     className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow"
                   >
-                    ❌ Cancel Purchase (Return Token to Saved Pool)
+                    ❌ Cancel Purchase
                   </button>
                 )}
                 <button
@@ -3580,7 +3612,7 @@ export function ClientPortal({
                   }}
                   className="w-full py-2.5 rounded-xl gold-gradient text-navy-950 font-bold text-xs"
                 >
-                  Move to Pending / Unsettled →
+                  Move This Purchase to Pending Purchase →
                 </button>
               </div>
             </div>
