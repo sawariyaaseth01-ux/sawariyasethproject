@@ -1069,20 +1069,6 @@ export default function App() {
               (r) => upsertById(setBuyOrders, r.order)
             )
           }
-          onUploadBuyReceivedPhoto={(id, file) =>
-            wrapAction(
-              () => api.adminUploadBuyReceivedPhoto(id, file),
-              `✅ Token image sent! If payment was confirmed, ${id} moved to Completed.`,
-              (r) => upsertById(setBuyOrders, r.order)
-            )
-          }
-          onIntimateBuyOffice={(id) =>
-            wrapAction(
-              () => api.adminIntimateBuyOffice(id),
-              `📞 Counter office intimated for ${id}!`,
-              (r) => upsertById(setBuyOrders, r.order)
-            )
-          }
           onReplySellOrder={(id, payload) =>
             wrapAction(
               () => api.adminReplySellOrder(id, payload),
@@ -1123,20 +1109,6 @@ export default function App() {
             wrapAction(
               () => api.adminConfirmSellReceipt(id),
               `✔ Token image payment confirmed for ${id}!`,
-              (r) => upsertById(setSellOrders, r.order)
-            )
-          }
-          onUploadSellReceivedPhoto={(id, file) =>
-            wrapAction(
-              () => api.adminUploadSellReceivedPhoto(id, file),
-              `✅ Token image sent! If payment was confirmed, ${id} moved to Completed.`,
-              (r) => upsertById(setSellOrders, r.order)
-            )
-          }
-          onIntimateSellOffice={(id) =>
-            wrapAction(
-              () => api.adminIntimateSellOffice(id),
-              `📞 Counter office intimated for ${id}!`,
               (r) => upsertById(setSellOrders, r.order)
             )
           }
@@ -1194,20 +1166,6 @@ export default function App() {
             wrapAction(
               () => api.adminConfirmDomesticReceipt(id),
               `✔ Origin payment confirmed for ${id}!`,
-              (r) => upsertById(setDomesticTransfers, r.transfer)
-            )
-          }
-          onUploadDomesticReceivedPhoto={(id, file) =>
-            wrapAction(
-              () => api.adminUploadDomesticReceivedPhoto(id, file),
-              `✅ Token image sent! If payment was confirmed, ${id} moved to Completed.`,
-              (r) => upsertById(setDomesticTransfers, r.transfer)
-            )
-          }
-          onIntimateDomesticOffice={(id) =>
-            wrapAction(
-              () => api.adminIntimateDomesticOffice(id),
-              `📞 Destination office intimated for ${id}!`,
               (r) => upsertById(setDomesticTransfers, r.transfer)
             )
           }

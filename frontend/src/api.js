@@ -176,12 +176,6 @@ export const api = {
     request(`/api/admin/buy-orders/${orderId}/issue-token`, { method: 'POST', body: JSON.stringify(token) }),
   adminUpdateBuyDestToken: (orderId, token) =>
     request(`/api/admin/buy-orders/${orderId}/update-destination-token`, { method: 'POST', body: JSON.stringify(token) }),
-  adminUploadBuyReceivedPhoto: (orderId, file) => {
-    const fd = new FormData();
-    fd.append('file', file);
-    return request(`/api/admin/buy-orders/${orderId}/received-token-photo`, { method: 'POST', body: fd });
-  },
-  adminIntimateBuyOffice: (orderId) => request(`/api/admin/buy-orders/${orderId}/intimate-office`, { method: 'POST' }),
 
   adminReplySellOrder: (sellId, payload) =>
     request(`/api/admin/sell-orders/${sellId}/reply`, { method: 'POST', body: JSON.stringify(payload) }),
@@ -193,12 +187,6 @@ export const api = {
   adminConfirmSellReceipt: (sellId) => request(`/api/admin/sell-orders/${sellId}/confirm-receipt`, { method: 'POST' }),
   adminSendSellBankDetails: (sellId) =>
     request(`/api/admin/sell-orders/${sellId}/send-bank-details`, { method: 'POST' }),
-  adminUploadSellReceivedPhoto: (sellId, file) => {
-    const fd = new FormData();
-    fd.append('file', file);
-    return request(`/api/admin/sell-orders/${sellId}/received-token-photo`, { method: 'POST', body: fd });
-  },
-  adminIntimateSellOffice: (sellId) => request(`/api/admin/sell-orders/${sellId}/intimate-office`, { method: 'POST' }),
   adminCompleteSellOrder: (sellId, file) => {
     const fd = new FormData();
     if (file) fd.append('file', file);
@@ -218,13 +206,6 @@ export const api = {
     request(`/api/admin/domestic-transfers/${dtId}/update-destination-token`, { method: 'POST', body: JSON.stringify(token) }),
   adminConfirmDomesticReceipt: (dtId) =>
     request(`/api/admin/domestic-transfers/${dtId}/confirm-receipt`, { method: 'POST' }),
-  adminUploadDomesticReceivedPhoto: (dtId, file) => {
-    const fd = new FormData();
-    fd.append('file', file);
-    return request(`/api/admin/domestic-transfers/${dtId}/received-token-photo`, { method: 'POST', body: fd });
-  },
-  adminIntimateDomesticOffice: (dtId) =>
-    request(`/api/admin/domestic-transfers/${dtId}/intimate-office`, { method: 'POST' }),
   adminCompleteDomesticTransfer: (dtId, file) => {
     const fd = new FormData();
     if (file) fd.append('file', file);

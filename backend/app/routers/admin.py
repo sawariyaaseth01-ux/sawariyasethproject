@@ -714,28 +714,6 @@ def admin_update_buy_destination_token(order_id: str, body: SevenFieldToken):
     return {"order": serialize_buy_order(ord_row)}
 
 
-@router.post("/buy-orders/{order_id}/intimate-office")
-def intimate_buy_office(order_id: str):
-    sb = get_supabase()
-    res = sb.table("buy_orders").update({"office_intimated": True}).eq("id", order_id).execute()
-    if not res.data:
-        raise HTTPException(status_code=404, detail="Order not found.")
-    ord_row = res.data[0]
-    record_activity_notification(
-        sb,
-        target_role="client",
-        client_id=ord_row["client_id"],
-        client_name=ord_row["client_name"],
-        event_type="accepted",
-        category="buy",
-        ref_id=order_id,
-        target_view="unsettled",
-        title=f"📞 Destination Office Intimated ({order_id})",
-        message=f"Admin has intimated destination office to process {order_id}.",
-    )
-    return {"order": serialize_buy_order(ord_row)}
-
-
 # ---------------- SELL ORDERS ----------------
 
 @router.post("/sell-orders/{sell_id}/mark-read")
@@ -952,28 +930,6 @@ def admin_update_sell_destination_token(sell_id: str, body: SevenFieldToken):
         target_view="unsettled" if row.get("payment_receipt_uploaded") else "pending",
         title=f"🎫 Token Updated & Verified by Admin ({sell_id})",
         message=f"Admin updated/verified your receiving token (Serial: {body.serial}) for {sell_id}.",
-    )
-    return {"order": serialize_sell_order(row)}
-
-
-@router.post("/sell-orders/{sell_id}/intimate-office")
-def intimate_sell_office(sell_id: str):
-    sb = get_supabase()
-    res = sb.table("sell_orders").update({"office_intimated": True}).eq("id", sell_id).execute()
-    if not res.data:
-        raise HTTPException(status_code=404, detail="Sell order not found.")
-    row = res.data[0]
-    record_activity_notification(
-        sb,
-        target_role="client",
-        client_id=row["client_id"],
-        client_name=row["client_name"],
-        event_type="accepted",
-        category="sell",
-        ref_id=sell_id,
-        target_view="unsettled",
-        title=f"📞 Counter Office Intimated ({sell_id})",
-        message=f"Admin intimated counter office to complete {sell_id}.",
     )
     return {"order": serialize_sell_order(row)}
 
@@ -1247,28 +1203,6 @@ def admin_update_domestic_destination_token(dt_id: str, body: SevenFieldToken):
         target_view="domestic-transfers",
         title=f"🎫 Receiver Token Updated & Verified ({dt_id})",
         message=f"Admin updated/verified {row['to_city']} receiver token (Serial: {body.serial}) for {dt_id}.",
-    )
-    return {"transfer": serialize_domestic_transfer(row)}
-
-
-@router.post("/domestic-transfers/{dt_id}/intimate-office")
-def intimate_domestic_office(dt_id: str):
-    sb = get_supabase()
-    res = sb.table("domestic_transfers").update({"delhi_office_intimated": True}).eq("id", dt_id).execute()
-    if not res.data:
-        raise HTTPException(status_code=404, detail="Domestic transfer not found.")
-    row = res.data[0]
-    record_activity_notification(
-        sb,
-        target_role="client",
-        client_id=row["client_id"],
-        client_name=row["client_name"],
-        event_type="accepted",
-        category="domestic",
-        ref_id=dt_id,
-        target_view="domestic-transfers",
-        title=f"📞 Destination Office Intimated ({dt_id})",
-        message=f"Admin intimated {row['to_city']} office for payout on {dt_id}.",
     )
     return {"transfer": serialize_domestic_transfer(row)}
 

@@ -53,16 +53,12 @@ export function AdminPanel({
   onMarkBuyRead,
   onIssueBuyToken,
   onUpdateBuyDestToken,
-  onUploadBuyReceivedPhoto,
-  onIntimateBuyOffice,
   onReplySellOrder,
   onMarkSellRead,
   onIssueSellToken,
   onUpdateSellDestToken,
   onConfirmSellReceipt,
   onSendSellBankDetails,
-  onUploadSellReceivedPhoto,
-  onIntimateSellOffice,
   onCompleteSellOrder,
   onCancelSellOrder,
   onReplyDomesticTransfer,
@@ -71,8 +67,6 @@ export function AdminPanel({
   onIssueDomesticToken,
   onUpdateDomesticDestToken,
   onConfirmDomesticReceipt,
-  onUploadDomesticReceivedPhoto,
-  onIntimateDomesticOffice,
   onCompleteDomesticTransfer,
   onCancelDomesticTransfer,
   onCreateClient,
@@ -558,7 +552,6 @@ export function AdminPanel({
     tokenLabel,
     photoLabel,
     onUpdateDestToken,
-    onUploadPhoto,
     onAutoCompleted,
   }) => {
     const dest = item.destinationToken;
@@ -589,30 +582,6 @@ export function AdminPanel({
       }));
     };
 
-    const handleSelectDestPhoto = (event) => {
-      const file = event.target.files?.[0];
-      event.target.value = '';
-      if (!file) return;
-      setDestTokenUpdateDrafts((prev) => {
-        const oldUrl = prev[draftKey]?.photoPreviewUrl;
-        if (oldUrl) {
-          try {
-            URL.revokeObjectURL(oldUrl);
-          } catch {}
-        }
-        return {
-          ...prev,
-          [draftKey]: {
-            ...prev[draftKey],
-            fields: prev[draftKey]?.fields || { ...dest },
-            photoFile: file,
-            photoPreviewUrl: URL.createObjectURL(file),
-            saved: false,
-          },
-        };
-      });
-    };
-
     const handleSaveDestUpdate = () => {
       setDestTokenUpdateDrafts((prev) => ({
         ...prev,
@@ -633,23 +602,13 @@ export function AdminPanel({
         if (res === false) return;
         latestResult = res;
       }
-      if (draft.photoFile && onUploadPhoto) {
-        const res = await onUploadPhoto(item.id, draft.photoFile);
-        if (res === false) return;
-        latestResult = res;
-      }
-      if (!draft.fields && !draft.photoFile && onUpdateDestToken) {
+      if (!draft.fields && onUpdateDestToken) {
         const res = await onUpdateDestToken(item.id, dest);
         if (res === false) return;
         latestResult = res;
       }
       setDestTokenUpdateDrafts((prev) => {
         const next = { ...prev };
-        if (next[draftKey]?.photoPreviewUrl) {
-          try {
-            URL.revokeObjectURL(next[draftKey].photoPreviewUrl);
-          } catch {}
-        }
         delete next[draftKey];
         return next;
       });
@@ -745,18 +704,14 @@ export function AdminPanel({
           </div>
         )}
 
-        {/* Token Image Picker (Staged cleanly for View / Edit / Save -> Send to Client) */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="px-3 py-1.5 rounded-lg gold-gradient text-navy-950 font-bold text-[11px] cursor-pointer inline-flex items-center gap-1 shadow-sm">
-            <span>🖼️ {draft.photoFile ? 'Change Token Image' : 'Upload DXB / Final Token Image'}</span>
-            <input type="file" accept="image/*" onChange={handleSelectDestPhoto} className="hidden" />
-          </label>
-          {(draft.photoFile || item.adminReceivedTokenPhotoName) && (
+        {/* Token images are uploaded once, at the bottom "Move to Completed" step. */}
+        {item.adminReceivedTokenPhotoName && (
+          <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-emerald-800 font-bold text-[11px] truncate">
-              ✔ {draft.photoFile ? `Staged: ${draft.photoFile.name}` : item.adminReceivedTokenPhotoName}
+              ✔ {item.adminReceivedTokenPhotoName}
             </span>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* 3 Options: View, Edit, Save — and right below Save: Send to Client */}
         <div className="p-2.5 rounded-xl bg-white border border-slate-200 space-y-2">
@@ -764,15 +719,7 @@ export function AdminPanel({
             <button
               type="button"
               onClick={() => {
-                if (draft.photoFile && draft.photoPreviewUrl) {
-                  onOpenPhotoModal({
-                    title: photoLabel,
-                    subtitle: draft.photoFile.name,
-                    location: getAdminOrderLocation(item),
-                    fileName: draft.photoFile.name,
-                    previewUrl: draft.photoPreviewUrl,
-                  });
-                } else if (item.adminReceivedTokenPhotoUrl) {
+                if (item.adminReceivedTokenPhotoUrl) {
                   onOpenPhotoModal({
                     title: photoLabel,
                     subtitle: 'Uploaded Token Image',
@@ -790,32 +737,7 @@ export function AdminPanel({
             </button>
             <button
               type="button"
-              onClick={() => {
-                if (draft.photoFile && onPreviewImageUpload) {
-                  onPreviewImageUpload(photoLabel, draft.photoFile, (editedFile) => {
-                    setDestTokenUpdateDrafts((prev) => {
-                      const oldUrl = prev[draftKey]?.photoPreviewUrl;
-                      if (oldUrl) {
-                        try {
-                          URL.revokeObjectURL(oldUrl);
-                        } catch {}
-                      }
-                      return {
-                        ...prev,
-                        [draftKey]: {
-                          ...prev[draftKey],
-                          fields: prev[draftKey]?.fields || { ...dest },
-                          photoFile: editedFile,
-                          photoPreviewUrl: URL.createObjectURL(editedFile),
-                          saved: false,
-                        },
-                      };
-                    });
-                  });
-                } else {
-                  openDestEdit();
-                }
-              }}
+              onClick={openDestEdit}
               className="py-1.5 px-2 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 font-bold text-[11px]"
             >
               ✏️ {draft.editing ? 'Done Edit' : 'Edit'}
@@ -1375,7 +1297,6 @@ export function AdminPanel({
                     tokenLabel: `${destLabel} Token`,
                     photoLabel: `Admin Token Photo (${item.id})`,
                     onUpdateDestToken: isBuy ? onUpdateBuyDestToken : onUpdateSellDestToken,
-                    onUploadPhoto: isBuy ? onUploadBuyReceivedPhoto : onUploadSellReceivedPhoto,
                     onAutoCompleted: (newStatus) => {
                       if (newStatus === 'Completed Sale') setAedSaleFilter('Completed Sale');
                       if (newStatus === 'Completed Purchase') setAedPurchaseFilter('Completed Purchase');
@@ -1417,14 +1338,6 @@ export function AdminPanel({
 
             {item.paymentReceiptUploaded && item.paymentConfirmedByAdmin && (
               <div className="flex flex-wrap items-center gap-2 pt-1">
-                {!isBankPayout && !item.officeIntimated && !isCompleted && (
-                  <button
-                    onClick={() => (isBuy ? onIntimateBuyOffice(item.id) : onIntimateSellOffice(item.id))}
-                    className="px-3.5 py-1.5 rounded-xl bg-blue-600 text-white font-bold"
-                  >
-                    📞 Intimate {destLabel} Office to Pay on Token
-                  </button>
-                )}
                 {isBankPayout && !bankConfirmed && !isCompleted ? (
                   <div className="px-3.5 py-1.5 rounded-xl bg-slate-100 border border-slate-300 text-slate-600 font-bold">
                     🔒 Waiting for the client to confirm their bank account before the receipt can be uploaded.
@@ -3239,7 +3152,6 @@ export function AdminPanel({
                                   tokenLabel: `${item.toCity} Receiver Token`,
                                   photoLabel: `Uploaded Token Image (${item.id})`,
                                   onUpdateDestToken: onUpdateDomesticDestToken,
-                                  onUploadPhoto: onUploadDomesticReceivedPhoto,
                                 })
                               ) : (
                                 <div className="text-slate-500">
@@ -3264,14 +3176,6 @@ export function AdminPanel({
 
                           {item.paymentReceiptUploaded && item.paymentConfirmedByAdmin && (
                             <div className="flex flex-wrap items-center gap-2 pt-1">
-                              {!item.delhiOfficeIntimated && item.status !== 'Completed' && (
-                                <button
-                                  onClick={() => onIntimateDomesticOffice(item.id)}
-                                  className="px-3.5 py-1.5 rounded-xl bg-blue-600 text-white font-bold"
-                                >
-                                  📞 Intimate {item.toCity} Office to Pay on Token
-                                </button>
-                              )}
                               {item.status !== 'Completed' ? (
                                 <label className="px-3.5 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold cursor-pointer inline-flex items-center gap-1 shadow">
                                   <span>📤 Upload Delivery Screenshot &amp; Complete</span>
