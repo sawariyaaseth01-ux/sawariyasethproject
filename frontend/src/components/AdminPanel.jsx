@@ -871,7 +871,7 @@ export function AdminPanel({
                         }
                         className="w-full py-1.5 rounded-lg bg-emerald-600 text-white font-bold"
                       >
-                        ✔ Satisfied &amp; Confirm Token Image Payment
+                        ✔ Verify Token &amp; Confirm Payment
                       </button>
                     ) : (
                       <div className="text-emerald-800 font-bold">✔ Payment Confirmed by Admin</div>
@@ -2692,7 +2692,7 @@ export function AdminPanel({
                                       onClick={() => onConfirmDomesticReceipt(item.id)}
                                       className="w-full py-1.5 rounded-lg bg-emerald-600 text-white font-bold"
                                     >
-                                      ✔ Satisfied &amp; Confirm {item.fromCity} Token Image Payment
+                                      ✔ Verify Token &amp; Confirm Payment ({item.fromCity})
                                     </button>
                                   ) : (
                                     <div className="text-emerald-800 font-bold">✔ Payment Confirmed by Admin</div>
@@ -3078,7 +3078,7 @@ export function AdminPanel({
                           onClick={() => onConfirmBuyPayment(ord.id)}
                           className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs"
                         >
-                          ✔ Confirm Token Payment (Unlock Client Scanner)
+                          ✔ Verify Token &amp; Confirm Payment (Unlock Client Scanner)
                         </button>
                       )}
                       <label className="px-3.5 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold text-xs shadow cursor-pointer inline-flex items-center gap-1">

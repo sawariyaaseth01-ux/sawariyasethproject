@@ -435,6 +435,18 @@ def confirm_buy_payment(order_id: str):
         raise HTTPException(status_code=404, detail="Order not found.")
     reset_order_unread(order_id)
     ord_row = res.data[0]
+    city_name = (ord_row.get("origin_token") or {}).get("city") or ord_row.get("india_payment_city") or ord_row.get("pickup_city") or "Delhi"
+    breakdown = compute_charge_breakdown(ord_row.get("charges") or "", ord_row.get("total_amount"))
+    amt_str = (ord_row.get("origin_token") or {}).get("amount") or (
+        format_inr_amount(breakdown[2]) if breakdown else format_inr_amount(ord_row.get("total_amount"))
+    )
+    if ord_row.get("product_id") == "aed":
+        confirm_msg = (
+            f"Your payment at city {city_name} amount {amt_str} has been confirmed by the admin. "
+            f"Please send your AED token to admin if not sent yet."
+        )
+    else:
+        confirm_msg = f"Admin accepted and confirmed your payment for {ord_row['product_name']}. Please upload your Wallet QR Scanner."
     record_activity_notification(
         sb,
         target_role="client",
@@ -444,8 +456,8 @@ def confirm_buy_payment(order_id: str):
         category="buy",
         ref_id=order_id,
         target_view="unsettled",
-        title=f"✅ Payment / Token Accepted ({order_id})",
-        message=f"Admin accepted and confirmed your payment for {ord_row['product_name']}. Please proceed to next step.",
+        title=f"✅ Payment Confirmed ({order_id})",
+        message=confirm_msg,
     )
     return {"order": serialize_buy_order(ord_row)}
 

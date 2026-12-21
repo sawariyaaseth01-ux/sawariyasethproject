@@ -161,6 +161,8 @@ export function ClientPortal({
   // Per-order dynamic form states
   const [walletInputs, setWalletInputs] = useState({});
   const [scannerFiles, setScannerFiles] = useState({});
+  const [stagedTokenImages, setStagedTokenImages] = useState({});
+  const [sendingTokenImageKey, setSendingTokenImageKey] = useState('');
   const [aedCityInputs, setAedCityInputs] = useState({});
   const [aedReplyInputs, setAedReplyInputs] = useState({});
   const [destTokenForms, setDestTokenForms] = useState({});
@@ -182,6 +184,231 @@ export function ClientPortal({
     } else {
       onConfirm(file);
     }
+  };
+
+  const handleSelectTokenImage = (stageKey, event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setStagedTokenImages((prev) => {
+      const old = prev[stageKey];
+      if (old?.previewUrl) {
+        try {
+          URL.revokeObjectURL(old.previewUrl);
+        } catch {}
+      }
+      return {
+        ...prev,
+        [stageKey]: {
+          file,
+          previewUrl: URL.createObjectURL(file),
+          saved: false,
+        },
+      };
+    });
+  };
+
+  const formatPaymentConfirmedBannerText = (ord, isBuy = true) => {
+    if (!ord) return '';
+    const cityName =
+      ord.originToken?.city ||
+      ord.indiaPaymentCity ||
+      (isBuy ? 'Delhi' : ord.city || 'Dubai (DXB)');
+    const calc = getChargesTotalBreakdown(ord.charges, isBuy ? ord.totalAmount : ord.totalInr);
+    const amtStr =
+      ord.originToken?.amount ||
+      (calc ? formatINR(calc.totalAmount) : formatINR(isBuy ? ord.totalAmount : ord.totalInr));
+    return `Your payment at city ${cityName} amount ${amtStr} has been confirmed by the admin. Please send your AED token to admin if not sent yet.`;
+  };
+
+  const renderTokenImageUploadControls = ({
+    stageKey,
+    label,
+    dark = false,
+    uploaded = false,
+    uploadedFileName = '',
+    uploadedPreviewUrl = '',
+    onSend,
+  }) => {
+    const staged = stagedTokenImages[stageKey];
+    const isSending = sendingTokenImageKey === stageKey;
+    return (
+      <div className="space-y-2">
+        <div className="flex flex-wrap gap-1.5">
+          <label
+            className={`${
+              dark
+                ? 'px-2.5 py-1 rounded-lg gold-gradient text-navy-950 font-bold text-[11px]'
+                : 'px-3 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold'
+            } cursor-pointer`}
+          >
+            📷 {dark ? 'Camera' : 'Take Photo'}
+            <input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={(e) => handleSelectTokenImage(stageKey, e)}
+              className="hidden"
+            />
+          </label>
+          <label
+            className={`${
+              dark
+                ? 'px-2.5 py-1 rounded-lg bg-navy-800 text-gold-300 border border-gold-500/40 font-bold text-[11px]'
+                : 'px-3 py-1.5 rounded-xl bg-navy-900 text-gold-300 font-bold'
+            } cursor-pointer`}
+          >
+            🖼️ {dark ? 'Gallery' : 'Choose from Gallery'}
+            <input
+              type="file"
+              accept="image/*"
+              onChange={(e) => handleSelectTokenImage(stageKey, e)}
+              className="hidden"
+            />
+          </label>
+        </div>
+
+        {staged?.file && (
+          <div
+            className={`p-2.5 rounded-xl border space-y-2 ${
+              dark
+                ? 'bg-navy-800/90 border-gold-500/45 text-white'
+                : 'bg-amber-50 border-amber-300 text-navy-900'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="font-mono font-bold truncate">
+                📎 Selected: {staged.file.name}
+              </span>
+              {staged.saved && (
+                <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white font-bold text-[10px]">
+                  ✔ Saved
+                </span>
+              )}
+            </div>
+
+            {/* 3 Options: View, Edit, Save */}
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                disabled={isSending}
+                onClick={() =>
+                  onOpenPhotoModal({
+                    title: label,
+                    subtitle: staged.file.name,
+                    fileName: staged.file.name,
+                    previewUrl: staged.previewUrl,
+                  })
+                }
+                className="py-1.5 px-2 rounded-lg bg-white hover:bg-slate-100 text-navy-900 border border-slate-300 font-bold text-[11px]"
+              >
+                👁️ View
+              </button>
+              <button
+                type="button"
+                disabled={isSending}
+                onClick={() => {
+                  if (onPreviewImageUpload) {
+                    onPreviewImageUpload(label, staged.file, (editedFile) => {
+                      setStagedTokenImages((prev) => {
+                        const old = prev[stageKey];
+                        if (old?.previewUrl) {
+                          try {
+                            URL.revokeObjectURL(old.previewUrl);
+                          } catch {}
+                        }
+                        return {
+                          ...prev,
+                          [stageKey]: {
+                            file: editedFile,
+                            previewUrl: URL.createObjectURL(editedFile),
+                            saved: false,
+                          },
+                        };
+                      });
+                    });
+                  }
+                }}
+                className="py-1.5 px-2 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 font-bold text-[11px]"
+              >
+                ✏️ Edit
+              </button>
+              <button
+                type="button"
+                disabled={isSending}
+                onClick={() => {
+                  setStagedTokenImages((prev) => ({
+                    ...prev,
+                    [stageKey]: prev[stageKey] ? { ...prev[stageKey], saved: true } : prev[stageKey],
+                  }));
+                  showToast('💾 Token image saved! Click "Send to Admin" below.', 'success');
+                }}
+                className={`py-1.5 px-2 rounded-lg font-bold text-[11px] border ${
+                  staged.saved
+                    ? 'bg-emerald-600 text-white border-emerald-700'
+                    : 'bg-blue-600 hover:bg-blue-700 text-white border-blue-700'
+                }`}
+              >
+                {staged.saved ? '✔ Saved' : '💾 Save'}
+              </button>
+            </div>
+
+            {/* Right below Save: Send to Admin */}
+            <button
+              type="button"
+              disabled={isSending}
+              onClick={async () => {
+                setSendingTokenImageKey(stageKey);
+                try {
+                  const res = await onSend(staged.file);
+                  if (res !== false) {
+                    setStagedTokenImages((prev) => {
+                      const next = { ...prev };
+                      if (next[stageKey]?.previewUrl) {
+                        try {
+                          URL.revokeObjectURL(next[stageKey].previewUrl);
+                        } catch {}
+                      }
+                      delete next[stageKey];
+                      return next;
+                    });
+                  }
+                } finally {
+                  setSendingTokenImageKey('');
+                }
+              }}
+              className="w-full py-2 rounded-xl gold-gradient text-navy-950 font-extrabold text-xs shadow hover:brightness-105 disabled:opacity-60"
+            >
+              {isSending ? '⏳ Sending to Admin...' : '📤 Send to Admin'}
+            </button>
+          </div>
+        )}
+
+        {uploaded && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className={`${dark ? 'text-emerald-300' : 'text-emerald-700'} font-semibold`}>
+              ✔ Sent to Admin: {uploadedFileName}
+            </span>
+            {uploadedPreviewUrl && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenPhotoModal({
+                    title: label,
+                    subtitle: 'Uploaded Token Image',
+                    fileName: uploadedFileName || 'paid_token.png',
+                    previewUrl: uploadedPreviewUrl,
+                  })
+                }
+                className="px-2 py-0.5 rounded bg-navy-800 text-gold-300 border border-gold-500/40 font-bold text-[10px]"
+              >
+                👁️ View Uploaded
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
   };
 
   const findMatchingSlab = (slabs, qtyVal) => {
@@ -1315,40 +1542,35 @@ export function ClientPortal({
                 </div>
                 <div className="pt-2 border-t border-gold-500/20 space-y-1.5">
                   <div className="font-bold text-gold-300">Step 2A: Upload Paid Token Image</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    <label className="px-2.5 py-1 rounded-lg gold-gradient text-navy-950 font-bold text-[11px] cursor-pointer">
-                      📷 Camera
-                      <input
-                        type="file"
-                        accept="image/*"
-                        capture="environment"
-                        onChange={(e) =>
-                          stageImageFile(`Paid Token Image (${item.id})`, e, (file) =>
-                            isBuy ? onUploadBuyReceipt(item.id, file) : onUploadSellReceipt(item.id, file)
-                          )
-                        }
-                        className="hidden"
-                      />
-                    </label>
-                    <label className="px-2.5 py-1 rounded-lg bg-navy-800 text-gold-300 border border-gold-500/40 font-bold text-[11px] cursor-pointer">
-                      🖼️ Gallery
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) =>
-                          stageImageFile(`Paid Token Image (${item.id})`, e, (file) =>
-                            isBuy ? onUploadBuyReceipt(item.id, file) : onUploadSellReceipt(item.id, file)
-                          )
-                        }
-                        className="hidden"
-                      />
-                    </label>
-                  </div>
-                  {item.paymentReceiptUploaded && (
-                    <div className="text-emerald-300 font-semibold">✔ Uploaded: {item.paymentReceiptFileName}</div>
-                  )}
+                  {renderTokenImageUploadControls({
+                    stageKey: `${kind}-receipt-${item.id}`,
+                    label: `Paid Token Image (${item.id})`,
+                    dark: true,
+                    uploaded: item.paymentReceiptUploaded,
+                    uploadedFileName: item.paymentReceiptFileName,
+                    uploadedPreviewUrl: item.paymentReceiptPreviewUrl,
+                    onSend: (file) =>
+                      isBuy ? onUploadBuyReceipt(item.id, file) : onUploadSellReceipt(item.id, file),
+                  })}
                 </div>
               </div>
+
+              {item.paymentConfirmedByAdmin && (
+                <div className="p-3 rounded-xl bg-emerald-100 border-2 border-emerald-500 text-emerald-950 space-y-1 shadow-sm">
+                  <div className="font-extrabold text-emerald-900 flex items-center gap-1.5">
+                    <span>✅</span>
+                    <span>Payment Confirmed by Admin</span>
+                  </div>
+                  <div className="font-semibold leading-relaxed">
+                    {formatPaymentConfirmedBannerText(item, isBuy)}
+                  </div>
+                  {item.destinationToken && (
+                    <div className="text-[11px] font-bold text-emerald-800">
+                      ✔ Your parallel AED token has been sent to Admin.
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="p-3 rounded-xl bg-white border border-slate-300 space-y-2">
                 <div className="font-bold text-navy-900">Step 2B: Upload Your {destLabel}</div>
@@ -2127,6 +2349,60 @@ export function ClientPortal({
         {/* Main Center Workspace */}
         <div className={`flex-1 ${isMobile ? 'min-h-0 p-3.5 pb-4 overflow-y-auto' : 'p-4 overflow-y-auto'}`}>
           <div className="max-w-4xl mx-auto w-full space-y-4">
+            {(() => {
+              const fixedConfirmedAedOrders = [
+                ...buyOrders
+                  .filter(
+                    (b) =>
+                      b.productId === 'aed' &&
+                      b.paymentConfirmedByAdmin &&
+                      b.status !== 'Completed Sale' &&
+                      b.status !== 'Cancelled'
+                  )
+                  .map((b) => ({ item: b, isBuy: true })),
+                ...sellOrders
+                  .filter(
+                    (s) =>
+                      s.productId === 'aed' &&
+                      s.paymentConfirmedByAdmin &&
+                      s.status !== 'Completed Purchase' &&
+                      s.status !== 'Cancelled'
+                  )
+                  .map((s) => ({ item: s, isBuy: false })),
+              ];
+              if (fixedConfirmedAedOrders.length === 0) return null;
+              return (
+                <div className="space-y-2">
+                  {fixedConfirmedAedOrders.map(({ item, isBuy }) => (
+                    <div
+                      key={`fixed-confirm-${item.id}`}
+                      className="p-3.5 rounded-2xl bg-emerald-100 border-2 border-emerald-500 text-emerald-950 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="font-extrabold text-emerald-900 flex items-center gap-1.5">
+                          <span>✅</span>
+                          <span>Payment Confirmation Notice ({item.id})</span>
+                        </div>
+                        <div className="font-semibold leading-relaxed">
+                          {formatPaymentConfirmedBannerText(item, isBuy)}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveView('unsettled');
+                          setTxSubTab(isBuy ? 'sale' : 'purchase');
+                          setExpandedTxIds((prev) => ({ ...prev, [`${isBuy ? 'buy' : 'sell'}-${item.id}`]: true }));
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold shrink-0"
+                      >
+                        {item.destinationToken ? 'View Order →' : 'Send AED Token →'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
             {activeView === 'all-products' && (
               <div className="space-y-4">
                 <div className="bg-navy-900 text-white rounded-2xl border border-gold-500/40 p-4 flex flex-wrap items-center justify-between gap-2">
@@ -2260,35 +2536,15 @@ export function ClientPortal({
                               <div className="font-bold text-navy-900">
                                 Upload Paid Token Picture to move to Unsettled:
                               </div>
-                              <div className="flex flex-wrap gap-2">
-                                <label className="px-3 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold cursor-pointer">
-                                  📷 Take Photo
-                                  <input
-                                    type="file"
-                                    accept="image/*"
-                                    capture="environment"
-                                    onChange={(e) =>
-                                      stageImageFile(`Paid Token Picture (${ord.id})`, e, (f) =>
-                                        onUploadBuyReceipt(ord.id, f)
-                                      )
-                                    }
-                                    className="hidden"
-                                  />
-                                </label>
-                                <label className="px-3 py-1.5 rounded-xl bg-navy-900 text-gold-300 font-bold cursor-pointer">
-                                  🖼️ Choose from Gallery
-                                  <input
-                                    type="file"
-                                    accept="image/*"
-                                    onChange={(e) =>
-                                      stageImageFile(`Paid Token Picture (${ord.id})`, e, (f) =>
-                                        onUploadBuyReceipt(ord.id, f)
-                                      )
-                                    }
-                                    className="hidden"
-                                  />
-                                </label>
-                              </div>
+                              {renderTokenImageUploadControls({
+                                stageKey: `usdt-receipt-${ord.id}`,
+                                label: `Paid Token Picture (${ord.id})`,
+                                dark: false,
+                                uploaded: ord.paymentReceiptUploaded,
+                                uploadedFileName: ord.paymentReceiptFileName,
+                                uploadedPreviewUrl: ord.paymentReceiptPreviewUrl,
+                                onSend: (file) => onUploadBuyReceipt(ord.id, file),
+                              })}
                             </div>
                               </>
                             )}
@@ -3291,38 +3547,15 @@ export function ClientPortal({
                                   </div>
                                   <div className="pt-2 border-t border-gold-500/20 space-y-1.5">
                                     <div className="font-bold text-gold-300">Step 2A: Upload Paid {dt.fromCity} Token Image</div>
-                                    <div className="flex flex-wrap gap-1.5">
-                                      <label className="px-2.5 py-1 rounded-lg gold-gradient text-navy-950 font-bold text-[11px] cursor-pointer">
-                                        📷 Camera
-                                        <input
-                                          type="file"
-                                          accept="image/*"
-                                          capture="environment"
-                                          onChange={(e) =>
-                                            stageImageFile(`Paid ${dt.fromCity} Token Image (${dt.id})`, e, (f) =>
-                                              onUploadDomesticReceipt(dt.id, f)
-                                            )
-                                          }
-                                          className="hidden"
-                                        />
-                                      </label>
-                                      <label className="px-2.5 py-1 rounded-lg bg-navy-800 text-gold-300 border border-gold-500/40 font-bold text-[11px] cursor-pointer">
-                                        🖼️ Gallery
-                                        <input
-                                          type="file"
-                                          accept="image/*"
-                                          onChange={(e) =>
-                                            stageImageFile(`Paid ${dt.fromCity} Token Image (${dt.id})`, e, (f) =>
-                                              onUploadDomesticReceipt(dt.id, f)
-                                            )
-                                          }
-                                          className="hidden"
-                                        />
-                                      </label>
-                                    </div>
-                                    {dt.paymentReceiptUploaded && (
-                                      <div className="text-emerald-300 font-semibold">✔ Uploaded: {dt.paymentReceiptFileName}</div>
-                                    )}
+                                    {renderTokenImageUploadControls({
+                                      stageKey: `dt-receipt-${dt.id}`,
+                                      label: `Paid ${dt.fromCity} Token Image (${dt.id})`,
+                                      dark: true,
+                                      uploaded: dt.paymentReceiptUploaded,
+                                      uploadedFileName: dt.paymentReceiptFileName,
+                                      uploadedPreviewUrl: dt.paymentReceiptPreviewUrl,
+                                      onSend: (file) => onUploadDomesticReceipt(dt.id, file),
+                                    })}
                                   </div>
                                 </div>
 

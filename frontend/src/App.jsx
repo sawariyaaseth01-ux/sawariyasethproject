@@ -142,7 +142,13 @@ export default function App() {
           const p = prevBuys[b.id];
           if (!p) return;
           if (!p.paymentConfirmedByAdmin && b.paymentConfirmedByAdmin) {
-            pushDiff({ id: `DIFF-BUY-ACC-${b.id}-${Date.now()}`, eventType: 'accepted', category: 'buy', refId: b.id, targetView: 'unsettled', title: `✅ Payment / Token Accepted (${b.id})`, message: `Admin accepted your payment for ${b.productName}. Please proceed.` });
+            const cityLabel = b.originToken?.city || b.indiaPaymentCity || b.pickupCity || 'Delhi';
+            const amtLabel = b.originToken?.amount || `₹ ${Number(b.totalAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            const confirmText =
+              b.productId === 'aed'
+                ? `Your payment at city ${cityLabel} amount ${amtLabel} has been confirmed by the admin. Please send your AED token to admin if not sent yet.`
+                : `Admin accepted your payment for ${b.productName}. Please proceed to upload your Wallet QR Scanner.`;
+            pushDiff({ id: `DIFF-BUY-ACC-${b.id}-${Date.now()}`, eventType: 'accepted', category: 'buy', refId: b.id, targetView: 'unsettled', title: `✅ Payment Confirmed (${b.id})`, message: confirmText });
           }
           if (p.status !== 'Cancelled' && b.status === 'Cancelled') {
             pushDiff({ id: `DIFF-BUY-DEC-${b.id}-${Date.now()}`, eventType: 'declined', category: 'buy', refId: b.id, targetView: 'pending', title: `❌ Order Declined / Cancelled (${b.id})`, message: `Admin declined/cancelled ${b.productName} (${b.id}).` });
