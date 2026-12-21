@@ -837,3 +837,132 @@ def run_weekly_sunday_purge_if_due(
         return {"ran": True, "cutoff": cutoff_iso}
     except Exception:
         return {"ran": False, "cutoff": cutoff_iso}
+
+
+_ACTIVITY_NOTIFS_LOCK = threading.Lock()
+_ACTIVITY_NOTIFS_FALLBACK: list[dict] = []
+_ACTIVITY_NOTIFS_TABLE_DISABLED = False
+
+
+def _serialize_activity_notification(r: dict) -> dict:
+    return {
+        "id": r["id"],
+        "targetRole": r.get("target_role") or "client",
+        "clientId": r.get("client_id") or "",
+        "clientName": r.get("client_name") or "",
+        "eventType": r.get("event_type") or "info",
+        "category": r.get("category") or "order",
+        "refId": r.get("ref_id") or "",
+        "targetView": r.get("target_view") or "",
+        "title": r.get("title") or "",
+        "message": r.get("message") or "",
+        "unread": bool(r.get("unread", True)),
+        "createdAt": r.get("created_at_label") or "",
+    }
+
+
+def record_activity_notification(
+    sb,
+    *,
+    target_role: str,
+    client_id: str | None = None,
+    client_name: str = "",
+    event_type: str = "info",
+    category: str = "order",
+    ref_id: str = "",
+    target_view: str = "",
+    title: str = "",
+    message: str = "",
+) -> dict:
+    global _ACTIVITY_NOTIFS_TABLE_DISABLED
+    row = {
+        "id": f"NTF-{uuid.uuid4().hex[:10].upper()}",
+        "target_role": target_role,
+        "client_id": client_id,
+        "client_name": client_name or "",
+        "event_type": event_type,
+        "category": category,
+        "ref_id": ref_id,
+        "target_view": target_view,
+        "title": title,
+        "message": message,
+        "unread": True,
+        "created_at_label": _format_today_ist_label(),
+    }
+    if not _ACTIVITY_NOTIFS_TABLE_DISABLED:
+        try:
+            inserted = sb.table("activity_notifications").insert(row).execute().data
+            if inserted:
+                return _serialize_activity_notification(inserted[0])
+        except Exception as exc:
+            msg = str(exc).lower()
+            if "activity_notifications" in msg or "pgrst205" in msg or "does not exist" in msg:
+                _ACTIVITY_NOTIFS_TABLE_DISABLED = True
+    with _ACTIVITY_NOTIFS_LOCK:
+        _ACTIVITY_NOTIFS_FALLBACK.insert(0, row)
+        del _ACTIVITY_NOTIFS_FALLBACK[400:]
+    return _serialize_activity_notification(row)
+
+
+def get_activity_notifications(
+    sb,
+    *,
+    target_role: str,
+    client_id: str | None = None,
+    limit: int = 80,
+) -> list[dict]:
+    global _ACTIVITY_NOTIFS_TABLE_DISABLED
+    if not _ACTIVITY_NOTIFS_TABLE_DISABLED:
+        try:
+            q = sb.table("activity_notifications").select("*").eq("target_role", target_role)
+            if target_role == "client" and client_id:
+                q = q.eq("client_id", client_id)
+            rows = q.order("created_at", desc=True).limit(limit).execute().data or []
+            return [_serialize_activity_notification(r) for r in rows]
+        except Exception as exc:
+            msg = str(exc).lower()
+            if "activity_notifications" in msg or "pgrst205" in msg or "does not exist" in msg:
+                _ACTIVITY_NOTIFS_TABLE_DISABLED = True
+    with _ACTIVITY_NOTIFS_LOCK:
+        matched = [
+            r
+            for r in _ACTIVITY_NOTIFS_FALLBACK
+            if r.get("target_role") == target_role
+            and (target_role != "client" or not client_id or r.get("client_id") == client_id)
+        ][:limit]
+    return [_serialize_activity_notification(r) for r in matched]
+
+
+def mark_activity_notifications_read(
+    sb,
+    *,
+    target_role: str,
+    client_id: str | None = None,
+    notif_id: str | None = None,
+) -> None:
+    global _ACTIVITY_NOTIFS_TABLE_DISABLED
+    if not _ACTIVITY_NOTIFS_TABLE_DISABLED:
+        try:
+            q = sb.table("activity_notifications").update({"unread": False}).eq("target_role", target_role)
+            if target_role == "client" and client_id:
+                q = q.eq("client_id", client_id)
+            if notif_id:
+                q = q.eq("id", notif_id)
+            else:
+                q = q.eq("unread", True)
+            q.execute()
+            return
+        except Exception as exc:
+            msg = str(exc).lower()
+            if "activity_notifications" in msg or "pgrst205" in msg or "does not exist" in msg:
+                _ACTIVITY_NOTIFS_TABLE_DISABLED = True
+    with _ACTIVITY_NOTIFS_LOCK:
+        for r in _ACTIVITY_NOTIFS_FALLBACK:
+            if r.get("target_role") != target_role:
+                continue
+            if target_role == "client" and client_id and r.get("client_id") != client_id:
+                continue
+            if notif_id and r.get("id") != notif_id:
+                continue
+            r["unread"] = False
+

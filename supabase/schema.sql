@@ -338,6 +338,25 @@ CREATE TABLE IF NOT EXISTS public.client_profile_logs (
 
 CREATE INDEX IF NOT EXISTS idx_client_profile_logs_client ON public.client_profile_logs(client_id, created_at DESC);
 
+-- 14e. Activity Notifications (Bi-directional Client & Admin Alerts)
+CREATE TABLE IF NOT EXISTS public.activity_notifications (
+    id TEXT PRIMARY KEY,
+    target_role TEXT NOT NULL CHECK (target_role IN ('client', 'admin')),
+    client_id UUID REFERENCES public.clients(id) ON DELETE CASCADE,
+    client_name TEXT NOT NULL DEFAULT '',
+    event_type TEXT NOT NULL DEFAULT 'info',
+    category TEXT NOT NULL DEFAULT 'order',
+    ref_id TEXT NOT NULL DEFAULT '',
+    target_view TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL,
+    message TEXT NOT NULL DEFAULT '',
+    unread BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at_label TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_activity_notifications_target ON public.activity_notifications(target_role, client_id, created_at DESC);
+
 -- 16. Row Level Security & Service Role Permissions
 GRANT USAGE ON SCHEMA public TO postgres, anon, authenticated, service_role;
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;
@@ -360,6 +379,7 @@ ALTER TABLE public.chat_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.attendance_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rate_history ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.client_profile_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.activity_notifications ENABLE ROW LEVEL SECURITY;
 
 -- 17. Supabase Storage Bucket for Receipts, Scanners, Delivery Proofs & Token Photos
 INSERT INTO storage.buckets (id, name, public)

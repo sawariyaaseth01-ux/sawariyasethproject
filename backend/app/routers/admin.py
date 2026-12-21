@@ -27,6 +27,7 @@ from app.utils import (
     append_dt_chat,
     format_ist_label,
     format_ist_short_time,
+    get_activity_notifications,
     get_attendance_logs,
     get_client_profile_logs,
     get_flyer_placement,
@@ -35,8 +36,10 @@ from app.utils import (
     get_product_stock_sides,
     get_rate_history,
     get_system_offline_fallback,
+    mark_activity_notifications_read,
     mark_attendance_read,
     parse_hhmm,
+    record_activity_notification,
     record_client_profile_change,
     record_rate_history,
     reset_order_unread,
@@ -81,6 +84,7 @@ def admin_bootstrap():
         "chats": admin_list_chats,
         "attendance": admin_list_attendance,
         "rateHistory": lambda: get_rate_history(sb),
+        "notifications": lambda: get_activity_notifications(sb, target_role="admin"),
     })
     return {
         "platformStatus": data["platformStatus"],
@@ -96,7 +100,16 @@ def admin_bootstrap():
         "attendanceLogs": data["attendance"]["logs"],
         "liveClients": data["attendance"]["liveClients"],
         "rateHistory": data["rateHistory"],
+        "notifications": data["notifications"],
     }
+
+
+@router.post("/notifications/mark-read")
+def admin_mark_notifications_read(body: dict | None = None):
+    sb = get_supabase()
+    notif_id = ((body or {}).get("notification_id") or "").strip() or None
+    mark_activity_notifications_read(sb, target_role="admin", notif_id=notif_id)
+    return {"notifications": get_activity_notifications(sb, target_role="admin")}
 
 
 @router.post("/platform/after-hours-override")
@@ -419,7 +432,20 @@ def confirm_buy_payment(order_id: str):
     if not res.data:
         raise HTTPException(status_code=404, detail="Order not found.")
     reset_order_unread(order_id)
-    return {"order": serialize_buy_order(res.data[0])}
+    ord_row = res.data[0]
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=ord_row["client_id"],
+        client_name=ord_row["client_name"],
+        event_type="accepted",
+        category="buy",
+        ref_id=order_id,
+        target_view="unsettled",
+        title=f"✅ Payment / Token Accepted ({order_id})",
+        message=f"Admin accepted and confirmed your payment for {ord_row['product_name']}. Please proceed to next step.",
+    )
+    return {"order": serialize_buy_order(ord_row)}
 
 
 @router.post("/buy-orders/{order_id}/complete")
@@ -442,7 +468,20 @@ async def complete_buy_order(
     if not res.data:
         raise HTTPException(status_code=404, detail="Order not found.")
     reset_order_unread(order_id)
-    return {"order": serialize_buy_order(res.data[0])}
+    ord_row = res.data[0]
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=ord_row["client_id"],
+        client_name=ord_row["client_name"],
+        event_type="completed",
+        category="buy",
+        ref_id=order_id,
+        target_view="settled",
+        title=f"🎉 Order Completed ({order_id})",
+        message=f"Admin uploaded delivery/token proof for {ord_row['product_name']} ({order_id}).",
+    )
+    return {"order": serialize_buy_order(ord_row)}
 
 
 @router.post("/buy-orders/{order_id}/cancel")
@@ -452,13 +491,28 @@ def cancel_buy_order(order_id: str):
     if not res.data:
         raise HTTPException(status_code=404, detail="Order not found.")
     ord_row = res.data[0]
+    convo = list(ord_row.get("aed_conversation") or [])
+    convo.append({"sender": "Admin", "text": "Order declined / cancelled by Admin."})
     updated = sb.table("buy_orders").update({
         "status": "Cancelled",
+        "aed_conversation": convo,
         "unread_by_admin": False,
     }).eq("id", order_id).execute().data[0]
     reset_order_unread(order_id)
     if ord_row.get("token_id"):
         sb.table("tokens").update({"status": "Open", "returned_star": True}).eq("id", ord_row["token_id"]).execute()
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=ord_row["client_id"],
+        client_name=ord_row["client_name"],
+        event_type="declined",
+        category="buy",
+        ref_id=order_id,
+        target_view="pending",
+        title=f"❌ Order Declined / Cancelled ({order_id})",
+        message=f"Admin declined/cancelled your {ord_row['product_name']} order ({order_id}).",
+    )
     return {"order": serialize_buy_order(updated)}
 
 
@@ -485,6 +539,18 @@ def reply_aed_buy_admin(order_id: str, body: AdminReplyOrderRequest):
         "unread_by_admin": False,
     }).eq("id", order_id).execute().data[0]
     reset_order_unread(order_id)
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=ord_row["client_id"],
+        client_name=ord_row["client_name"],
+        event_type="info",
+        category="buy",
+        ref_id=order_id,
+        target_view="unsettled" if ord_row.get("payment_receipt_uploaded") else "pending",
+        title=f"💬 Admin Reply / Quote ({order_id})",
+        message=f"{note[:110]}{f' [Charge: {charges}]' if charges else ''}",
+    )
     return {"order": serialize_buy_order(updated)}
 
 
@@ -502,7 +568,20 @@ def issue_aed_buy_token(order_id: str, body: SevenFieldToken):
     if not res.data:
         raise HTTPException(status_code=404, detail="Order not found.")
     reset_order_unread(order_id)
-    return {"order": serialize_buy_order(res.data[0])}
+    ord_row = res.data[0]
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=ord_row["client_id"],
+        client_name=ord_row["client_name"],
+        event_type="accepted",
+        category="buy",
+        ref_id=order_id,
+        target_view="pending",
+        title=f"🎫 Request Accepted & Token Issued ({order_id})",
+        message=f"Admin issued your 7-field token (Serial: {tok['serial']}) for {order_id}.",
+    )
+    return {"order": serialize_buy_order(ord_row)}
 
 
 @router.post("/buy-orders/{order_id}/received-token-photo")
@@ -515,7 +594,20 @@ async def upload_buy_received_token_photo(order_id: str, file: UploadFile = File
     }).eq("id", order_id).execute()
     if not res.data:
         raise HTTPException(status_code=404, detail="Order not found.")
-    return {"order": serialize_buy_order(res.data[0])}
+    ord_row = res.data[0]
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=ord_row["client_id"],
+        client_name=ord_row["client_name"],
+        event_type="info",
+        category="buy",
+        ref_id=order_id,
+        target_view="unsettled" if ord_row.get("payment_receipt_uploaded") else "pending",
+        title=f"🖼️ Admin Uploaded Token Photo ({order_id})",
+        message=f"Admin uploaded received token photo ({filename}) for {order_id}.",
+    )
+    return {"order": serialize_buy_order(ord_row)}
 
 
 @router.post("/buy-orders/{order_id}/intimate-office")
@@ -524,7 +616,20 @@ def intimate_buy_office(order_id: str):
     res = sb.table("buy_orders").update({"office_intimated": True}).eq("id", order_id).execute()
     if not res.data:
         raise HTTPException(status_code=404, detail="Order not found.")
-    return {"order": serialize_buy_order(res.data[0])}
+    ord_row = res.data[0]
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=ord_row["client_id"],
+        client_name=ord_row["client_name"],
+        event_type="accepted",
+        category="buy",
+        ref_id=order_id,
+        target_view="unsettled",
+        title=f"📞 Destination Office Intimated ({order_id})",
+        message=f"Admin has intimated destination office to process {order_id}.",
+    )
+    return {"order": serialize_buy_order(ord_row)}
 
 
 # ---------------- SELL ORDERS ----------------
@@ -557,6 +662,18 @@ def reply_sell_admin(sell_id: str, body: AdminReplyOrderRequest):
         "unread_by_admin": False,
     }).eq("id", sell_id).execute().data[0]
     reset_order_unread(sell_id)
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=row["client_id"],
+        client_name=row["client_name"],
+        event_type="info",
+        category="sell",
+        ref_id=sell_id,
+        target_view="unsettled" if row.get("payment_receipt_uploaded") else "pending",
+        title=f"💬 Admin Reply / Quote ({sell_id})",
+        message=f"{note[:110]}{f' [Charge: {charges}]' if charges else ''}",
+    )
     return {"order": serialize_sell_order(updated)}
 
 
@@ -573,7 +690,20 @@ def issue_sell_token(sell_id: str, body: SevenFieldToken):
     if not res.data:
         raise HTTPException(status_code=404, detail="Sell order not found.")
     reset_order_unread(sell_id)
-    return {"order": serialize_sell_order(res.data[0])}
+    row = res.data[0]
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=row["client_id"],
+        client_name=row["client_name"],
+        event_type="accepted",
+        category="sell",
+        ref_id=sell_id,
+        target_view="pending",
+        title=f"🎫 Sell Request Accepted & Token Issued ({sell_id})",
+        message=f"Admin issued your 7-field token (Serial: {tok['serial']}) for {sell_id}.",
+    )
+    return {"order": serialize_sell_order(row)}
 
 
 @router.post("/sell-orders/{sell_id}/confirm-receipt")
@@ -582,7 +712,20 @@ def confirm_sell_receipt(sell_id: str):
     res = sb.table("sell_orders").update({"payment_confirmed_by_admin": True}).eq("id", sell_id).execute()
     if not res.data:
         raise HTTPException(status_code=404, detail="Sell order not found.")
-    return {"order": serialize_sell_order(res.data[0])}
+    row = res.data[0]
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=row["client_id"],
+        client_name=row["client_name"],
+        event_type="accepted",
+        category="sell",
+        ref_id=sell_id,
+        target_view="unsettled",
+        title=f"✅ Token Payment Accepted ({sell_id})",
+        message=f"Admin accepted and confirmed your token payment image on {sell_id}.",
+    )
+    return {"order": serialize_sell_order(row)}
 
 
 @router.post("/sell-orders/{sell_id}/received-token-photo")
@@ -595,7 +738,20 @@ async def upload_sell_received_token_photo(sell_id: str, file: UploadFile = File
     }).eq("id", sell_id).execute()
     if not res.data:
         raise HTTPException(status_code=404, detail="Sell order not found.")
-    return {"order": serialize_sell_order(res.data[0])}
+    row = res.data[0]
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=row["client_id"],
+        client_name=row["client_name"],
+        event_type="info",
+        category="sell",
+        ref_id=sell_id,
+        target_view="unsettled" if row.get("payment_receipt_uploaded") else "pending",
+        title=f"🖼️ Admin Uploaded Token Photo ({sell_id})",
+        message=f"Admin uploaded received token image ({filename}) for {sell_id}.",
+    )
+    return {"order": serialize_sell_order(row)}
 
 
 @router.post("/sell-orders/{sell_id}/intimate-office")
@@ -604,7 +760,20 @@ def intimate_sell_office(sell_id: str):
     res = sb.table("sell_orders").update({"office_intimated": True}).eq("id", sell_id).execute()
     if not res.data:
         raise HTTPException(status_code=404, detail="Sell order not found.")
-    return {"order": serialize_sell_order(res.data[0])}
+    row = res.data[0]
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=row["client_id"],
+        client_name=row["client_name"],
+        event_type="accepted",
+        category="sell",
+        ref_id=sell_id,
+        target_view="unsettled",
+        title=f"📞 Counter Office Intimated ({sell_id})",
+        message=f"Admin intimated counter office to complete {sell_id}.",
+    )
+    return {"order": serialize_sell_order(row)}
 
 
 @router.post("/sell-orders/{sell_id}/complete")
@@ -622,7 +791,50 @@ async def complete_sell_order(sell_id: str, file: UploadFile = File(None)):
     }).eq("id", sell_id).execute()
     if not res.data:
         raise HTTPException(status_code=404, detail="Sell order not found.")
-    return {"order": serialize_sell_order(res.data[0])}
+    row = res.data[0]
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=row["client_id"],
+        client_name=row["client_name"],
+        event_type="completed",
+        category="sell",
+        ref_id=sell_id,
+        target_view="settled",
+        title=f"🎉 Sell Request Completed ({sell_id})",
+        message=f"Admin completed your sell order {sell_id} and uploaded proof.",
+    )
+    return {"order": serialize_sell_order(row)}
+
+
+@router.post("/sell-orders/{sell_id}/cancel")
+def cancel_sell_order(sell_id: str):
+    sb = get_supabase()
+    res = sb.table("sell_orders").select("*").eq("id", sell_id).limit(1).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Sell order not found.")
+    row = res.data[0]
+    convo = list(row.get("aed_conversation") or [])
+    convo.append({"sender": "Admin", "text": "Sell request declined / cancelled by Admin."})
+    updated = sb.table("sell_orders").update({
+        "status": "Cancelled",
+        "aed_conversation": convo,
+        "unread_by_admin": False,
+    }).eq("id", sell_id).execute().data[0]
+    reset_order_unread(sell_id)
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=row["client_id"],
+        client_name=row["client_name"],
+        event_type="declined",
+        category="sell",
+        ref_id=sell_id,
+        target_view="pending",
+        title=f"❌ Sell Request Declined / Cancelled ({sell_id})",
+        message=f"Admin declined/cancelled your sell request ({sell_id}).",
+    )
+    return {"order": serialize_sell_order(updated)}
 
 
 # ---------------- DOMESTIC TRANSFERS ----------------
@@ -635,10 +847,11 @@ def reply_domestic_transfer(dt_id: str, body: AdminReplyOrderRequest):
     existing = sb.table("domestic_transfers").select("*").eq("id", dt_id).limit(1).execute()
     if not existing.data:
         raise HTTPException(status_code=404, detail="Domestic transfer not found.")
+    row = existing.data[0]
     note = body.admin_note.strip() or "Confirmed. Proceed to agree and receive your Origin City token."
     updated = append_dt_chat(
         sb,
-        existing.data[0],
+        row,
         "Admin",
         f"{note} [Charges: {body.charges.strip()}]",
         extra_updates={
@@ -647,6 +860,18 @@ def reply_domestic_transfer(dt_id: str, body: AdminReplyOrderRequest):
             "status": "Quoted",
             "unread_by_admin": False,
         },
+    )
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=row["client_id"],
+        client_name=row["client_name"],
+        event_type="info",
+        category="domestic",
+        ref_id=dt_id,
+        target_view="domestic-transfers",
+        title=f"💬 Domestic Transfer Quote Sent ({dt_id})",
+        message=f"Charges: {body.charges.strip()} • {note[:100]}",
     )
     return {"transfer": serialize_domestic_transfer(updated)}
 
@@ -657,12 +882,25 @@ def admin_chat_domestic_transfer(dt_id: str, body: TextMessageRequest):
     existing = sb.table("domestic_transfers").select("*").eq("id", dt_id).limit(1).execute()
     if not existing.data:
         raise HTTPException(status_code=404, detail="Domestic transfer not found.")
+    row = existing.data[0]
     updated = append_dt_chat(
         sb,
-        existing.data[0],
+        row,
         "Admin",
         body.text.strip(),
         extra_updates={"unread_by_admin": False},
+    )
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=row["client_id"],
+        client_name=row["client_name"],
+        event_type="info",
+        category="domestic",
+        ref_id=dt_id,
+        target_view="domestic-transfers",
+        title=f"💬 Admin Message ({dt_id})",
+        message=body.text.strip()[:120],
     )
     return {"transfer": serialize_domestic_transfer(updated)}
 
@@ -683,15 +921,28 @@ def issue_domestic_token(dt_id: str, body: SevenFieldToken):
     existing = sb.table("domestic_transfers").select("*").eq("id", dt_id).limit(1).execute()
     if not existing.data:
         raise HTTPException(status_code=404, detail="Domestic transfer not found.")
+    row = existing.data[0]
     updated = update_dt_with_unread(
         sb,
-        existing.data[0],
+        row,
         {
             "origin_token": body.model_dump(),
             "status": "Token Issued",
             "unread_by_admin": False,
         },
         reset=True,
+    )
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=row["client_id"],
+        client_name=row["client_name"],
+        event_type="accepted",
+        category="domestic",
+        ref_id=dt_id,
+        target_view="domestic-transfers",
+        title=f"🎫 Origin Token Issued ({dt_id})",
+        message=f"Admin accepted and issued {row['from_city']} token (Serial: {body.serial}).",
     )
     return {"transfer": serialize_domestic_transfer(updated)}
 
@@ -702,7 +953,20 @@ def confirm_domestic_receipt(dt_id: str):
     res = sb.table("domestic_transfers").update({"payment_confirmed_by_admin": True}).eq("id", dt_id).execute()
     if not res.data:
         raise HTTPException(status_code=404, detail="Domestic transfer not found.")
-    return {"transfer": serialize_domestic_transfer(res.data[0])}
+    row = res.data[0]
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=row["client_id"],
+        client_name=row["client_name"],
+        event_type="accepted",
+        category="domestic",
+        ref_id=dt_id,
+        target_view="domestic-transfers",
+        title=f"✅ Origin Payment Accepted ({dt_id})",
+        message=f"Admin accepted and confirmed your paid token receipt for {dt_id}.",
+    )
+    return {"transfer": serialize_domestic_transfer(row)}
 
 
 @router.post("/domestic-transfers/{dt_id}/received-token-photo")
@@ -715,7 +979,20 @@ async def upload_domestic_received_token_photo(dt_id: str, file: UploadFile = Fi
     }).eq("id", dt_id).execute()
     if not res.data:
         raise HTTPException(status_code=404, detail="Domestic transfer not found.")
-    return {"transfer": serialize_domestic_transfer(res.data[0])}
+    row = res.data[0]
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=row["client_id"],
+        client_name=row["client_name"],
+        event_type="info",
+        category="domestic",
+        ref_id=dt_id,
+        target_view="domestic-transfers",
+        title=f"🖼️ Admin Uploaded Token Photo ({dt_id})",
+        message=f"Admin uploaded received token image ({filename}) for {dt_id}.",
+    )
+    return {"transfer": serialize_domestic_transfer(row)}
 
 
 @router.post("/domestic-transfers/{dt_id}/intimate-office")
@@ -724,7 +1001,20 @@ def intimate_domestic_office(dt_id: str):
     res = sb.table("domestic_transfers").update({"delhi_office_intimated": True}).eq("id", dt_id).execute()
     if not res.data:
         raise HTTPException(status_code=404, detail="Domestic transfer not found.")
-    return {"transfer": serialize_domestic_transfer(res.data[0])}
+    row = res.data[0]
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=row["client_id"],
+        client_name=row["client_name"],
+        event_type="accepted",
+        category="domestic",
+        ref_id=dt_id,
+        target_view="domestic-transfers",
+        title=f"📞 Destination Office Intimated ({dt_id})",
+        message=f"Admin intimated {row['to_city']} office for payout on {dt_id}.",
+    )
+    return {"transfer": serialize_domestic_transfer(row)}
 
 
 @router.post("/domestic-transfers/{dt_id}/complete")
@@ -742,7 +1032,49 @@ async def complete_domestic_transfer(dt_id: str, file: UploadFile = File(None)):
     }).eq("id", dt_id).execute()
     if not res.data:
         raise HTTPException(status_code=404, detail="Domestic transfer not found.")
-    return {"transfer": serialize_domestic_transfer(res.data[0])}
+    row = res.data[0]
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=row["client_id"],
+        client_name=row["client_name"],
+        event_type="completed",
+        category="domestic",
+        ref_id=dt_id,
+        target_view="domestic-transfers",
+        title=f"🎉 Domestic Transfer Completed ({dt_id})",
+        message=f"Admin completed domestic transfer {dt_id} ({row['from_city']} -> {row['to_city']}).",
+    )
+    return {"transfer": serialize_domestic_transfer(row)}
+
+
+@router.post("/domestic-transfers/{dt_id}/cancel")
+def cancel_domestic_transfer(dt_id: str):
+    sb = get_supabase()
+    existing = sb.table("domestic_transfers").select("*").eq("id", dt_id).limit(1).execute()
+    if not existing.data:
+        raise HTTPException(status_code=404, detail="Domestic transfer not found.")
+    row = existing.data[0]
+    updated = append_dt_chat(
+        sb,
+        row,
+        "Admin",
+        "Domestic transfer declined / cancelled by Admin.",
+        extra_updates={"status": "Cancelled", "unread_by_admin": False},
+    )
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=row["client_id"],
+        client_name=row["client_name"],
+        event_type="declined",
+        category="domestic",
+        ref_id=dt_id,
+        target_view="domestic-transfers",
+        title=f"❌ Domestic Transfer Declined ({dt_id})",
+        message=f"Admin declined/cancelled domestic transfer {dt_id} ({row['from_city']} -> {row['to_city']}).",
+    )
+    return {"transfer": serialize_domestic_transfer(updated)}
 
 
 # ---------------- 8 & 9. CLIENTS & GROUPS ----------------
@@ -1172,6 +1504,18 @@ def admin_reply_chat(client_code: str, body: TextMessageRequest):
         "unread_by_admin": False,
     }
     sb.table("chat_messages").insert(msg).execute()
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=client["id"],
+        client_name=client["username"],
+        event_type="info",
+        category="chat",
+        ref_id=client_code,
+        target_view="chat",
+        title="💬 Help Chat Reply from Admin",
+        message=body.text.strip()[:120],
+    )
     return admin_list_chats()
 
 

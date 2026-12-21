@@ -102,6 +102,12 @@ export const api = {
   submitAedBuyDestinationToken: (orderId, token) =>
     request(`/api/client/buy-orders/${orderId}/destination-token`, { method: 'POST', body: JSON.stringify(token) }),
   cancelBuyOrder: (orderId) => request(`/api/client/buy-orders/${orderId}/cancel`, { method: 'POST' }),
+  cancelSellOrder: (sellId) => request(`/api/client/sell-orders/${sellId}/cancel`, { method: 'POST' }),
+  markClientNotificationsRead: (notification_id = null) =>
+    request('/api/client/notifications/mark-read', {
+      method: 'POST',
+      body: JSON.stringify(notification_id ? { notification_id } : {}),
+    }),
 
   createSellOrder: (payload) => request('/api/client/sell-orders', { method: 'POST', body: JSON.stringify(payload) }),
   replySellOrder: (sellId, text) =>
@@ -120,6 +126,7 @@ export const api = {
   agreeDomesticTransfer: (dtId) => request(`/api/client/domestic-transfers/${dtId}/agree`, { method: 'POST' }),
   replyDomesticTransfer: (dtId, text) =>
     request(`/api/client/domestic-transfers/${dtId}/reply`, { method: 'POST', body: JSON.stringify({ text }) }),
+  cancelDomesticTransfer: (dtId) => request(`/api/client/domestic-transfers/${dtId}/cancel`, { method: 'POST' }),
   uploadDomesticReceipt: (dtId, file) => {
     const fd = new FormData();
     fd.append('file', file);
@@ -186,6 +193,7 @@ export const api = {
     if (file) fd.append('file', file);
     return request(`/api/admin/sell-orders/${sellId}/complete`, { method: 'POST', body: fd });
   },
+  adminCancelSellOrder: (sellId) => request(`/api/admin/sell-orders/${sellId}/cancel`, { method: 'POST' }),
 
   adminReplyDomesticTransfer: (dtId, payload) =>
     request(`/api/admin/domestic-transfers/${dtId}/reply`, { method: 'POST', body: JSON.stringify(payload) }),
@@ -209,6 +217,13 @@ export const api = {
     if (file) fd.append('file', file);
     return request(`/api/admin/domestic-transfers/${dtId}/complete`, { method: 'POST', body: fd });
   },
+  adminCancelDomesticTransfer: (dtId) =>
+    request(`/api/admin/domestic-transfers/${dtId}/cancel`, { method: 'POST' }),
+  adminMarkNotificationsRead: (notification_id = null) =>
+    request('/api/admin/notifications/mark-read', {
+      method: 'POST',
+      body: JSON.stringify(notification_id ? { notification_id } : {}),
+    }),
 
   adminListClients: () => request('/api/admin/clients'),
   adminCreateClient: (payload) => request('/api/admin/clients', { method: 'POST', body: JSON.stringify(payload) }),

@@ -26,6 +26,8 @@ export function ClientPortal({
   domesticTransfers,
   chatMessages,
   rateHistory = [],
+  notifications = [],
+  onMarkNotificationsRead,
   mobileAppLocked,
   onUnlockMobilePin,
   onReopenMobileLock,
@@ -41,11 +43,13 @@ export function ClientPortal({
   onCreateSellOrder,
   onReplySellOrder,
   onAgreeSellOrder,
+  onCancelSellOrder,
   onUploadSellReceipt,
   onSubmitSellDestToken,
   onCreateDomesticTransfer,
   onAgreeDomesticTransfer,
   onReplyDomesticTransfer,
+  onCancelDomesticTransfer,
   onUploadDomesticReceipt,
   onSubmitDomesticDestToken,
   onUpdateProfile,
@@ -74,6 +78,7 @@ export function ClientPortal({
     setActiveView(view);
   };
   const [txSubTab, setTxSubTab] = useState('all');
+  const [notifFilter, setNotifFilter] = useState('all');
   const [selectedProductId, setSelectedProductId] = useState('usdt');
   const [openSlabActionByProduct, setOpenSlabActionByProduct] = useState({});
   const [chatOpen, setChatOpen] = useState(false);
@@ -252,14 +257,17 @@ export function ClientPortal({
   );
   const unsettledBuys = buyOrders.filter((o) => o.status === 'Unsettled Sale' && o.paymentReceiptUploaded);
   const settledBuys = buyOrders.filter((o) => o.status === 'Completed Sale');
+  const cancelledBuys = buyOrders.filter((o) => o.status === 'Cancelled');
 
   const pendingSells = sellOrders.filter((s) => s.status === 'Pending Purchase' && !s.paymentReceiptUploaded);
   const unsettledSells = sellOrders.filter((s) => s.status === 'Pending Purchase' && s.paymentReceiptUploaded);
   const settledSells = sellOrders.filter((s) => s.status === 'Completed Purchase');
+  const cancelledSells = sellOrders.filter((s) => s.status === 'Cancelled');
 
   const pendingCount = pendingBuys.length + pendingSells.length;
   const unsettledCount = unsettledBuys.length + unsettledSells.length;
   const settledCount = settledBuys.length + settledSells.length;
+  const unreadNotifCount = notifications.filter((n) => n.unread).length;
 
   const activeChannelFlyers = flyers.filter((f) => {
     if (f.isActive === false) return false;
@@ -1010,9 +1018,22 @@ export function ClientPortal({
           </div>
         )}
 
-        {!item.charges && !item.adminNote && (!isBuy || item.indiaPaymentCity) ? (
-          <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 font-semibold">
-            🔔 Notification sent to Admin! Please wait for Admin&apos;s reply & quote...
+        {item.status === 'Cancelled' ? (
+          <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 font-bold">
+            ❌ Request Declined / Cancelled — This order is closed.
+          </div>
+        ) : !item.charges && !item.adminNote && (!isBuy || item.indiaPaymentCity) ? (
+          <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 font-semibold flex flex-wrap items-center justify-between gap-2">
+            <span>🔔 Notification sent to Admin! Please wait for Admin&apos;s reply &amp; quote...</span>
+            {!item.paymentReceiptUploaded && (
+              <button
+                type="button"
+                onClick={() => (isBuy ? onCancelBuyOrder?.(item.id) : onCancelSellOrder?.(item.id))}
+                className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px]"
+              >
+                ❌ Decline / Cancel
+              </button>
+            )}
           </div>
         ) : (item.charges || item.adminNote) ? (
           !item.clientAgreed ? (
@@ -1028,12 +1049,23 @@ export function ClientPortal({
                 ) : null}
                 , then you will receive your funds/AED at the destination. Do you agree to proceed?
               </p>
-              <button
-                onClick={() => (isBuy ? onAgreeAedBuy(item.id) : onAgreeSellOrder(item.id))}
-                className="px-4 py-2 rounded-xl gold-gradient text-navy-950 font-bold"
-              >
-                Yes, I Agree — Proceed for Token
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={() => (isBuy ? onAgreeAedBuy(item.id) : onAgreeSellOrder(item.id))}
+                  className="px-4 py-2 rounded-xl gold-gradient text-navy-950 font-bold"
+                >
+                  Yes, I Agree — Proceed for Token
+                </button>
+                {!item.paymentReceiptUploaded && (
+                  <button
+                    type="button"
+                    onClick={() => (isBuy ? onCancelBuyOrder?.(item.id) : onCancelSellOrder?.(item.id))}
+                    className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold"
+                  >
+                    ❌ Decline / Cancel
+                  </button>
+                )}
+              </div>
             </div>
           ) : !item.originToken ? (
             <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 font-semibold">
@@ -1351,6 +1383,26 @@ export function ClientPortal({
             </span>
           </div>
 
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigateTo('notifications')}
+              title="Notifications & Order Updates"
+              className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition flex items-center gap-1.5 border ${
+                activeView === 'notifications'
+                  ? 'gold-gradient text-navy-950 border-gold-300 shadow'
+                  : 'bg-navy-800 hover:bg-navy-700 text-gold-300 border-gold-500/40'
+              }`}
+            >
+              <span>🔔</span>
+              <span className="hidden sm:inline">Notifications</span>
+              {unreadNotifCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold animate-pulse">
+                  {unreadNotifCount}
+                </span>
+              )}
+            </button>
+
           {isMobile && (
             <div className="relative">
               <div className="flex items-center gap-2.5 bg-navy-800 border border-gold-500/50 rounded-2xl px-3.5 py-2 shadow">
@@ -1370,6 +1422,20 @@ export function ClientPortal({
 
               {profileDropdownOpen && (
                 <div className="absolute right-0 mt-1.5 w-56 bg-white text-slate-900 rounded-2xl shadow-2xl border border-gold-500/40 py-2 z-40 text-xs font-semibold">
+                  <button
+                    onClick={() => {
+                      setActiveView('notifications');
+                      setProfileDropdownOpen(false);
+                    }}
+                    className="w-full text-left px-4 py-2 hover:bg-slate-100 flex items-center justify-between"
+                  >
+                    <span>🔔 Notifications</span>
+                    {unreadNotifCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold">
+                        {unreadNotifCount}
+                      </span>
+                    )}
+                  </button>
                   <button
                     onClick={() => {
                       setActiveView('pending');
@@ -1467,6 +1533,7 @@ export function ClientPortal({
               )}
             </div>
           )}
+          </div>
         </div>
 
         {topChannelFlyers.length > 0 && (
@@ -1662,6 +1729,26 @@ export function ClientPortal({
                 Transactions (Purchase & Sale)
               </div>
               <div className="flex flex-col gap-1">
+                <button
+                  type="button"
+                  onClick={() => navigateTo('notifications')}
+                  className={`text-left px-3 py-2 rounded-xl text-xs font-semibold transition shrink-0 flex items-center justify-between gap-2 ${
+                    activeView === 'notifications' ? 'gold-gradient text-navy-950 font-bold' : 'text-slate-200 hover:bg-navy-800'
+                  }`}
+                >
+                  <span>🔔 Notifications</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                      unreadNotifCount > 0
+                        ? 'bg-rose-600 text-white animate-pulse'
+                        : activeView === 'notifications'
+                        ? 'bg-navy-950 text-gold-300'
+                        : 'bg-slate-700 text-slate-300'
+                    }`}
+                  >
+                    {unreadNotifCount}
+                  </span>
+                </button>
                 <button
                   type="button"
                   onClick={() => navigateTo('pending')}
@@ -1940,8 +2027,151 @@ export function ClientPortal({
                     </div>
                   )}
                 </div>
+
+                {(cancelledBuys.length > 0 || cancelledSells.length > 0) && (
+                  <div className="bg-white rounded-2xl border border-rose-300 p-4 shadow-sm space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between border-b border-rose-200 pb-2">
+                      <h3 className="text-sm font-extrabold text-rose-800">
+                        ❌ Declined / Cancelled Requests ({cancelledBuys.length + cancelledSells.length})
+                      </h3>
+                    </div>
+                    {cancelledBuys.map((ord) => (
+                      <div key={ord.id} className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="font-mono font-bold px-2 py-0.5 rounded bg-rose-700 text-white">{ord.id}</span>{' '}
+                          <strong className="text-navy-900">{ord.productName}</strong> ({Number(ord.quantity).toLocaleString('en-IN')}) —{' '}
+                          <strong>{formatINR(ord.totalAmount)}</strong>
+                        </div>
+                        <span className="px-2.5 py-0.5 rounded-full bg-rose-200 text-rose-900 font-bold">
+                          ❌ Declined / Cancelled
+                        </span>
+                      </div>
+                    ))}
+                    {cancelledSells.map((s) => (
+                      <div key={s.id} className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="font-mono font-bold px-2 py-0.5 rounded bg-rose-700 text-white">{s.id}</span>{' '}
+                          <strong className="text-navy-900">{s.type}</strong> ({Number(s.amountForeign).toLocaleString('en-IN')}) —{' '}
+                          <strong>{formatINR(s.totalInr)}</strong>
+                        </div>
+                        <span className="px-2.5 py-0.5 rounded-full bg-rose-200 text-rose-900 font-bold">
+                          ❌ Declined / Cancelled
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
+
+            {activeView === 'notifications' && (() => {
+              const filteredNotifs = notifications.filter((n) => {
+                if (notifFilter === 'accepted') return n.eventType === 'accepted' || n.eventType === 'completed';
+                if (notifFilter === 'declined') return n.eventType === 'declined';
+                if (notifFilter === 'updates') return n.eventType !== 'accepted' && n.eventType !== 'completed' && n.eventType !== 'declined';
+                return true;
+              });
+              const badgeFor = (t) =>
+                t === 'accepted' || t === 'completed'
+                  ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                  : t === 'declined'
+                  ? 'bg-rose-100 text-rose-800 border-rose-200'
+                  : 'bg-amber-100 text-amber-900 border-amber-200';
+              return (
+                <div className="space-y-4">
+                  <div className="bg-white rounded-2xl border border-gold-500/40 p-4 sm:p-5 shadow-sm space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+                      <div>
+                        <h2 className="text-lg font-bold text-navy-900">
+                          🔔 Notifications &amp; Order Status Updates ({unreadNotifCount} Unread)
+                        </h2>
+                        <p className="text-xs text-slate-500">
+                          Instant updates whenever Admin accepts, declines, issues a token, quotes, or completes your requests.
+                        </p>
+                      </div>
+                      {unreadNotifCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => onMarkNotificationsRead?.()}
+                          className="px-3.5 py-1.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold text-xs shadow-sm"
+                        >
+                          ✔ Mark All Read
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2 text-xs font-bold">
+                      {[
+                        { id: 'all', label: `All (${notifications.length})` },
+                        { id: 'accepted', label: '✅ Accepted / Completed' },
+                        { id: 'declined', label: '❌ Declined / Cancelled' },
+                        { id: 'updates', label: '💬 Quotes & Updates' },
+                      ].map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setNotifFilter(tab.id)}
+                          className={`px-3.5 py-1.5 rounded-xl border transition ${
+                            notifFilter === tab.id
+                              ? 'bg-navy-900 text-gold-300 border-gold-500'
+                              : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {filteredNotifs.length === 0 ? (
+                    <div className="bg-white rounded-2xl border border-slate-200 p-6 text-xs text-slate-500">
+                      No notifications in this category yet.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {filteredNotifs.map((n) => (
+                        <div
+                          key={n.id}
+                          className={`rounded-2xl border p-4 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs transition ${
+                            n.unread ? 'bg-amber-50/40 border-gold-400' : 'bg-white border-slate-200'
+                          }`}
+                        >
+                          <div className="space-y-1 min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              {n.unread && (
+                                <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold animate-pulse">
+                                  NEW
+                                </span>
+                              )}
+                              <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase ${badgeFor(n.eventType)}`}>
+                                {n.eventType}
+                              </span>
+                              <strong className="text-sm text-navy-900">{n.title}</strong>
+                              {n.createdAt && <span className="text-[11px] text-slate-500">• {n.createdAt}</span>}
+                            </div>
+                            {n.message && <p className="text-slate-700">{n.message}</p>}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (n.unread) onMarkNotificationsRead?.(n.id);
+                              if (n.targetView === 'chat') {
+                                setChatOpen(true);
+                                onOpenChat();
+                              } else if (n.targetView) {
+                                navigateTo(n.targetView);
+                              }
+                            }}
+                            className="px-3.5 py-1.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold shrink-0"
+                          >
+                            View →
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {activeView === 'unsettled' && (
               <div className="space-y-4">
@@ -2480,7 +2710,17 @@ export function ClientPortal({
                               <span>View</span>
                               <span>{isDtOpen ? '▲' : '▼'}</span>
                             </button>
-                            <span className="px-2.5 py-0.5 rounded-full bg-gold-300/40 text-navy-900 font-bold">{dt.status}</span>
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full font-bold ${
+                                dt.status === 'Cancelled'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : dt.status === 'Completed'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-gold-300/40 text-navy-900'
+                              }`}
+                            >
+                              {dt.status === 'Cancelled' ? '❌ Declined / Cancelled' : dt.status}
+                            </span>
                           </div>
                         </div>
 
@@ -2556,18 +2796,33 @@ export function ClientPortal({
                               onSend={(txt) => onReplyDomesticTransfer(dt.id, txt)}
                             />
 
-                            {!dt.clientAgreed ? (
+                            {dt.status === 'Cancelled' ? (
+                              <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 font-bold">
+                                ❌ Domestic transfer was declined / cancelled.
+                              </div>
+                            ) : !dt.clientAgreed ? (
                               <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
                                 <div className="font-bold text-navy-900">Proceed for Payment — Fund Disclaimer:</div>
                                 <p className="text-amber-950">
                                   First you have to pay the funds &amp; charges to us at <strong>{dt.fromCity}</strong>, then you will receive the desired amount in <strong>{dt.toCity}</strong>. Do you agree on this condition?
                                 </p>
-                                <button
-                                  onClick={() => onAgreeDomesticTransfer(dt.id)}
-                                  className="px-4 py-2 rounded-xl gold-gradient text-navy-950 font-bold"
-                                >
-                                  Yes, I Agree — Proceed for Payment
-                                </button>
+                                <div className="flex flex-wrap gap-2">
+                                  <button
+                                    onClick={() => onAgreeDomesticTransfer(dt.id)}
+                                    className="px-4 py-2 rounded-xl gold-gradient text-navy-950 font-bold"
+                                  >
+                                    Yes, I Agree — Proceed for Payment
+                                  </button>
+                                  {!dt.paymentReceiptUploaded && onCancelDomesticTransfer && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onCancelDomesticTransfer(dt.id)}
+                                      className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold"
+                                    >
+                                      ❌ Decline / Cancel
+                                    </button>
+                                  )}
+                                </div>
                               </div>
                             ) : !dt.originToken ? (
                               <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 font-semibold">

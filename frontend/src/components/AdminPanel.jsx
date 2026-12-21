@@ -28,6 +28,8 @@ export function AdminPanel({
   attendanceLogs = [],
   liveClients = [],
   rateHistory = [],
+  notifications = [],
+  onMarkNotificationsRead,
   onToggleAfterHoursOverride,
   onToggleSystemOffline,
   onUpdateBusinessHours,
@@ -52,6 +54,7 @@ export function AdminPanel({
   onUploadSellReceivedPhoto,
   onIntimateSellOffice,
   onCompleteSellOrder,
+  onCancelSellOrder,
   onReplyDomesticTransfer,
   onMarkDomesticRead,
   onChatDomesticTransfer,
@@ -60,6 +63,7 @@ export function AdminPanel({
   onUploadDomesticReceivedPhoto,
   onIntimateDomesticOffice,
   onCompleteDomesticTransfer,
+  onCancelDomesticTransfer,
   onCreateClient,
   onUpdateClient,
   onToggleClientLock,
@@ -160,6 +164,7 @@ export function AdminPanel({
   const [selectedUsdtPurchaseId, setSelectedUsdtPurchaseId] = useState(null);
   const [selectedAedSaleId, setSelectedAedSaleId] = useState(null);
   const [selectedAedPurchaseId, setSelectedAedPurchaseId] = useState(null);
+  const [notifFilter, setNotifFilter] = useState('All');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [adminControlOpen, setAdminControlOpen] = useState(false);
 
@@ -219,6 +224,7 @@ export function AdminPanel({
   const unreadSaleCount = sumUnread(buyOrders);
   const unreadChatCount = chatMessages.filter((m) => m.sender === 'user' && m.unreadByAdmin).length;
   const unreadAttendanceCount = attendanceLogs.filter((a) => a.unreadByAdmin).length;
+  const unreadNotifCount = notifications.filter((n) => n.unread).length;
   const liveClientCount = liveClients.length;
 
   // Section 7.1: Admin notification alert sound selector + auto-play on new unread alerts
@@ -227,18 +233,19 @@ export function AdminPanel({
   );
   const totalUnreadAlerts =
     unreadSaleCount + unreadDtCount + unreadUsdtPurchaseCount + unreadAedPurchaseCount + unreadChatCount;
+  const combinedAlertSignal = totalUnreadAlerts + unreadNotifCount;
   const prevAlertsRef = useRef(null);
 
   useEffect(() => {
     if (prevAlertsRef.current === null) {
-      prevAlertsRef.current = totalUnreadAlerts;
+      prevAlertsRef.current = combinedAlertSignal;
       return;
     }
-    if (totalUnreadAlerts > prevAlertsRef.current) {
+    if (combinedAlertSignal > prevAlertsRef.current) {
       playNotificationSound(alertSound);
     }
-    prevAlertsRef.current = totalUnreadAlerts;
-  }, [totalUnreadAlerts, alertSound]);
+    prevAlertsRef.current = combinedAlertSignal;
+  }, [combinedAlertSignal, alertSound]);
 
   // Section 7.3: Auto minimize & maximize Admin Notice and Conversation
   const [minimizedPanels, setMinimizedPanels] = useState({});
@@ -279,6 +286,7 @@ export function AdminPanel({
   }, [buyOrders, sellOrders, domesticTransfers]);
 
   const primaryModules = [
+    { id: 'notifications', icon: '🔔', label: '0. NOTIFICATIONS', badge: unreadNotifCount },
     { id: 'update-rates', icon: '📈', label: '1. UPDATE RATES', badge: 0 },
     { id: 'products', icon: '📦', label: '2. PRODUCTS', badge: 0 },
     { id: 'domestic-transfers', icon: '🚚', label: '3. DOMESTIC TRANSFERS', badge: unreadDtCount },
@@ -920,9 +928,35 @@ export function AdminPanel({
                 )}
               </div>
             )}
+            {item.status !== 'Completed Sale' && item.status !== 'Completed Purchase' && item.status !== 'Cancelled' && (
+              <div className="pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => (isBuy ? onCancelBuyOrder(item.id) : onCancelSellOrder?.(item.id))}
+                  className="px-3.5 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold text-xs"
+                >
+                  ✖ Decline / Cancel Order
+                </button>
+              </div>
+            )}
           </>
         ) : (
-          <div className="text-slate-500 italic">Send a reply / Ex-Delhi city check to client above to proceed...</div>
+          <div className="space-y-2">
+            <div className="text-slate-500 italic">
+              {item.status === 'Cancelled'
+                ? '❌ This order has been declined / cancelled.'
+                : 'Send a reply / Ex-Delhi city check to client above to proceed...'}
+            </div>
+            {item.status !== 'Completed Sale' && item.status !== 'Completed Purchase' && item.status !== 'Cancelled' && (
+              <button
+                type="button"
+                onClick={() => (isBuy ? onCancelBuyOrder(item.id) : onCancelSellOrder?.(item.id))}
+                className="px-3.5 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold text-xs"
+              >
+                ✖ Decline / Cancel Order
+              </button>
+            )}
+          </div>
         )}
       </div>
     );
@@ -1088,9 +1122,9 @@ export function AdminPanel({
           >
             <span>☰</span>
             <span>Menu</span>
-            {totalUnreadAlerts > 0 && (
+            {(totalUnreadAlerts > 0 || unreadNotifCount > 0) && (
               <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold animate-pulse">
-                {totalUnreadAlerts}
+                {Math.max(totalUnreadAlerts, unreadNotifCount)}
               </span>
             )}
           </button>
@@ -1141,6 +1175,115 @@ export function AdminPanel({
       <section className="flex-1 p-4 sm:p-6 overflow-y-auto">
         {activeModule !== 'home' && (
           <div className="max-w-5xl mx-auto space-y-4">
+          {/* 0. NOTIFICATIONS */}
+          {activeModule === 'notifications' && (() => {
+            const filteredNotifs = notifications.filter((n) => {
+              if (notifFilter === 'Accepted') return n.eventType === 'accepted';
+              if (notifFilter === 'Declined') return n.eventType === 'declined';
+              if (notifFilter === 'Submitted & Messages') return n.eventType === 'submitted' || n.eventType === 'info';
+              return true;
+            });
+            const openNotificationTarget = (n) => {
+              if (n.unread) onMarkNotificationsRead?.(n.id);
+              const mod = n.targetView || 'update-rates';
+              setActiveModule(mod);
+              resetSelectedRowViews();
+              if (mod === 'domestic-transfers' && n.refId) {
+                setSelectedDtId(n.refId);
+                onMarkDomesticRead?.(n.refId);
+              } else if (mod === 'usdt-sale' && n.refId) {
+                setSelectedUsdtSaleId(n.refId);
+                onMarkBuyRead?.(n.refId);
+              } else if (mod === 'aed-sale' && n.refId) {
+                setSelectedAedSaleId(n.refId);
+                onMarkBuyRead?.(n.refId);
+              } else if (mod === 'usdt-purchase' && n.refId) {
+                setSelectedUsdtPurchaseId(n.refId);
+                onMarkSellRead?.(n.refId);
+              } else if (mod === 'aed-purchase' && n.refId) {
+                setSelectedAedPurchaseId(n.refId);
+                onMarkSellRead?.(n.refId);
+              } else if (mod === 'chatbot-logs' && n.refId) {
+                setSelectedChatClientCode(n.refId);
+                onMarkChatRead?.(n.refId);
+              }
+            };
+            const tagColor = (t) =>
+              t === 'accepted'
+                ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                : t === 'declined'
+                ? 'bg-rose-100 text-rose-800 border-rose-200'
+                : t === 'submitted'
+                ? 'bg-amber-100 text-amber-900 border-amber-200'
+                : 'bg-blue-100 text-blue-800 border-blue-200';
+            return (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-xl font-bold text-navy-900 uppercase">
+                    🔔 0. CLIENT ACTIVITY &amp; NOTIFICATIONS ({unreadNotifCount} Unread)
+                  </h2>
+                  {unreadNotifCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onMarkNotificationsRead?.()}
+                      className="px-4 py-1.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold text-xs shadow-sm"
+                    >
+                      ✔ Mark All Read
+                    </button>
+                  )}
+                </div>
+                {renderFilterTabs(
+                  ['All', 'Accepted', 'Declined', 'Submitted & Messages'],
+                  notifFilter,
+                  setNotifFilter,
+                  null
+                )}
+                {filteredNotifs.length === 0 ? (
+                  <div className="p-6 bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
+                    No client activity notifications in this filter yet.
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-w-4xl">
+                    {filteredNotifs.map((n, idx) => (
+                      <div
+                        key={n.id}
+                        className={`bg-white rounded-xl border px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs transition ${
+                          n.unread ? 'border-rose-300 bg-rose-50/20' : 'border-slate-200'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+                          <span className="text-xs font-extrabold text-slate-400 w-5 shrink-0">{idx + 1}.</span>
+                          <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase shrink-0 ${tagColor(n.eventType)}`}>
+                            {n.eventType}
+                          </span>
+                          {n.clientName && <span className="font-bold text-navy-900 shrink-0">{n.clientName}</span>}
+                          <span className="font-semibold text-navy-900 truncate">{n.title}</span>
+                          {n.message && <span className="text-slate-600 truncate hidden sm:inline">• {n.message}</span>}
+                          {n.createdAt && <span className="text-[11px] text-slate-400 shrink-0">({n.createdAt})</span>}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0 ml-auto">
+                          {n.unread && (
+                            <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white font-extrabold text-[10px] inline-flex items-center gap-1 animate-pulse">
+                              <span>🔔</span>
+                              <span>NEW</span>
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openNotificationTarget(n)}
+                            className="px-3.5 py-1.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold border border-gold-500/30 transition"
+                          >
+                            View →
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           {/* 1. UPDATE RATES */}
           {activeModule === 'update-rates' && (
             <div className="space-y-4">
@@ -2554,6 +2697,18 @@ export function AdminPanel({
                             </div>
                           )}
                         </>
+                      )}
+
+                      {item.status !== 'Completed' && item.status !== 'Cancelled' && (
+                        <div className="pt-2 border-t border-slate-100">
+                          <button
+                            type="button"
+                            onClick={() => onCancelDomesticTransfer?.(item.id)}
+                            className="px-3.5 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold text-xs"
+                          >
+                            ✖ Decline / Cancel Transfer
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>

@@ -20,11 +20,14 @@ from app.utils import (
     bump_order_unread,
     format_ist_label,
     format_ist_short_time,
+    get_activity_notifications,
     get_client_profile_logs,
     get_platform_status_dict,
     get_product_stock_sides,
     get_rate_history,
+    mark_activity_notifications_read,
     mark_client_online,
+    record_activity_notification,
     record_client_profile_change,
     require_platform_live,
     reset_order_unread,
@@ -132,6 +135,20 @@ def update_client_profile(body: ClientProfileUpdateRequest, client: dict = Depen
             updated_client = res.data[0]
         for field_name, old_val, new_val in change_records:
             record_client_profile_change(sb, updated_client, field_name, old_val, new_val, "Client")
+        changed_summary = ", ".join(f[0] for f in change_records)
+        if changed_summary:
+            record_activity_notification(
+                sb,
+                target_role="admin",
+                client_id=updated_client["id"],
+                client_name=updated_client["username"],
+                event_type="info",
+                category="profile",
+                ref_id=updated_client.get("code") or updated_client["id"],
+                target_view="clients-list",
+                title=f"👤 Profile Updated by {updated_client['username']}",
+                message=f"Updated fields: {changed_summary}.",
+            )
 
     return {
         "client": serialize_client(updated_client),
@@ -158,6 +175,7 @@ def get_client_bootstrap(client: dict = Depends(get_current_client)):
         "orders": lambda: get_client_orders(client),
         "chat": lambda: get_client_chat(client),
         "rateHistory": lambda: get_rate_history(sb),
+        "notifications": lambda: get_activity_notifications(sb, target_role="client", client_id=client["id"]),
     })
     return {
         "platformStatus": data["platformStatus"],
@@ -169,7 +187,16 @@ def get_client_bootstrap(client: dict = Depends(get_current_client)):
         "domesticTransfers": data["orders"]["domesticTransfers"],
         "chatMessages": data["chat"]["messages"],
         "rateHistory": data["rateHistory"],
+        "notifications": data["notifications"],
     }
+
+
+@router.post("/notifications/mark-read")
+def mark_client_notifications_read(body: dict | None = None, client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    notif_id = ((body or {}).get("notification_id") or "").strip() or None
+    mark_activity_notifications_read(sb, target_role="client", client_id=client["id"], notif_id=notif_id)
+    return {"notifications": get_activity_notifications(sb, target_role="client", client_id=client["id"])}
 
 
 @router.get("/orders")
@@ -275,6 +302,18 @@ def create_buy_order(body: BuyOrderCreateRequest, client: dict = Depends(get_cur
         }
         inserted = sb.table("buy_orders").insert(row).execute().data[0]
         bump_order_unread(order_id, reset_to=1)
+        record_activity_notification(
+            sb,
+            target_role="admin",
+            client_id=client["id"],
+            client_name=client["username"],
+            event_type="submitted",
+            category="buy",
+            ref_id=order_id,
+            target_view="aed-sale",
+            title=f"🛒 New AED BUY Request ({order_id})",
+            message=f"{client['username']} requested {body.quantity:g} {prod['name']} ({slab_label}).",
+        )
         return {"order": serialize_buy_order(inserted)}
 
     # Auto-assign open token from sequential pool
@@ -306,6 +345,18 @@ def create_buy_order(body: BuyOrderCreateRequest, client: dict = Depends(get_cur
     }
     inserted = sb.table("buy_orders").insert(row).execute().data[0]
     bump_order_unread(order_id, reset_to=1)
+    record_activity_notification(
+        sb,
+        target_role="admin",
+        client_id=client["id"],
+        client_name=client["username"],
+        event_type="submitted",
+        category="buy",
+        ref_id=order_id,
+        target_view="usdt-sale",
+        title=f"🛒 New {prod['name']} BUY Order ({order_id})",
+        message=f"{client['username']} requested {body.quantity:g} {prod['name']} — Token {open_tok['serial_number']} assigned.",
+    )
     return {"order": serialize_buy_order(inserted)}
 
 
@@ -335,6 +386,18 @@ async def upload_buy_order_receipt(
         updates["status"] = "Unsettled Sale"
     updated = sb.table("buy_orders").update(updates).eq("id", order_id).execute().data[0]
     bump_order_unread(order_id)
+    record_activity_notification(
+        sb,
+        target_role="admin",
+        client_id=client["id"],
+        client_name=client["username"],
+        event_type="submitted",
+        category="buy",
+        ref_id=order_id,
+        target_view="aed-sale" if ord_row["product_id"] == "aed" else "usdt-sale",
+        title=f"📸 Paid Token Receipt Uploaded ({order_id})",
+        message=f"{client['username']} uploaded payment receipt ({filename}) for {ord_row['product_name']}.",
+    )
     return {"order": serialize_buy_order(updated)}
 
 
@@ -367,6 +430,18 @@ async def upload_buy_order_scanner(
         "unread_by_admin": True,
     }).eq("id", order_id).execute().data[0]
     bump_order_unread(order_id)
+    record_activity_notification(
+        sb,
+        target_role="admin",
+        client_id=client["id"],
+        client_name=client["username"],
+        event_type="submitted",
+        category="buy",
+        ref_id=order_id,
+        target_view="usdt-sale",
+        title=f"🔍 Wallet QR Scanner Uploaded ({order_id})",
+        message=f"{client['username']} submitted QR Scanner & Wallet ({entered}). Ready for delivery.",
+    )
     return {"order": serialize_buy_order(updated)}
 
 
@@ -389,6 +464,18 @@ def submit_aed_buy_city(order_id: str, body: ClientCitySubmitRequest, client: di
         updates["client_agreed"] = True
     updated = sb.table("buy_orders").update(updates).eq("id", order_id).execute().data[0]
     bump_order_unread(order_id)
+    record_activity_notification(
+        sb,
+        target_role="admin",
+        client_id=client["id"],
+        client_name=client["username"],
+        event_type="submitted",
+        category="buy",
+        ref_id=order_id,
+        target_view="aed-sale" if ord_row["product_id"] == "aed" else "usdt-sale",
+        title=f"📍 Payment City Submitted ({order_id})",
+        message=f"{client['username']} submitted India payment city: {city}.",
+    )
     return {"order": serialize_buy_order(updated)}
 
 
@@ -400,6 +487,18 @@ def reply_aed_buy_order(order_id: str, body: TextMessageRequest, client: dict = 
     convo.append({"sender": "Client", "text": body.text.strip()})
     updated = sb.table("buy_orders").update({"aed_conversation": convo, "unread_by_admin": True}).eq("id", order_id).execute().data[0]
     bump_order_unread(order_id)
+    record_activity_notification(
+        sb,
+        target_role="admin",
+        client_id=client["id"],
+        client_name=client["username"],
+        event_type="info",
+        category="buy",
+        ref_id=order_id,
+        target_view="aed-sale" if ord_row["product_id"] == "aed" else "usdt-sale",
+        title=f"💬 Client Message on {order_id}",
+        message=f"{client['username']}: {body.text.strip()[:120]}",
+    )
     return {"order": serialize_buy_order(updated)}
 
 
@@ -415,18 +514,42 @@ def agree_aed_buy_order(order_id: str, client: dict = Depends(get_current_client
         "unread_by_admin": True,
     }).eq("id", order_id).execute().data[0]
     bump_order_unread(order_id)
+    record_activity_notification(
+        sb,
+        target_role="admin",
+        client_id=client["id"],
+        client_name=client["username"],
+        event_type="accepted",
+        category="buy",
+        ref_id=order_id,
+        target_view="aed-sale" if ord_row["product_id"] == "aed" else "usdt-sale",
+        title=f"✅ Client Accepted Terms ({order_id})",
+        message=f"{client['username']} accepted charges & terms on {order_id}. Ready for 7-field token.",
+    )
     return {"order": serialize_buy_order(updated)}
 
 
 @router.post("/buy-orders/{order_id}/destination-token")
 def submit_aed_buy_destination_token(order_id: str, body: SevenFieldToken, client: dict = Depends(get_current_client)):
     sb = get_supabase()
-    _get_client_buy_order(sb, order_id, client["id"])
+    ord_row = _get_client_buy_order(sb, order_id, client["id"])
     updated = sb.table("buy_orders").update({
         "destination_token": body.model_dump(),
         "unread_by_admin": True,
     }).eq("id", order_id).execute().data[0]
     bump_order_unread(order_id)
+    record_activity_notification(
+        sb,
+        target_role="admin",
+        client_id=client["id"],
+        client_name=client["username"],
+        event_type="submitted",
+        category="buy",
+        ref_id=order_id,
+        target_view="aed-sale" if ord_row["product_id"] == "aed" else "usdt-sale",
+        title=f"🎫 Receiving Token Submitted ({order_id})",
+        message=f"{client['username']} submitted receiving token Serial {body.serial} ({body.city or 'Destination'}).",
+    )
     return {"order": serialize_buy_order(updated)}
 
 
@@ -439,13 +562,28 @@ def cancel_client_buy_order(order_id: str, client: dict = Depends(get_current_cl
             status_code=400,
             detail="Order cannot be cancelled after receipt upload or completion.",
         )
+    convo = list(ord_row.get("aed_conversation") or [])
+    convo.append({"sender": "Client", "text": "Client declined / cancelled this purchase order."})
     updated = sb.table("buy_orders").update({
         "status": "Cancelled",
-        "unread_by_admin": False,
+        "aed_conversation": convo,
+        "unread_by_admin": True,
     }).eq("id", order_id).execute().data[0]
-    reset_order_unread(order_id)
+    bump_order_unread(order_id)
     if ord_row.get("token_id"):
         sb.table("tokens").update({"status": "Open", "returned_star": True}).eq("id", ord_row["token_id"]).execute()
+    record_activity_notification(
+        sb,
+        target_role="admin",
+        client_id=client["id"],
+        client_name=client["username"],
+        event_type="declined",
+        category="buy",
+        ref_id=order_id,
+        target_view="aed-sale" if ord_row["product_id"] == "aed" else "usdt-sale",
+        title=f"❌ Client Declined / Cancelled ({order_id})",
+        message=f"{client['username']} declined/cancelled {ord_row['product_name']} order ({order_id}).",
+    )
     return {"order": serialize_buy_order(updated)}
 
 
@@ -517,6 +655,18 @@ def create_sell_order(body: SellOrderCreateRequest, client: dict = Depends(get_c
     }
     inserted = sb.table("sell_orders").insert(row).execute().data[0]
     bump_order_unread(sell_id, reset_to=1)
+    record_activity_notification(
+        sb,
+        target_role="admin",
+        client_id=client["id"],
+        client_name=client["username"],
+        event_type="submitted",
+        category="sell",
+        ref_id=sell_id,
+        target_view="aed-purchase" if prod["id"] == "aed" else "usdt-purchase",
+        title=f"💱 New {prod['name']} SELL Request ({sell_id})",
+        message=f"{client['username']} submitted a SELL order for {body.quantity:g} ({body.settlement_mode}).",
+    )
     return {"order": serialize_sell_order(inserted)}
 
 
@@ -535,6 +685,18 @@ def reply_sell_order(sell_id: str, body: TextMessageRequest, client: dict = Depe
     convo.append({"sender": "Client", "text": body.text.strip()})
     updated = sb.table("sell_orders").update({"aed_conversation": convo, "unread_by_admin": True}).eq("id", sell_id).execute().data[0]
     bump_order_unread(sell_id)
+    record_activity_notification(
+        sb,
+        target_role="admin",
+        client_id=client["id"],
+        client_name=client["username"],
+        event_type="info",
+        category="sell",
+        ref_id=sell_id,
+        target_view="aed-purchase" if row.get("product_id") == "aed" else "usdt-purchase",
+        title=f"💬 Client Message on {sell_id}",
+        message=f"{client['username']}: {body.text.strip()[:120]}",
+    )
     return {"order": serialize_sell_order(updated)}
 
 
@@ -550,6 +712,18 @@ def agree_sell_order(sell_id: str, client: dict = Depends(get_current_client)):
         "unread_by_admin": True,
     }).eq("id", sell_id).execute().data[0]
     bump_order_unread(sell_id)
+    record_activity_notification(
+        sb,
+        target_role="admin",
+        client_id=client["id"],
+        client_name=client["username"],
+        event_type="accepted",
+        category="sell",
+        ref_id=sell_id,
+        target_view="aed-purchase" if row.get("product_id") == "aed" else "usdt-purchase",
+        title=f"✅ Client Accepted Terms ({sell_id})",
+        message=f"{client['username']} accepted terms on {sell_id}. Ready for 7-field token.",
+    )
     return {"order": serialize_sell_order(updated)}
 
 
@@ -560,7 +734,7 @@ async def upload_sell_order_receipt(
     client: dict = Depends(get_current_client),
 ):
     sb = get_supabase()
-    _get_client_sell_order(sb, sell_id, client["id"])
+    row = _get_client_sell_order(sb, sell_id, client["id"])
     filename, url = await upload_file_to_storage(file, f"sell_receipts/{sell_id}")
     updated = sb.table("sell_orders").update({
         "payment_receipt_uploaded": True,
@@ -569,18 +743,74 @@ async def upload_sell_order_receipt(
         "unread_by_admin": True,
     }).eq("id", sell_id).execute().data[0]
     bump_order_unread(sell_id)
+    record_activity_notification(
+        sb,
+        target_role="admin",
+        client_id=client["id"],
+        client_name=client["username"],
+        event_type="submitted",
+        category="sell",
+        ref_id=sell_id,
+        target_view="aed-purchase" if row.get("product_id") == "aed" else "usdt-purchase",
+        title=f"📸 Paid Token Image Uploaded ({sell_id})",
+        message=f"{client['username']} uploaded paid token image ({filename}) on {sell_id}.",
+    )
     return {"order": serialize_sell_order(updated)}
 
 
 @router.post("/sell-orders/{sell_id}/destination-token")
 def submit_sell_destination_token(sell_id: str, body: SevenFieldToken, client: dict = Depends(get_current_client)):
     sb = get_supabase()
-    _get_client_sell_order(sb, sell_id, client["id"])
+    row = _get_client_sell_order(sb, sell_id, client["id"])
     updated = sb.table("sell_orders").update({
         "destination_token": body.model_dump(),
         "unread_by_admin": True,
     }).eq("id", sell_id).execute().data[0]
     bump_order_unread(sell_id)
+    record_activity_notification(
+        sb,
+        target_role="admin",
+        client_id=client["id"],
+        client_name=client["username"],
+        event_type="submitted",
+        category="sell",
+        ref_id=sell_id,
+        target_view="aed-purchase" if row.get("product_id") == "aed" else "usdt-purchase",
+        title=f"🎫 Receiving Token Submitted ({sell_id})",
+        message=f"{client['username']} submitted receiving token Serial {body.serial} on {sell_id}.",
+    )
+    return {"order": serialize_sell_order(updated)}
+
+
+@router.post("/sell-orders/{sell_id}/cancel")
+def cancel_client_sell_order(sell_id: str, client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    row = _get_client_sell_order(sb, sell_id, client["id"])
+    if row.get("payment_receipt_uploaded") or row["status"] in ("Completed Purchase", "Cancelled"):
+        raise HTTPException(
+            status_code=400,
+            detail="Sell order cannot be cancelled after token receipt upload or completion.",
+        )
+    convo = list(row.get("aed_conversation") or [])
+    convo.append({"sender": "Client", "text": "Client declined / cancelled this sell order."})
+    updated = sb.table("sell_orders").update({
+        "status": "Cancelled",
+        "aed_conversation": convo,
+        "unread_by_admin": True,
+    }).eq("id", sell_id).execute().data[0]
+    bump_order_unread(sell_id)
+    record_activity_notification(
+        sb,
+        target_role="admin",
+        client_id=client["id"],
+        client_name=client["username"],
+        event_type="declined",
+        category="sell",
+        ref_id=sell_id,
+        target_view="aed-purchase" if row.get("product_id") == "aed" else "usdt-purchase",
+        title=f"❌ Client Declined / Cancelled ({sell_id})",
+        message=f"{client['username']} declined/cancelled sell order {sell_id}.",
+    )
     return {"order": serialize_sell_order(updated)}
 
 
@@ -610,6 +840,18 @@ def create_domestic_transfer(body: DomesticTransferCreateRequest, client: dict =
         inserted = sb.table("domestic_transfers").insert({**row, "unread_admin_count": 1}).execute().data[0]
     except Exception:
         inserted = sb.table("domestic_transfers").insert(row).execute().data[0]
+    record_activity_notification(
+        sb,
+        target_role="admin",
+        client_id=client["id"],
+        client_name=client["username"],
+        event_type="submitted",
+        category="domestic",
+        ref_id=dt_id,
+        target_view="domestic-transfers",
+        title=f"🚚 New Domestic Transfer ({dt_id})",
+        message=f"{client['username']}: {body.from_city.strip()} -> {body.to_city.strip()}",
+    )
     return {"transfer": serialize_domestic_transfer(inserted)}
 
 
@@ -631,6 +873,18 @@ def agree_domestic_transfer(dt_id: str, client: dict = Depends(get_current_clien
         "Agreed to charges & conditions. Ready for Origin City Token.",
         extra_updates={"client_agreed": True, "status": "Agreed", "unread_by_admin": True},
     )
+    record_activity_notification(
+        sb,
+        target_role="admin",
+        client_id=client["id"],
+        client_name=client["username"],
+        event_type="accepted",
+        category="domestic",
+        ref_id=dt_id,
+        target_view="domestic-transfers",
+        title=f"✅ Client Accepted Quote ({dt_id})",
+        message=f"{client['username']} accepted charges ({row.get('charges') or 'Quoted'}) for {row['from_city']} -> {row['to_city']}.",
+    )
     return {"transfer": serialize_domestic_transfer(updated)}
 
 
@@ -644,6 +898,49 @@ def reply_domestic_transfer_client(dt_id: str, body: TextMessageRequest, client:
         "Client",
         body.text.strip(),
         extra_updates={"unread_by_admin": True},
+    )
+    record_activity_notification(
+        sb,
+        target_role="admin",
+        client_id=client["id"],
+        client_name=client["username"],
+        event_type="info",
+        category="domestic",
+        ref_id=dt_id,
+        target_view="domestic-transfers",
+        title=f"💬 Client Message on {dt_id}",
+        message=f"{client['username']}: {body.text.strip()[:120]}",
+    )
+    return {"transfer": serialize_domestic_transfer(updated)}
+
+
+@router.post("/domestic-transfers/{dt_id}/cancel")
+def cancel_client_domestic_transfer(dt_id: str, client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    row = _get_client_dt(sb, dt_id, client["id"])
+    if row.get("payment_receipt_uploaded") or row["status"] in ("Completed", "Cancelled"):
+        raise HTTPException(
+            status_code=400,
+            detail="Domestic transfer cannot be cancelled after receipt upload or completion.",
+        )
+    updated = append_dt_chat(
+        sb,
+        row,
+        "Client",
+        "Client declined / cancelled this domestic transfer.",
+        extra_updates={"status": "Cancelled", "unread_by_admin": True},
+    )
+    record_activity_notification(
+        sb,
+        target_role="admin",
+        client_id=client["id"],
+        client_name=client["username"],
+        event_type="declined",
+        category="domestic",
+        ref_id=dt_id,
+        target_view="domestic-transfers",
+        title=f"❌ Client Declined Transfer ({dt_id})",
+        message=f"{client['username']} declined/cancelled {row['from_city']} -> {row['to_city']} ({dt_id}).",
     )
     return {"transfer": serialize_domestic_transfer(updated)}
 
@@ -668,6 +965,18 @@ async def upload_domestic_receipt(
         },
         increment=1,
     )
+    record_activity_notification(
+        sb,
+        target_role="admin",
+        client_id=client["id"],
+        client_name=client["username"],
+        event_type="submitted",
+        category="domestic",
+        ref_id=dt_id,
+        target_view="domestic-transfers",
+        title=f"📸 Origin Paid Receipt Uploaded ({dt_id})",
+        message=f"{client['username']} uploaded receipt ({filename}) for {dt_id}.",
+    )
     return {"transfer": serialize_domestic_transfer(updated)}
 
 
@@ -683,6 +992,18 @@ def submit_domestic_destination_token(dt_id: str, body: SevenFieldToken, client:
             "unread_by_admin": True,
         },
         increment=1,
+    )
+    record_activity_notification(
+        sb,
+        target_role="admin",
+        client_id=client["id"],
+        client_name=client["username"],
+        event_type="submitted",
+        category="domestic",
+        ref_id=dt_id,
+        target_view="domestic-transfers",
+        title=f"🎫 Destination Token Submitted ({dt_id})",
+        message=f"{client['username']} submitted destination token Serial {body.serial} on {dt_id}.",
     )
     return {"transfer": serialize_domestic_transfer(updated)}
 
@@ -755,6 +1076,18 @@ def post_client_chat(body: ChatPostRequest, client: dict = Depends(get_current_c
         "unread_by_admin": True,
     }
     sb.table("chat_messages").insert(user_msg).execute()
+    record_activity_notification(
+        sb,
+        target_role="admin",
+        client_id=client["id"],
+        client_name=client["username"],
+        event_type="info",
+        category="chat",
+        ref_id=client.get("code") or client["id"],
+        target_view="chatbot-logs",
+        title=f"💬 Help Chat Message from {client['username']}",
+        message=body.text.strip()[:120],
+    )
 
     if not status_info["isWorkingHours"]:
         bot_msg = {

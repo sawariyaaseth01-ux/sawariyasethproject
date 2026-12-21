@@ -5,6 +5,7 @@ import { AuthGate } from './components/AuthGate';
 import { BrandLogo } from './components/BrandLogo';
 import { ClientPortal } from './components/ClientPortal';
 import { PhotoViewerModal, SevenFieldTokenModal } from './components/Modals';
+import { playNotificationSound } from './utils/notificationSound';
 
 const CLIENT_LAST_ACTIVE_KEY = 'sstt_client_last_activity';
 const CLIENT_PIN_LOCKED_KEY = 'sstt_client_pin_locked';
@@ -66,6 +67,13 @@ export default function App() {
   const [attendanceLogs, setAttendanceLogs] = useState([]);
   const [liveClients, setLiveClients] = useState([]);
   const [rateHistory, setRateHistory] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+
+  // Diff & live alert tracking
+  const bootstrapInitializedRef = useRef(false);
+  const bootstrapRoleRef = useRef('');
+  const prevStateRef = useRef({ buys: {}, sells: {}, dts: {}, chatCount: 0 });
+  const announcedNotifIdsRef = useRef(new Set());
 
   // Modals & Toasts
   const [toasts, setToasts] = useState([]);
@@ -98,6 +106,181 @@ export default function App() {
     if (data.chatMessages) setChatMessages(data.chatMessages);
     if (data.rateHistory) setRateHistory(data.rateHistory);
 
+    const incomingBuys = data.buyOrders || [];
+    const incomingSells = data.sellOrders || [];
+    const incomingDts = data.domesticTransfers || [];
+    const incomingChats = data.chatMessages || [];
+    const backendNotifs = Array.isArray(data.notifications) ? data.notifications : [];
+
+    // Detect live order/token transitions across polling intervals (resilient even across server restarts)
+    const derivedNew = [];
+    const isSameSession = bootstrapInitializedRef.current && bootstrapRoleRef.current === activeRole;
+    if (isSameSession) {
+      const prevBuys = prevStateRef.current.buys || {};
+      const prevSells = prevStateRef.current.sells || {};
+      const prevDts = prevStateRef.current.dts || {};
+      const timeNow = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+
+      const pushDiff = (item) => {
+        derivedNew.push({ ...item, unread: true, createdAt: `Today, ${timeNow}` });
+      };
+
+      if (activeRole === 'client') {
+        incomingBuys.forEach((b) => {
+          const p = prevBuys[b.id];
+          if (!p) return;
+          if (!p.paymentConfirmedByAdmin && b.paymentConfirmedByAdmin) {
+            pushDiff({ id: `DIFF-BUY-ACC-${b.id}-${Date.now()}`, eventType: 'accepted', category: 'buy', refId: b.id, targetView: 'unsettled', title: `✅ Payment / Token Accepted (${b.id})`, message: `Admin accepted your payment for ${b.productName}. Please proceed.` });
+          }
+          if (p.status !== 'Cancelled' && b.status === 'Cancelled') {
+            pushDiff({ id: `DIFF-BUY-DEC-${b.id}-${Date.now()}`, eventType: 'declined', category: 'buy', refId: b.id, targetView: 'pending', title: `❌ Order Declined / Cancelled (${b.id})`, message: `Admin declined/cancelled ${b.productName} (${b.id}).` });
+          }
+          if (p.status !== 'Completed Sale' && b.status === 'Completed Sale') {
+            pushDiff({ id: `DIFF-BUY-CMP-${b.id}-${Date.now()}`, eventType: 'completed', category: 'buy', refId: b.id, targetView: 'settled', title: `🎉 Order Completed (${b.id})`, message: `Delivery/token proof uploaded for ${b.productName}.` });
+          }
+          if (!p.originToken && b.originToken) {
+            pushDiff({ id: `DIFF-BUY-TOK-${b.id}-${Date.now()}`, eventType: 'accepted', category: 'buy', refId: b.id, targetView: 'pending', title: `🎫 Token Issued (${b.id})`, message: `Admin issued your 7-field token (${b.originToken.serial}).` });
+          }
+          const lastConvo = (b.aedConversation || [])[b.aedConversation?.length - 1];
+          if ((b.aedConversation?.length || 0) > (p.convoLen || 0) && lastConvo?.sender === 'Admin') {
+            pushDiff({ id: `DIFF-BUY-MSG-${b.id}-${b.aedConversation.length}`, eventType: 'info', category: 'buy', refId: b.id, targetView: b.paymentReceiptUploaded ? 'unsettled' : 'pending', title: `💬 Admin Update (${b.id})`, message: lastConvo.text });
+          }
+        });
+        incomingSells.forEach((s) => {
+          const p = prevSells[s.id];
+          if (!p) return;
+          if (!p.paymentConfirmedByAdmin && s.paymentConfirmedByAdmin) {
+            pushDiff({ id: `DIFF-SELL-ACC-${s.id}-${Date.now()}`, eventType: 'accepted', category: 'sell', refId: s.id, targetView: 'unsettled', title: `✅ Sell Token Accepted (${s.id})`, message: `Admin confirmed your paid token on ${s.id}.` });
+          }
+          if (p.status !== 'Cancelled' && s.status === 'Cancelled') {
+            pushDiff({ id: `DIFF-SELL-DEC-${s.id}-${Date.now()}`, eventType: 'declined', category: 'sell', refId: s.id, targetView: 'pending', title: `❌ Sell Request Declined (${s.id})`, message: `Admin declined/cancelled ${s.id}.` });
+          }
+          if (p.status !== 'Completed Purchase' && s.status === 'Completed Purchase') {
+            pushDiff({ id: `DIFF-SELL-CMP-${s.id}-${Date.now()}`, eventType: 'completed', category: 'sell', refId: s.id, targetView: 'settled', title: `🎉 Sell Order Completed (${s.id})`, message: `Purchase order ${s.id} settled & proof uploaded.` });
+          }
+          if (!p.originToken && s.originToken) {
+            pushDiff({ id: `DIFF-SELL-TOK-${s.id}-${Date.now()}`, eventType: 'accepted', category: 'sell', refId: s.id, targetView: 'pending', title: `🎫 Token Issued (${s.id})`, message: `Admin issued token (${s.originToken.serial}) for ${s.id}.` });
+          }
+        });
+        incomingDts.forEach((d) => {
+          const p = prevDts[d.id];
+          if (!p) return;
+          if (!p.paymentConfirmedByAdmin && d.paymentConfirmedByAdmin) {
+            pushDiff({ id: `DIFF-DT-ACC-${d.id}-${Date.now()}`, eventType: 'accepted', category: 'domestic', refId: d.id, targetView: 'domestic-transfers', title: `✅ Domestic Payment Accepted (${d.id})`, message: `Admin confirmed your receipt for ${d.fromCity} -> ${d.toCity}.` });
+          }
+          if (p.status !== 'Cancelled' && d.status === 'Cancelled') {
+            pushDiff({ id: `DIFF-DT-DEC-${d.id}-${Date.now()}`, eventType: 'declined', category: 'domestic', refId: d.id, targetView: 'domestic-transfers', title: `❌ Domestic Transfer Declined (${d.id})`, message: `Admin declined/cancelled ${d.id}.` });
+          }
+          if (p.status !== 'Completed' && d.status === 'Completed') {
+            pushDiff({ id: `DIFF-DT-CMP-${d.id}-${Date.now()}`, eventType: 'completed', category: 'domestic', refId: d.id, targetView: 'domestic-transfers', title: `🎉 Domestic Transfer Completed (${d.id})`, message: `Delivery completed for ${d.id}.` });
+          }
+          if (!p.originToken && d.originToken) {
+            pushDiff({ id: `DIFF-DT-TOK-${d.id}-${Date.now()}`, eventType: 'accepted', category: 'domestic', refId: d.id, targetView: 'domestic-transfers', title: `🎫 Origin Token Issued (${d.id})`, message: `Admin issued ${d.fromCity} token (${d.originToken.serial}).` });
+          }
+          if (!p.charges && d.charges) {
+            pushDiff({ id: `DIFF-DT-QT-${d.id}-${Date.now()}`, eventType: 'info', category: 'domestic', refId: d.id, targetView: 'domestic-transfers', title: `💬 Quote Received (${d.id})`, message: `Charges: ${d.charges}` });
+          }
+        });
+        if (incomingChats.length > (prevStateRef.current.chatCount || 0)) {
+          const newest = incomingChats[incomingChats.length - 1];
+          if (newest?.sender === 'admin') {
+            pushDiff({ id: `DIFF-CHAT-${newest.id}`, eventType: 'info', category: 'chat', refId: newest.id, targetView: 'chat', title: '💬 Help Chat Reply from Admin', message: newest.text });
+          }
+        }
+      } else if (activeRole === 'admin') {
+        incomingBuys.forEach((b) => {
+          const p = prevBuys[b.id];
+          if (!p) {
+            pushDiff({ id: `DIFF-ABUY-NEW-${b.id}`, clientName: b.clientName, eventType: 'submitted', category: 'buy', refId: b.id, targetView: b.productId === 'aed' ? 'aed-sale' : 'usdt-sale', title: `🛒 New BUY Order (${b.id})`, message: `${b.clientName} ordered ${b.quantity} ${b.productName}` });
+            return;
+          }
+          if (!p.clientAgreed && b.clientAgreed) {
+            pushDiff({ id: `DIFF-ABUY-AGR-${b.id}`, clientName: b.clientName, eventType: 'accepted', category: 'buy', refId: b.id, targetView: b.productId === 'aed' ? 'aed-sale' : 'usdt-sale', title: `✅ Client Accepted (${b.id})`, message: `${b.clientName} agreed to terms on ${b.id}` });
+          }
+          if (p.status !== 'Cancelled' && b.status === 'Cancelled') {
+            pushDiff({ id: `DIFF-ABUY-DEC-${b.id}`, clientName: b.clientName, eventType: 'declined', category: 'buy', refId: b.id, targetView: b.productId === 'aed' ? 'aed-sale' : 'usdt-sale', title: `❌ Client Declined (${b.id})`, message: `${b.clientName} cancelled ${b.id}` });
+          }
+          if (!p.paymentReceiptUploaded && b.paymentReceiptUploaded) {
+            pushDiff({ id: `DIFF-ABUY-RCP-${b.id}`, clientName: b.clientName, eventType: 'submitted', category: 'buy', refId: b.id, targetView: b.productId === 'aed' ? 'aed-sale' : 'usdt-sale', title: `📸 Receipt Uploaded (${b.id})`, message: `${b.clientName} uploaded receipt on ${b.id}` });
+          }
+          if (!p.scannerUploaded && b.scannerUploaded) {
+            pushDiff({ id: `DIFF-ABUY-SCN-${b.id}`, clientName: b.clientName, eventType: 'submitted', category: 'buy', refId: b.id, targetView: 'usdt-sale', title: `🔍 Scanner Uploaded (${b.id})`, message: `${b.clientName} uploaded wallet QR on ${b.id}` });
+          }
+        });
+        incomingSells.forEach((s) => {
+          const p = prevSells[s.id];
+          if (!p) {
+            pushDiff({ id: `DIFF-ASELL-NEW-${s.id}`, clientName: s.clientName, eventType: 'submitted', category: 'sell', refId: s.id, targetView: s.productId === 'aed' ? 'aed-purchase' : 'usdt-purchase', title: `💱 New SELL Order (${s.id})`, message: `${s.clientName} submitted ${s.id}` });
+            return;
+          }
+          if (!p.clientAgreed && s.clientAgreed) {
+            pushDiff({ id: `DIFF-ASELL-AGR-${s.id}`, clientName: s.clientName, eventType: 'accepted', category: 'sell', refId: s.id, targetView: s.productId === 'aed' ? 'aed-purchase' : 'usdt-purchase', title: `✅ Client Accepted (${s.id})`, message: `${s.clientName} accepted terms on ${s.id}` });
+          }
+          if (p.status !== 'Cancelled' && s.status === 'Cancelled') {
+            pushDiff({ id: `DIFF-ASELL-DEC-${s.id}`, clientName: s.clientName, eventType: 'declined', category: 'sell', refId: s.id, targetView: s.productId === 'aed' ? 'aed-purchase' : 'usdt-purchase', title: `❌ Client Declined (${s.id})`, message: `${s.clientName} cancelled ${s.id}` });
+          }
+          if (!p.paymentReceiptUploaded && s.paymentReceiptUploaded) {
+            pushDiff({ id: `DIFF-ASELL-RCP-${s.id}`, clientName: s.clientName, eventType: 'submitted', category: 'sell', refId: s.id, targetView: s.productId === 'aed' ? 'aed-purchase' : 'usdt-purchase', title: `📸 Receipt Uploaded (${s.id})`, message: `${s.clientName} uploaded receipt on ${s.id}` });
+          }
+        });
+        incomingDts.forEach((d) => {
+          const p = prevDts[d.id];
+          if (!p) {
+            pushDiff({ id: `DIFF-ADT-NEW-${d.id}`, clientName: d.clientName, eventType: 'submitted', category: 'domestic', refId: d.id, targetView: 'domestic-transfers', title: `🚚 New Domestic Transfer (${d.id})`, message: `${d.clientName}: ${d.fromCity} -> ${d.toCity}` });
+            return;
+          }
+          if (!p.clientAgreed && d.clientAgreed) {
+            pushDiff({ id: `DIFF-ADT-AGR-${d.id}`, clientName: d.clientName, eventType: 'accepted', category: 'domestic', refId: d.id, targetView: 'domestic-transfers', title: `✅ Client Accepted (${d.id})`, message: `${d.clientName} agreed to charges on ${d.id}` });
+          }
+          if (p.status !== 'Cancelled' && d.status === 'Cancelled') {
+            pushDiff({ id: `DIFF-ADT-DEC-${d.id}`, clientName: d.clientName, eventType: 'declined', category: 'domestic', refId: d.id, targetView: 'domestic-transfers', title: `❌ Client Declined (${d.id})`, message: `${d.clientName} cancelled ${d.id}` });
+          }
+          if (!p.paymentReceiptUploaded && d.paymentReceiptUploaded) {
+            pushDiff({ id: `DIFF-ADT-RCP-${d.id}`, clientName: d.clientName, eventType: 'submitted', category: 'domestic', refId: d.id, targetView: 'domestic-transfers', title: `📸 Receipt Uploaded (${d.id})`, message: `${d.clientName} uploaded receipt on ${d.id}` });
+          }
+        });
+      }
+    }
+
+    // Update snapshots
+    prevStateRef.current = {
+      buys: Object.fromEntries(incomingBuys.map((b) => [b.id, { status: b.status, paymentConfirmedByAdmin: b.paymentConfirmedByAdmin, originToken: Boolean(b.originToken), adminNote: b.adminNote, charges: b.charges, clientAgreed: b.clientAgreed, paymentReceiptUploaded: b.paymentReceiptUploaded, scannerUploaded: b.scannerUploaded, convoLen: b.aedConversation?.length || 0 }])),
+      sells: Object.fromEntries(incomingSells.map((s) => [s.id, { status: s.status, paymentConfirmedByAdmin: s.paymentConfirmedByAdmin, originToken: Boolean(s.originToken), adminNote: s.adminNote, charges: s.charges, clientAgreed: s.clientAgreed, paymentReceiptUploaded: s.paymentReceiptUploaded, convoLen: s.aedConversation?.length || 0 }])),
+      dts: Object.fromEntries(incomingDts.map((d) => [d.id, { status: d.status, paymentConfirmedByAdmin: d.paymentConfirmedByAdmin, originToken: Boolean(d.originToken), charges: d.charges, clientAgreed: d.clientAgreed, paymentReceiptUploaded: d.paymentReceiptUploaded, convoLen: d.conversation?.length || 0 }])),
+      chatCount: incomingChats.length,
+    };
+
+    if (!isSameSession) {
+      backendNotifs.forEach((n) => announcedNotifIdsRef.current.add(n.id));
+    } else {
+      const freshAlerts = [];
+      backendNotifs.forEach((n) => {
+        if (!announcedNotifIdsRef.current.has(n.id)) {
+          announcedNotifIdsRef.current.add(n.id);
+          if (n.unread) freshAlerts.push(n);
+        }
+      });
+      if (freshAlerts.length === 0 && derivedNew.length > 0) {
+        derivedNew.forEach((n) => freshAlerts.push(n));
+      }
+      if (freshAlerts.length > 0 && activeRole === 'client') {
+        playNotificationSound('chime');
+        const top = freshAlerts[0];
+        const tType = top.eventType === 'declined' ? 'error' : top.eventType === 'accepted' || top.eventType === 'completed' ? 'success' : 'info';
+        showToast(`${top.title}${top.message ? ` — ${top.message}` : ''}`, tType);
+      }
+    }
+
+    bootstrapInitializedRef.current = true;
+    bootstrapRoleRef.current = activeRole;
+
+    setNotifications((prev) => {
+      const existingDiffs = prev.filter((x) => String(x.id).startsWith('DIFF-'));
+      const seenKeys = new Set(backendNotifs.map((n) => `${n.refId}:${n.eventType}:${n.title}`));
+      const uniqueDiffs = [...derivedNew, ...existingDiffs].filter((d) => !seenKeys.has(`${d.refId}:${d.eventType}:${d.title}`));
+      return [...backendNotifs, ...uniqueDiffs].slice(0, 100);
+    });
+
     if (activeRole === 'client') {
       if (data.starredProductIds) setStarredProductIds(data.starredProductIds);
     } else if (activeRole === 'admin') {
@@ -107,7 +290,7 @@ export default function App() {
       if (data.attendanceLogs) setAttendanceLogs(data.attendanceLogs);
       if (data.liveClients) setLiveClients(data.liveClients);
     }
-  }, []);
+  }, [showToast]);
 
   const refreshData = useCallback(
     async (activeRole) => {
@@ -238,6 +421,10 @@ export default function App() {
     setChatMessages([]);
     setAttendanceLogs([]);
     setLiveClients([]);
+    setNotifications([]);
+    bootstrapInitializedRef.current = false;
+    bootstrapRoleRef.current = '';
+    announcedNotifIdsRef.current = new Set();
     showToast('Signed out securely.', 'info');
   };
 
@@ -392,6 +579,23 @@ export default function App() {
           domesticTransfers={domesticTransfers}
           chatMessages={chatMessages}
           rateHistory={rateHistory}
+          notifications={notifications}
+          onMarkNotificationsRead={(notifId = null) => {
+            setNotifications((prev) =>
+              prev.map((n) => (!notifId || n.id === notifId ? { ...n, unread: false } : n))
+            );
+            api
+              .markClientNotificationsRead(notifId)
+              .then((r) => {
+                if (Array.isArray(r?.notifications)) {
+                  setNotifications((prev) => {
+                    const diffs = prev.filter((x) => String(x.id).startsWith('DIFF-')).map((x) => (!notifId || x.id === notifId ? { ...x, unread: false } : x));
+                    return [...r.notifications, ...diffs].slice(0, 100);
+                  });
+                }
+              })
+              .catch(() => {});
+          }}
           mobileAppLocked={mobileAppLocked}
           onUnlockMobilePin={async (pin) => {
             try {
@@ -478,8 +682,15 @@ export default function App() {
           onCancelBuyOrder={(orderId) =>
             wrapAction(
               () => api.cancelBuyOrder(orderId),
-              `↩ Purchase ${orderId} cancelled! Popped-up token returned to Saved Token pool.`,
+              `↩ Purchase ${orderId} cancelled & notified to Admin.`,
               (r) => upsertById(setBuyOrders, r.order)
+            )
+          }
+          onCancelSellOrder={(sellId) =>
+            wrapAction(
+              () => api.cancelSellOrder(sellId),
+              `❌ Sell order ${sellId} declined/cancelled & notified to Admin.`,
+              (r) => upsertById(setSellOrders, r.order)
             )
           }
           onCreateSellOrder={(payload) =>
@@ -535,6 +746,13 @@ export default function App() {
             wrapAction(
               () => api.replyDomesticTransfer(dtId, text),
               '💬 Message sent to Admin!',
+              (r) => upsertById(setDomesticTransfers, r.transfer)
+            )
+          }
+          onCancelDomesticTransfer={(dtId) =>
+            wrapAction(
+              () => api.cancelDomesticTransfer(dtId),
+              `❌ Domestic transfer ${dtId} declined/cancelled & notified to Admin.`,
               (r) => upsertById(setDomesticTransfers, r.transfer)
             )
           }
@@ -598,6 +816,23 @@ export default function App() {
           attendanceLogs={attendanceLogs}
           liveClients={liveClients}
           rateHistory={rateHistory}
+          notifications={notifications}
+          onMarkNotificationsRead={(notifId = null) => {
+            setNotifications((prev) =>
+              prev.map((n) => (!notifId || n.id === notifId ? { ...n, unread: false } : n))
+            );
+            api
+              .adminMarkNotificationsRead(notifId)
+              .then((r) => {
+                if (Array.isArray(r?.notifications)) {
+                  setNotifications((prev) => {
+                    const diffs = prev.filter((x) => String(x.id).startsWith('DIFF-')).map((x) => (!notifId || x.id === notifId ? { ...x, unread: false } : x));
+                    return [...r.notifications, ...diffs].slice(0, 100);
+                  });
+                }
+              })
+              .catch(() => {});
+          }}
           onToggleAfterHoursOverride={() =>
             wrapAction(
               () => api.toggleAfterHoursOverride(),
@@ -800,6 +1035,13 @@ export default function App() {
               (r) => upsertById(setSellOrders, r.order)
             )
           }
+          onCancelSellOrder={(id) =>
+            wrapAction(
+              () => api.adminCancelSellOrder(id),
+              `❌ Sell request ${id} declined/cancelled & notified to client!`,
+              (r) => upsertById(setSellOrders, r.order)
+            )
+          }
           onReplyDomesticTransfer={(id, payload) =>
             wrapAction(
               () => api.adminReplyDomesticTransfer(id, payload),
@@ -854,6 +1096,13 @@ export default function App() {
             wrapAction(
               () => api.adminCompleteDomesticTransfer(id, file),
               `🎉 Domestic Transfer ${id} completed!`,
+              (r) => upsertById(setDomesticTransfers, r.transfer)
+            )
+          }
+          onCancelDomesticTransfer={(id) =>
+            wrapAction(
+              () => api.adminCancelDomesticTransfer(id),
+              `❌ Domestic Transfer ${id} declined/cancelled & notified to client!`,
               (r) => upsertById(setDomesticTransfers, r.transfer)
             )
           }
