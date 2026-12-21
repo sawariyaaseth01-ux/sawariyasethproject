@@ -444,6 +444,67 @@ def mark_attendance_read(sb) -> None:
                 item["unread_by_admin"] = False
 
 
+_PROFILE_LOGS_LOCK = threading.Lock()
+_PROFILE_LOGS_FALLBACK: list[dict] = []
+
+
+def record_client_profile_change(
+    sb,
+    client: dict,
+    field_name: str,
+    old_value: str,
+    new_value: str,
+    changed_by: str = "Client",
+) -> None:
+    row = {
+        "id": f"CPL-{uuid.uuid4().hex[:8].upper()}",
+        "client_id": client.get("id"),
+        "client_name": client.get("username") or client.get("code") or "Client",
+        "changed_by": changed_by,
+        "field_name": field_name,
+        "old_value": old_value or "",
+        "new_value": new_value or "",
+        "changed_at_label": _format_today_ist_label(),
+    }
+    try:
+        sb.table("client_profile_logs").insert(row).execute()
+    except Exception:
+        with _PROFILE_LOGS_LOCK:
+            _PROFILE_LOGS_FALLBACK.insert(0, row)
+            del _PROFILE_LOGS_FALLBACK[200:]
+
+
+def get_client_profile_logs(sb, client_id: str, limit: int = 50) -> list[dict]:
+    try:
+        rows = (
+            sb.table("client_profile_logs")
+            .select("*")
+            .eq("client_id", client_id)
+            .order("created_at", desc=True)
+            .limit(limit)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        with _PROFILE_LOGS_LOCK:
+            rows = [r for r in _PROFILE_LOGS_FALLBACK if r.get("client_id") == client_id][:limit]
+
+    return [
+        {
+            "id": r["id"],
+            "clientId": r.get("client_id") or "",
+            "clientName": r.get("client_name") or "",
+            "changedBy": r.get("changed_by") or "Client",
+            "fieldName": r.get("field_name") or "",
+            "oldValue": r.get("old_value") or "",
+            "newValue": r.get("new_value") or "",
+            "changedAt": r.get("changed_at_label") or "",
+        }
+        for r in rows
+    ]
+
+
 _RATE_HISTORY_LOCK = threading.Lock()
 _RATE_HISTORY_FALLBACK: list[dict] = []
 

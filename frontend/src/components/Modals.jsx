@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { api } from '../api';
 import {
   copyTextToClipboard,
   downloadTokenOrProofImage,
@@ -114,6 +115,30 @@ export function ClientProfileModal({ open, client, onClose, onSave, showToast })
   const [password, setPassword] = useState('');
   const [pin, setPin] = useState('');
   const [saving, setSaving] = useState(false);
+  const [profileLogs, setProfileLogs] = useState([]);
+  const [loadingLogs, setLoadingLogs] = useState(false);
+
+  useEffect(() => {
+    if (!open || !client) return;
+    setEmail(client.email || '');
+    setPhone(client.phone || '');
+    setPassword('');
+    setPin('');
+    let active = true;
+    setLoadingLogs(true);
+    api
+      .getClientProfileLogs()
+      .then((res) => {
+        if (active) setProfileLogs(res?.logs || []);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingLogs(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, client?.uuid, client?.email, client?.phone]);
 
   if (!open || !client) return null;
 
@@ -124,13 +149,16 @@ export function ClientProfileModal({ open, client, onClose, onSave, showToast })
     }
     setSaving(true);
     try {
-      await onSave({
+      const res = await onSave({
         email: email.trim(),
         phone: phone.trim(),
         password: password || undefined,
         pin: pin.trim() || undefined,
       });
-      onClose();
+      if (res) {
+        if (res.profileLogs) setProfileLogs(res.profileLogs);
+        onClose();
+      }
     } finally {
       setSaving(false);
     }
@@ -184,6 +212,33 @@ export function ClientProfileModal({ open, client, onClose, onSave, showToast })
         >
           {saving ? 'Saving...' : 'Save Profile Settings'}
         </button>
+
+        <div className="border-t pt-3 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="font-bold text-navy-900">Saved Change History</span>
+            <span className="text-[11px] text-slate-500">{profileLogs.length} record{profileLogs.length === 1 ? '' : 's'}</span>
+          </div>
+          {loadingLogs ? (
+            <div className="text-[11px] text-slate-500">Loading change history...</div>
+          ) : profileLogs.length === 0 ? (
+            <div className="text-[11px] text-slate-400">No profile changes recorded yet.</div>
+          ) : (
+            <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
+              {profileLogs.map((log) => (
+                <div key={log.id} className="p-2 rounded-xl bg-slate-50 border border-slate-200 text-[11px]">
+                  <div className="flex justify-between items-center gap-2">
+                    <span className="font-bold text-navy-900">{log.fieldName}</span>
+                    <span className="text-[10px] text-slate-500">{log.changedAt}</span>
+                  </div>
+                  <div className="text-slate-600 mt-0.5">
+                    {log.oldValue ? `${log.oldValue} → ` : ''}<strong className="text-navy-800">{log.newValue}</strong>
+                    {log.changedBy ? ` (${log.changedBy})` : ''}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </ModalShell>
   );

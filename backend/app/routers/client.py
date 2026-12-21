@@ -19,9 +19,11 @@ from app.utils import (
     append_dt_chat,
     format_ist_label,
     format_ist_short_time,
+    get_client_profile_logs,
     get_platform_status_dict,
     get_rate_history,
     mark_client_online,
+    record_client_profile_change,
     require_platform_live,
     run_parallel,
     serialize_buy_order,
@@ -76,29 +78,59 @@ def remove_starred_product(product_id: str, client: dict = Depends(get_current_c
     return get_starred_products(client)
 
 
+@router.get("/profile-logs")
+def list_client_profile_logs(client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    return {"logs": get_client_profile_logs(sb, client["id"])}
+
+
 @router.put("/profile")
 def update_client_profile(body: ClientProfileUpdateRequest, client: dict = Depends(get_current_client)):
     sb = get_supabase()
     updates: dict = {}
-    if body.email is not None and body.email.strip():
-        updates["email"] = body.email.strip()
-    if body.phone is not None and body.phone.strip():
-        updates["phone"] = body.phone.strip()
+    change_records: list[tuple[str, str, str]] = []
+
+    if body.email is not None:
+        new_email = body.email.strip()
+        old_email = (client.get("email") or "").strip()
+        if new_email and new_email != old_email:
+            updates["email"] = new_email
+            change_records.append(("Email ID", old_email or "Not set", new_email))
+
+    if body.phone is not None:
+        new_phone = body.phone.strip()
+        old_phone = (client.get("phone") or "").strip()
+        if new_phone and new_phone != old_phone:
+            updates["phone"] = new_phone
+            change_records.append(("Mobile Number", old_phone or "Not set", new_phone))
+
     if body.password is not None and body.password.strip():
-        updates["password_hash"] = hash_secret(body.password)
+        updates["password_hash"] = hash_secret(body.password.strip())
+        updates["must_change_password"] = False
+        change_records.append(("Password", "••••••", "Updated"))
+
     if body.pin is not None and body.pin.strip():
         pin_val = body.pin.strip()
         if not re.match(r"^\d{4}$", pin_val):
             raise HTTPException(status_code=400, detail="PIN must be exactly 4 numeric digits.")
         ensure_pin_unique(sb, pin_val, exclude_client_id=client["id"])
         updates["pin_hash"] = hash_secret(pin_val)
+        updates["failed_pin_attempts"] = 0
+        change_records.append(("4-Digit PIN", "••••", "Updated"))
 
+    updated_client = client
     if updates:
         res = sb.table("clients").update(updates).eq("id", client["id"]).execute()
         ttl_invalidate(f"auth_client:{client['id']}")
         if res.data:
-            return {"client": serialize_client(res.data[0])}
-    return {"client": serialize_client(client)}
+            updated_client = res.data[0]
+        for field_name, old_val, new_val in change_records:
+            record_client_profile_change(sb, updated_client, field_name, old_val, new_val, "Client")
+
+    return {
+        "client": serialize_client(updated_client),
+        "profileLogs": get_client_profile_logs(sb, client["id"]),
+    }
 
 
 @router.post("/heartbeat")

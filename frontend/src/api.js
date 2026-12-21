@@ -79,6 +79,7 @@ export const api = {
   addStarred: (productId) => request(`/api/client/starred/${productId}`, { method: 'POST' }),
   removeStarred: (productId) => request(`/api/client/starred/${productId}`, { method: 'DELETE' }),
   updateClientProfile: (payload) => request('/api/client/profile', { method: 'PUT', body: JSON.stringify(payload) }),
+  getClientProfileLogs: () => request('/api/client/profile-logs'),
   getClientOrders: () => request('/api/client/orders'),
   createBuyOrder: (payload) => request('/api/client/buy-orders', { method: 'POST', body: JSON.stringify(payload) }),
   uploadBuyReceipt: (orderId, file) => {
@@ -211,6 +212,7 @@ export const api = {
     request(`/api/admin/clients/${code}/change-password`, { method: 'POST', body: JSON.stringify({ password }) }),
   adminResetClientPin: (code, pin) =>
     request(`/api/admin/clients/${code}/reset-pin`, { method: 'POST', body: JSON.stringify({ pin }) }),
+  adminGetClientProfileLogs: (code) => request(`/api/admin/clients/${code}/profile-logs`),
 
   adminListGroups: () => request('/api/admin/groups'),
   adminCreateGroup: (payload) => request('/api/admin/groups', { method: 'POST', body: JSON.stringify(payload) }),

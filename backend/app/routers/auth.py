@@ -25,6 +25,7 @@ from app.utils import (
     mark_client_offline,
     mark_client_online,
     record_attendance,
+    record_client_profile_change,
     serialize_client,
     ttl_invalidate,
 )
@@ -155,6 +156,9 @@ def complete_first_setup(body: ClientCompleteFirstSetupRequest, client: dict = D
     }).eq("id", client["id"]).execute().data[0]
     ttl_invalidate(f"auth_client:{client['id']}")
     record_attendance(sb, updated, "Completed First-Login Setup")
+    record_client_profile_change(
+        sb, updated, "First-Login Setup", "Initial Password & PIN", "Updated Password & 4-Digit PIN", "Client"
+    )
     mark_client_online(updated, "Web Portal")
     return {"client": serialize_client(updated)}
 
@@ -199,6 +203,8 @@ def client_change_password(body: ClientChangePasswordRequest, client: dict = Dep
         "password_hash": hash_secret(body.new_password),
         "must_change_password": False,
     }).eq("id", client["id"]).execute()
+    ttl_invalidate(f"auth_client:{client['id']}")
+    record_client_profile_change(sb, client, "Password", "••••••", "Updated", "Client")
     return {"message": "Password updated successfully."}
 
 
@@ -215,6 +221,7 @@ def client_change_pin(body: ClientChangePinRequest, client: dict = Depends(get_c
         "failed_pin_attempts": 0,
     }).eq("id", client["id"]).execute()
     ttl_invalidate(f"auth_client:{client['id']}")
+    record_client_profile_change(sb, client, "4-Digit PIN", "••••", "Updated", "Client")
     return {"message": "4-Digit PIN updated successfully."}
 
 

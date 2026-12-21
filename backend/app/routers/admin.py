@@ -27,10 +27,12 @@ from app.utils import (
     format_ist_label,
     format_ist_short_time,
     get_attendance_logs,
+    get_client_profile_logs,
     get_live_clients,
     get_platform_status_dict,
     get_rate_history,
     mark_attendance_read,
+    record_client_profile_change,
     record_rate_history,
     run_parallel,
     serialize_buy_order,
@@ -629,28 +631,62 @@ def create_client(body: ClientCreateRequest):
     return {"client": serialize_client(inserted)}
 
 
+@router.get("/clients/{client_code}/profile-logs")
+def admin_list_client_profile_logs(client_code: str):
+    sb = get_supabase()
+    res = sb.table("clients").select("id").eq("code", client_code).limit(1).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Client not found.")
+    return {"logs": get_client_profile_logs(sb, res.data[0]["id"])}
+
+
 @router.put("/clients/{client_code}")
 def update_client(client_code: str, body: ClientUpdateRequest):
     sb = get_supabase()
+    prev_rows = sb.table("clients").select("*").eq("code", client_code).limit(1).execute().data
+    if not prev_rows:
+        raise HTTPException(status_code=404, detail="Client not found.")
+    prev = prev_rows[0]
+
     updates: dict = {}
+    changes: list[tuple[str, str, str]] = []
     if body.username is not None and body.username.strip():
-        updates["username"] = body.username.strip()
+        new_u = body.username.strip()
+        if new_u != (prev.get("username") or "").strip():
+            updates["username"] = new_u
+            changes.append(("Username", prev.get("username") or "", new_u))
     if body.email is not None:
-        updates["email"] = body.email.strip()
+        new_e = body.email.strip()
+        if new_e != (prev.get("email") or "").strip():
+            updates["email"] = new_e
+            changes.append(("Email ID", prev.get("email") or "", new_e))
     if body.phone is not None:
-        updates["phone"] = body.phone.strip()
+        new_p = body.phone.strip()
+        if new_p != (prev.get("phone") or "").strip():
+            updates["phone"] = new_p
+            changes.append(("Mobile Number", prev.get("phone") or "", new_p))
     if body.referred_by is not None:
-        updates["referred_by"] = body.referred_by.strip()
+        new_r = body.referred_by.strip()
+        if new_r != (prev.get("referred_by") or "").strip():
+            updates["referred_by"] = new_r
+            changes.append(("Referred By", prev.get("referred_by") or "", new_r))
     if body.group_name is not None:
-        updates["group_name"] = body.group_name.strip()
-        grp = sb.table("groups").select("id").eq("name", body.group_name.strip()).limit(1).execute().data
-        updates["group_id"] = grp[0]["id"] if grp else None
+        new_g = body.group_name.strip()
+        if new_g != (prev.get("group_name") or "").strip():
+            updates["group_name"] = new_g
+            grp = sb.table("groups").select("id").eq("name", new_g).limit(1).execute().data
+            updates["group_id"] = grp[0]["id"] if grp else None
+            changes.append(("Group Name", prev.get("group_name") or "", new_g))
+
+    if not updates:
+        return {"client": serialize_client(prev)}
 
     res = sb.table("clients").update(updates).eq("code", client_code).execute()
-    if not res.data:
-        raise HTTPException(status_code=404, detail="Client not found.")
-    ttl_invalidate(f"auth_client:{res.data[0]['id']}")
-    return {"client": serialize_client(res.data[0])}
+    updated = res.data[0]
+    ttl_invalidate(f"auth_client:{updated['id']}")
+    for field_name, old_val, new_val in changes:
+        record_client_profile_change(sb, updated, field_name, old_val, new_val, "Admin")
+    return {"client": serialize_client(updated)}
 
 
 @router.post("/clients/{client_code}/toggle-lock")
@@ -672,8 +708,10 @@ def admin_change_client_password(client_code: str, body: AdminClientPasswordRequ
     res = sb.table("clients").update({"password_hash": hash_secret(body.password)}).eq("code", client_code).execute()
     if not res.data:
         raise HTTPException(status_code=404, detail="Client not found.")
-    ttl_invalidate(f"auth_client:{res.data[0]['id']}")
-    return {"client": serialize_client(res.data[0])}
+    updated = res.data[0]
+    ttl_invalidate(f"auth_client:{updated['id']}")
+    record_client_profile_change(sb, updated, "Password", "••••••", "Reset by Admin", "Admin")
+    return {"client": serialize_client(updated)}
 
 
 @router.post("/clients/{client_code}/reset-pin")
@@ -687,8 +725,10 @@ def admin_reset_client_pin(client_code: str, body: AdminClientPinRequest):
         "pin_hash": hash_secret(body.pin.strip()),
         "failed_pin_attempts": 0,
     }).eq("code", client_code).execute()
+    updated = res.data[0]
     ttl_invalidate(f"auth_client:{target[0]['id']}")
-    return {"client": serialize_client(res.data[0])}
+    record_client_profile_change(sb, updated, "4-Digit PIN", "••••", "Reset by Admin", "Admin")
+    return {"client": serialize_client(updated)}
 
 
 @router.get("/groups")

@@ -318,6 +318,21 @@ CREATE TABLE IF NOT EXISTS public.rate_history (
 CREATE INDEX IF NOT EXISTS idx_rate_history_created ON public.rate_history(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_tokens_status ON public.tokens(status, created_at ASC);
 
+-- 14d. Client Profile & Security Change Logs
+CREATE TABLE IF NOT EXISTS public.client_profile_logs (
+    id TEXT PRIMARY KEY,
+    client_id UUID REFERENCES public.clients(id) ON DELETE CASCADE,
+    client_name TEXT NOT NULL,
+    changed_by TEXT NOT NULL DEFAULT 'Client',
+    field_name TEXT NOT NULL,
+    old_value TEXT NOT NULL DEFAULT '',
+    new_value TEXT NOT NULL DEFAULT '',
+    changed_at_label TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_client_profile_logs_client ON public.client_profile_logs(client_id, created_at DESC);
+
 -- 16. Row Level Security & Service Role Permissions
 GRANT USAGE ON SCHEMA public TO postgres, anon, authenticated, service_role;
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;
@@ -339,6 +354,7 @@ ALTER TABLE public.notice_flyers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.chat_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.attendance_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rate_history ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.client_profile_logs ENABLE ROW LEVEL SECURITY;
 
 -- 17. Supabase Storage Bucket for Receipts, Scanners, Delivery Proofs & Token Photos
 INSERT INTO storage.buckets (id, name, public)
