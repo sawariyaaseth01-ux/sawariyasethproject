@@ -158,19 +158,33 @@ export function ClientPortal({
     return (productOrderIndex.get(a.id) ?? 0) - (productOrderIndex.get(b.id) ?? 0);
   });
 
+  const findMatchingSlab = (slabs, qtyVal) => {
+    const q = Number(qtyVal);
+    if (!Number.isFinite(q) || q <= 0 || !slabs?.length) return null;
+    return slabs.find((s) => q >= Number(s.min) && q <= Number(s.max)) || null;
+  };
+
   const selectedProduct = liveProducts.find((p) => p.id === selectedProductId) || liveProducts[0];
 
   useEffect(() => {
     if (selectedProduct?.buySlabs?.length) {
-      if (!selectedProduct.buySlabs.some((s) => s.id === buySlabId)) {
+      const matched = findMatchingSlab(selectedProduct.buySlabs, buyQty);
+      if (matched) {
+        if (buySlabId !== matched.id) setBuySlabId(matched.id);
+      } else if (!selectedProduct.buySlabs.some((s) => s.id === buySlabId)) {
         setBuySlabId(selectedProduct.buySlabs[0].id);
       }
     }
     const aedProd = liveProducts.find((p) => p.id === 'aed');
-    if (aedProd?.sellSlabs?.length && !aedProd.sellSlabs.some((s) => s.id === aedSellSlabId)) {
-      setAedSellSlabId(aedProd.sellSlabs[0].id);
+    if (aedProd?.sellSlabs?.length) {
+      const matchedSell = findMatchingSlab(aedProd.sellSlabs, aedSellQty);
+      if (matchedSell) {
+        if (aedSellSlabId !== matchedSell.id) setAedSellSlabId(matchedSell.id);
+      } else if (!aedProd.sellSlabs.some((s) => s.id === aedSellSlabId)) {
+        setAedSellSlabId(aedProd.sellSlabs[0].id);
+      }
     }
-  }, [selectedProductId, products]);
+  }, [selectedProductId, products, buyQty, aedSellQty]);
 
   // 1-Hour Inactivity / Quick PIN Lock screen (Web & Mobile)
   if (mobileAppLocked) {
@@ -301,10 +315,14 @@ export function ClientPortal({
       showToast('⛔ Buying rates are currently suspended for this product.', 'error');
       return;
     }
-    const slab = prod.buySlabs.find((s) => s.id === buySlabId) || prod.buySlabs[0];
     const qty = Number(buyQty || 0);
-    if (!slab || qty < slab.min || qty > slab.max) {
-      showToast('⚠️ Please select the correct slab for your entered quantity.', 'error');
+    const slab = findMatchingSlab(prod.buySlabs, qty);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      showToast('⚠️ Please enter a valid quantity greater than 0.', 'error');
+      return;
+    }
+    if (!slab) {
+      showToast('⚠️ No rate slab matches the entered quantity. Please check the slab quantity ranges above.', 'error');
       return;
     }
     const order = await onCreateBuyOrder({
@@ -398,10 +416,12 @@ export function ClientPortal({
     const hasSellSlabs = Boolean(prod.sellSlabs && prod.sellSlabs.length > 0);
     const isStarred = starredProductIds.includes(prod.id);
 
-    const activeBuySlab = prod.buySlabs?.find((s) => s.id === buySlabId) || prod.buySlabs?.[0];
     const previewQty = Number(buyQty || 0);
+    const matchedBuySlab = findMatchingSlab(prod.buySlabs, previewQty);
+    const activeBuySlab = matchedBuySlab || prod.buySlabs?.find((s) => s.id === buySlabId) || prod.buySlabs?.[0];
     const previewRate = activeBuySlab ? getSlabEffectiveRate(prod, activeBuySlab, false) : 0;
-    const previewValid = activeBuySlab && previewQty >= activeBuySlab.min && previewQty <= activeBuySlab.max;
+    const previewValid = Boolean(matchedBuySlab && previewQty > 0);
+    const matchedSellSlab = findMatchingSlab(prod.sellSlabs, aedSellQty);
 
     const stockLabelText =
       sellingOos && purchasingOos
@@ -490,7 +510,7 @@ export function ClientPortal({
             <div className="relative">
               <div
                 className={`flex flex-wrap items-center justify-end gap-2.5 text-xs sm:text-sm ${
-                  ratesSuspended ? 'opacity-40 grayscale-[35%] pointer-events-none select-none' : ''
+                  ratesSuspended ? 'opacity-35 grayscale-[35%] pointer-events-none select-none' : ''
                 }`}
                 aria-disabled={ratesSuspended}
               >
@@ -597,10 +617,10 @@ export function ClientPortal({
               {ratesSuspended && (
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-navy-950/30 backdrop-blur-[1px] cursor-not-allowed"
+                  className="absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-transparent cursor-not-allowed"
                 >
-                  <span className="px-4 py-1.5 rounded-lg text-xs sm:text-sm font-black uppercase tracking-widest border shadow-lg bg-rose-950/95 text-rose-100 border-rose-400/80">
-                    ⛔ SUSPENDED
+                  <span className="px-4 py-1.5 rounded-lg text-xs sm:text-sm font-black uppercase tracking-widest bg-transparent text-red-600 border-2 border-red-600">
+                    SUSPENDED
                   </span>
                 </div>
               )}
@@ -665,27 +685,34 @@ export function ClientPortal({
                   <>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block font-semibold mb-1">Select Slab</label>
-                        <select
-                          value={activeBuySlab?.id || ''}
-                          onChange={(e) => setBuySlabId(e.target.value)}
-                          className="w-full px-3 py-2 border rounded-xl bg-white"
-                        >
-                          {prod.buySlabs.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.label}: {s.rangeText} (@ ₹{getSlabEffectiveRate(prod, s, false).toFixed(2)})
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
                         <label className="block font-semibold mb-1">Enter Desired Quantity</label>
                         <input
                           type="number"
+                          min="1"
                           value={buyQty}
-                          onChange={(e) => setBuyQty(e.target.value)}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setBuyQty(val);
+                            const matched = findMatchingSlab(prod.buySlabs, val);
+                            if (matched) setBuySlabId(matched.id);
+                          }}
+                          placeholder="Enter quantity (e.g., 25000)"
                           className="no-spinner w-full px-3 py-2 border rounded-xl bg-white font-mono"
                         />
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Auto-Selected Slab</label>
+                        <div
+                          className={`w-full px-3 py-2 border rounded-xl font-semibold ${
+                            matchedBuySlab
+                              ? 'bg-emerald-50 border-emerald-200 text-navy-900'
+                              : 'bg-rose-50 border-rose-200 text-rose-700'
+                          }`}
+                        >
+                          {matchedBuySlab
+                            ? `${matchedBuySlab.label}: ${matchedBuySlab.rangeText} (@ ₹${previewRate.toFixed(2)})`
+                            : 'Enter valid quantity to auto-select slab'}
+                        </div>
                       </div>
                     </div>
                     {prod.id === 'aed' && (
@@ -703,11 +730,11 @@ export function ClientPortal({
                     <div className="p-2.5 rounded-xl bg-white border text-xs">
                       {!previewValid ? (
                         <span className="text-rose-600 font-semibold">
-                          ⚠️ Quantity must be within {activeBuySlab?.rangeText}. Please select the correct slab.
+                          ⚠️ Enter a valid quantity within the available slab ranges above.
                         </span>
                       ) : (
                         <>
-                          Rate: <strong>₹{previewRate.toFixed(2)}</strong> × Qty:{' '}
+                          Slab: <strong>{matchedBuySlab.label}</strong> • Rate: <strong>₹{previewRate.toFixed(2)}</strong> × Qty:{' '}
                           <strong>{previewQty.toLocaleString('en-IN')}</strong> ={' '}
                           <strong className="text-navy-900 text-sm">{formatINR(previewQty * previewRate)}</strong>
                         </>
@@ -771,27 +798,34 @@ export function ClientPortal({
             <div className="font-bold text-gold-300 text-sm">Selling in DXB & Payment in India — Yes</div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-slate-300 mb-1">Select SELL Slab</label>
-                <select
-                  value={aedSellSlabId || prod.sellSlabs?.[0]?.id || ''}
-                  onChange={(e) => setAedSellSlabId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-navy-800 border border-gold-500/30 text-white"
-                >
-                  {prod.sellSlabs.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.label}: {s.rangeText} (@ ₹{getSlabEffectiveRate(prod, s, true).toFixed(2)})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
                 <label className="block text-slate-300 mb-1">AED Amount</label>
                 <input
                   type="number"
+                  min="1"
                   value={aedSellQty}
-                  onChange={(e) => setAedSellQty(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setAedSellQty(val);
+                    const matched = findMatchingSlab(prod.sellSlabs, val);
+                    if (matched) setAedSellSlabId(matched.id);
+                  }}
+                  placeholder="Enter AED quantity (e.g., 25000)"
                   className="no-spinner w-full px-3 py-2 rounded-xl bg-navy-800 border border-gold-500/30 text-white font-mono"
                 />
+              </div>
+              <div>
+                <label className="block text-slate-300 mb-1">Auto-Selected SELL Slab</label>
+                <div
+                  className={`w-full px-3 py-2 rounded-xl border font-semibold ${
+                    matchedSellSlab
+                      ? 'bg-navy-800 border-emerald-500/40 text-emerald-200'
+                      : 'bg-navy-800 border-rose-500/40 text-rose-300'
+                  }`}
+                >
+                  {matchedSellSlab
+                    ? `${matchedSellSlab.label}: ${matchedSellSlab.rangeText} (@ ₹${getSlabEffectiveRate(prod, matchedSellSlab, true).toFixed(2)})`
+                    : 'Enter valid AED quantity to auto-select slab'}
+                </div>
               </div>
               <div>
                 <label className="block text-slate-300 mb-1">India Settlement Mode</label>
@@ -832,10 +866,16 @@ export function ClientPortal({
                   );
                   return;
                 }
+                const sellQtyNum = Number(aedSellQty || 0);
+                const resolvedSellSlab = findMatchingSlab(prod.sellSlabs, sellQtyNum);
+                if (!Number.isFinite(sellQtyNum) || sellQtyNum <= 0 || !resolvedSellSlab) {
+                  showToast('⚠️ Please enter a valid AED quantity matching a sell slab.', 'error');
+                  return;
+                }
                 const ok = await onCreateSellOrder({
                   product_id: 'aed',
-                  slab_id: aedSellSlabId || prod.sellSlabs[0].id,
-                  quantity: Number(aedSellQty || 0),
+                  slab_id: resolvedSellSlab.id,
+                  quantity: sellQtyNum,
                   settlement_mode: aedSettlementMode,
                   city: aedIndiaCity,
                   inr_token_details: aedInrToken,
