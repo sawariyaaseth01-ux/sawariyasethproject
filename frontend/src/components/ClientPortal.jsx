@@ -1313,6 +1313,16 @@ export function ClientPortal({
                   <div className="border-t my-1" />
                   <button
                     onClick={() => {
+                      setActiveView('rate-history');
+                      setProfileDropdownOpen(false);
+                    }}
+                    className="w-full text-left px-4 py-2 hover:bg-slate-100 flex items-center justify-between"
+                  >
+                    <span>📈 Rate History</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{rateHistory.length}</span>
+                  </button>
+                  <button
+                    onClick={() => {
                       setActiveView('policies');
                       setProfileDropdownOpen(false);
                     }}
@@ -1413,7 +1423,7 @@ export function ClientPortal({
                 );
               })}
             </div>
-            <div className="grid grid-cols-2 gap-1.5">
+            <div>
               <button
                 onClick={() => setActiveView('domestic-transfers')}
                 className={`w-full py-1.5 px-3 rounded-xl text-[11px] font-bold text-center transition border flex items-center justify-center gap-1.5 ${
@@ -1424,17 +1434,6 @@ export function ClientPortal({
               >
                 <span>🚚</span>
                 <span>Domestic Transfers</span>
-              </button>
-              <button
-                onClick={() => setActiveView('rate-history')}
-                className={`w-full py-1.5 px-3 rounded-xl text-[11px] font-bold text-center transition border flex items-center justify-center gap-1.5 ${
-                  activeView === 'rate-history'
-                    ? 'gold-gradient text-navy-950 border-gold-300 shadow'
-                    : 'bg-navy-800 text-gold-300 border-gold-500/40'
-                }`}
-              >
-                <span>📈</span>
-                <span>Rate History</span>
               </button>
             </div>
           </div>
@@ -1508,18 +1507,6 @@ export function ClientPortal({
                 >
                   <span>📊 All Products (Live Board)</span>
                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-black/20">{liveProducts.length}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigateTo('rate-history')}
-                  className={`text-left px-3 py-2 rounded-xl text-xs font-semibold transition shrink-0 flex items-center justify-between gap-2 ${
-                    activeView === 'rate-history'
-                      ? 'gold-gradient text-navy-950 font-bold'
-                      : 'text-slate-200 hover:bg-navy-800'
-                  }`}
-                >
-                  <span>📈 Rate History</span>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-black/20">{rateHistory.length}</span>
                 </button>
                 {liveProducts.map((p) => {
                   const isStarred = starredProductIds.includes(p.id);
@@ -1629,6 +1616,24 @@ export function ClientPortal({
             </div>
 
             <div>
+              <button
+                type="button"
+                onClick={() => navigateTo('rate-history')}
+                className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold transition shrink-0 flex items-center justify-between gap-2 mb-2 ${
+                  activeView === 'rate-history'
+                    ? 'gold-gradient text-navy-950 font-bold'
+                    : 'text-slate-200 hover:bg-navy-800 border border-gold-500/20'
+                }`}
+              >
+                <span>📈 Rate History</span>
+                <span
+                  className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
+                    activeView === 'rate-history' ? 'bg-navy-950 text-gold-300' : 'bg-black/25 text-gold-300'
+                  }`}
+                >
+                  {rateHistory.length}
+                </span>
+              </button>
               <div className="text-[11px] uppercase tracking-wider text-gold-400 font-bold px-2 mb-1.5">
                 Policies & Safety
               </div>
