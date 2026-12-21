@@ -20,5 +20,33 @@
       "type": "image/jpeg",
       "purpose": "any"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "Admin Control Login",
+      "short_name": "Admin",
+      "description": "Open the S$TT Admin Control dashboard login",
+      "url": "/admin",
+      "icons": [
+        {
+          "src": "/sstt-logo.jpg",
+          "sizes": "192x192",
+          "type": "image/jpeg"
+        }
+      ]
+    },
+    {
+      "name": "Client Portal Login",
+      "short_name": "Client",
+      "description": "Open the S$TT client portal login",
+      "url": "/",
+      "icons": [
+        {
+          "src": "/sstt-logo.jpg",
+          "sizes": "192x192",
+          "type": "image/jpeg"
+        }
+      ]
+    }
   ]
 }

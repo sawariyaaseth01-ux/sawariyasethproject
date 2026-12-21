@@ -42,6 +42,38 @@ export function AuthGate({
   );
   const [loading, setLoading] = useState(false);
 
+  // Switch between Client and Admin login without an address bar (installed PWA / home-screen app).
+  const switchMode = (toAdmin) => {
+    const nextPath = toAdmin ? '/admin' : '/';
+    if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+    }
+    setIsAdminRoute(toAdmin);
+    if (toAdmin) {
+      setUsername('');
+      setPassword('');
+    } else {
+      const remembered = typeof window !== 'undefined' && localStorage.getItem(REMEMBER_ME_KEY) === '1';
+      setUsername(remembered ? localStorage.getItem(SAVED_USER_KEY) || '' : '');
+      setPassword(remembered ? localStorage.getItem(SAVED_PASS_KEY) || '' : '');
+    }
+  };
+
+  // Hidden entry point: tap the brand logo 5 times quickly to reveal Admin login.
+  const logoTapRef = React.useRef({ count: 0, last: 0 });
+  const handleLogoTap = () => {
+    if (isAdminRoute) return;
+    const now = Date.now();
+    const state = logoTapRef.current;
+    state.count = now - state.last > 1500 ? 1 : state.count + 1;
+    state.last = now;
+    if (state.count >= 5) {
+      state.count = 0;
+      switchMode(true);
+      showToast('Admin Control Login unlocked.', 'success');
+    }
+  };
+
   // First-time mandatory change of Password + PIN
   const [oldPass, setOldPass] = useState('');
   const [newPass, setNewPass] = useState('');
@@ -226,7 +258,11 @@ export function AuthGate({
     <div className="min-h-screen bg-navy-950 flex flex-col items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl border-2 border-gold-500/60 overflow-hidden">
         <div className="bg-navy-900 text-white p-6 text-center border-b border-gold-500/30 space-y-2">
-          <div className="flex justify-center">
+          <div
+            className="flex justify-center cursor-pointer select-none"
+            onClick={handleLogoTap}
+            title="S$TT"
+          >
             <BrandLogo />
           </div>
           <div className="text-xs uppercase tracking-widest text-gold-300 font-semibold">
@@ -240,6 +276,16 @@ export function AuthGate({
               <span>🛡️</span>
               <span>Admin Control Login</span>
             </div>
+          )}
+
+          {tab === 'admin' && (
+            <button
+              type="button"
+              onClick={() => switchMode(false)}
+              className="w-full py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs transition"
+            >
+              ← Back to Client Login
+            </button>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
