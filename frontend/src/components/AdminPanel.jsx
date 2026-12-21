@@ -9,6 +9,7 @@ import {
   getSlabEffectiveRate,
   shareTokenOrProofViaWhatsApp,
   shareTokenTextViaWhatsApp,
+  splitConversationStages,
 } from '../utils/helpers';
 import { NOTIFICATION_SOUNDS, playNotificationSound } from '../utils/notificationSound';
 import { ModalShell } from './Modals';
@@ -538,6 +539,7 @@ export function AdminPanel({
     );
     const replyState = replyDrafts[key] || { charges: item.charges || '', note: item.adminNote || '' };
     const tokDraft = getTokenDraft(key, item, isBuy);
+    const { preToken: preConvo, postToken: postConvo } = splitConversationStages(item.aedConversation);
 
     return (
       <div className="space-y-2.5 pt-1">
@@ -596,10 +598,10 @@ export function AdminPanel({
           </div>
         )}
 
-        {item.aedConversation?.length > 0 && (
+        {preConvo.length > 0 && (
           <OrderChatBox
             title="💬 Conversation"
-            messages={item.aedConversation || []}
+            messages={preConvo}
             placeholder="Reply to client in conversation..."
             buttonLabel="Send"
             minimized={Boolean(minimizedPanels[`convo-${key}`])}
@@ -902,7 +904,7 @@ export function AdminPanel({
             {item.originToken && (
               <OrderChatBox
                 title="💬 Post-Token Chat with Client"
-                messages={item.aedConversation || []}
+                messages={postConvo}
                 placeholder="Reply directly to client about generated tokens..."
                 buttonLabel="Send to Client"
                 minimized={Boolean(minimizedPanels[`posttoken-${key}`])}
@@ -910,8 +912,18 @@ export function AdminPanel({
                 onMaximize={() => setPanelMinimized(`posttoken-${key}`, false)}
                 onSend={(txt) =>
                   isBuy
-                    ? onReplyBuyOrder(item.id, { charges: '', admin_note: txt, quick_ask_city: false })
-                    : onReplySellOrder(item.id, { charges: '', admin_note: txt, quick_ask_city: false })
+                    ? onReplyBuyOrder(item.id, {
+                        charges: '',
+                        admin_note: txt,
+                        quick_ask_city: false,
+                        stage: 'post_token',
+                      })
+                    : onReplySellOrder(item.id, {
+                        charges: '',
+                        admin_note: txt,
+                        quick_ask_city: false,
+                        stage: 'post_token',
+                      })
                 }
               />
             )}
@@ -2293,6 +2305,7 @@ export function AdminPanel({
             const dtKey = `dt-${item.id}`;
             const dtReply = replyDrafts[dtKey] || { charges: item.charges || '', note: item.adminNote || '' };
             const dtTok = getTokenDraft(dtKey, item, false);
+            const { preToken: dtPreConvo, postToken: dtPostConvo } = splitConversationStages(item.conversation);
 
             return (
               <div className="space-y-4">
@@ -2381,10 +2394,10 @@ export function AdminPanel({
                         </div>
                       )}
 
-                      {item.conversation?.length > 0 && (
+                      {dtPreConvo.length > 0 && (
                         <OrderChatBox
                           title="💬 Conversation"
-                          messages={item.conversation}
+                          messages={dtPreConvo}
                           placeholder="Reply to client in conversation..."
                           buttonLabel="💬 Send"
                           minimized={Boolean(minimizedPanels[`convo-${dtKey}`])}
@@ -2681,13 +2694,13 @@ export function AdminPanel({
                           {item.originToken && (
                             <OrderChatBox
                               title="💬 Post-Token Chat with Client"
-                              messages={item.conversation || []}
+                              messages={dtPostConvo}
                               placeholder="Reply directly to client about generated tokens..."
                               buttonLabel="Send to Client"
                               minimized={Boolean(minimizedPanels[`posttoken-${dtKey}`])}
                               onMinimize={() => setPanelMinimized(`posttoken-${dtKey}`, true)}
                               onMaximize={() => setPanelMinimized(`posttoken-${dtKey}`, false)}
-                              onSend={(txt) => onChatDomesticTransfer(item.id, txt)}
+                              onSend={(txt) => onChatDomesticTransfer(item.id, txt, 'post_token')}
                             />
                           )}
 

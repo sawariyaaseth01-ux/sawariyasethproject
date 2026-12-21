@@ -158,6 +158,7 @@ class AdminReplyOrderRequest(BaseModel):
     charges: str = ""
     admin_note: str = ""
     quick_ask_city: bool = False
+    stage: str = ""
 
 
 class ClientCitySubmitRequest(BaseModel):
@@ -167,6 +168,7 @@ class ClientCitySubmitRequest(BaseModel):
 
 class TextMessageRequest(BaseModel):
     text: str = Field(..., min_length=1)
+    stage: str = ""
 
 
 class ChatPostRequest(BaseModel):

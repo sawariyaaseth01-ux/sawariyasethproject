@@ -10,6 +10,14 @@ export function formatWeightKg(val) {
   return /\bkg\b/i.test(trimmed) ? trimmed : `${trimmed} kg`;
 }
 
+export function splitConversationStages(messages = []) {
+  const list = Array.isArray(messages) ? messages : [];
+  return {
+    preToken: list.filter((m) => m?.stage !== 'post_token'),
+    postToken: list.filter((m) => m?.stage === 'post_token'),
+  };
+}
+
 export function getSlabEffectiveRate(product, slab, isSell = false) {
   const base = isSell ? Number(product.baseSellRate) : Number(product.baseBuyRate);
   return Number((base + Number(slab.offset || 0)).toFixed(2));

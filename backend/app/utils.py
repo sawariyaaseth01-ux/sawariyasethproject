@@ -454,11 +454,14 @@ def update_dt_with_unread(sb, dt_row: dict, updates: dict, *, increment: int = 0
         return row
 
 
-def append_dt_chat(sb, dt_row: dict, sender: str, text: str, extra_updates: dict | None = None) -> dict:
+def append_dt_chat(sb, dt_row: dict, sender: str, text: str, extra_updates: dict | None = None, stage: str = "") -> dict:
     dt_id = dt_row["id"]
+    entry = {"sender": sender, "text": text}
+    if stage:
+        entry["stage"] = stage
     with _DT_CHAT_LOCK:
         existing = list(dt_row.get("conversation") or _DT_CHAT_FALLBACK.get(dt_id) or [])
-        existing.append({"sender": sender, "text": text})
+        existing.append(entry)
         _DT_CHAT_FALLBACK[dt_id] = existing
 
     updates = dict(extra_updates or {})

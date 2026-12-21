@@ -531,7 +531,10 @@ def reply_aed_buy_admin(order_id: str, body: AdminReplyOrderRequest):
     )
     convo = list(ord_row.get("aed_conversation") or [])
     charges = body.charges.strip() or ord_row.get("charges") or ""
-    convo.append({"sender": "Admin", "text": f"{note}{f' [Extra Charge: {charges}]' if charges else ''}"})
+    msg_item = {"sender": "Admin", "text": f"{note}{f' [Extra Charge: {charges}]' if charges else ''}"}
+    if body.stage:
+        msg_item["stage"] = body.stage
+    convo.append(msg_item)
     updated = sb.table("buy_orders").update({
         "charges": charges,
         "admin_note": note,
@@ -654,7 +657,10 @@ def reply_sell_admin(sell_id: str, body: AdminReplyOrderRequest):
     note = body.admin_note.strip() or "Confirmed. Please agree to proceed and receive your 7-field payment token."
     charges = body.charges.strip() or row.get("charges") or ""
     convo = list(row.get("aed_conversation") or [])
-    convo.append({"sender": "Admin", "text": f"{note}{f' [Extra Charge: {charges}]' if charges else ''}"})
+    msg_item = {"sender": "Admin", "text": f"{note}{f' [Extra Charge: {charges}]' if charges else ''}"}
+    if body.stage:
+        msg_item["stage"] = body.stage
+    convo.append(msg_item)
     updated = sb.table("sell_orders").update({
         "charges": charges,
         "admin_note": note,
@@ -889,6 +895,7 @@ def admin_chat_domestic_transfer(dt_id: str, body: TextMessageRequest):
         "Admin",
         body.text.strip(),
         extra_updates={"unread_by_admin": False},
+        stage=body.stage,
     )
     record_activity_notification(
         sb,

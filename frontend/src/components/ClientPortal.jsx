@@ -9,6 +9,7 @@ import {
   getSlabEffectiveRate,
   shareTokenOrProofViaWhatsApp,
   shareTokenTextViaWhatsApp,
+  splitConversationStages,
 } from '../utils/helpers';
 import { BrandLogo } from './BrandLogo';
 import { ClientProfileModal, ModalShell } from './Modals';
@@ -937,6 +938,7 @@ export function ClientPortal({
     const destLabel = isBuy ? `AED Receiving Token (${item.pickupCity || 'Dubai DXB'})` : `India Receiving Token (${item.city || 'India'})`;
     const key = `${kind}-${item.id}`;
     const isTxOpen = Boolean(expandedTxIds[key]);
+    const { preToken: preConvo, postToken: postConvo } = splitConversationStages(item.aedConversation);
     const cityState = aedCityInputs[item.id] || {};
     const destForm = destTokenForms[key] || { city: isBuy ? item.pickupCity || 'Dubai (DXB)' : item.city || 'Jaipur' };
 
@@ -1007,10 +1009,10 @@ export function ClientPortal({
           </div>
         )}
 
-        {(item.adminNote || item.aedConversation?.length > 0) && (
+        {(item.adminNote || preConvo.length > 0) && (
           <OrderChatBox
             title="💬 Conversation"
-            messages={item.aedConversation || []}
+            messages={preConvo}
             placeholder="Reply to Admin during this conversation..."
             buttonLabel="💬 Reply"
             minimized={Boolean(minimizedPanels[`convo-${key}`])}
@@ -1258,13 +1260,15 @@ export function ClientPortal({
         {item.originToken && (
           <OrderChatBox
             title="💬 Chat with Admin (About Generated Tokens)"
-            messages={item.aedConversation || []}
+            messages={postConvo}
             placeholder="Ask a question about the token, share a number, or message Admin..."
             buttonLabel="Send to Admin"
             minimized={Boolean(minimizedPanels[`posttoken-${key}`])}
             onMinimize={() => setPanelMinimized(`posttoken-${key}`, true)}
             onMaximize={() => setPanelMinimized(`posttoken-${key}`, false)}
-            onSend={(txt) => (isBuy ? onReplyAedBuy(item.id, txt) : onReplySellOrder(item.id, txt))}
+            onSend={(txt) =>
+              isBuy ? onReplyAedBuy(item.id, txt, 'post_token') : onReplySellOrder(item.id, txt, 'post_token')
+            }
           />
         )}
 
@@ -2906,9 +2910,13 @@ export function ClientPortal({
                               )}
                             </div>
 
+                            {(() => {
+                              const { preToken: dtPreConvo, postToken: dtPostConvo } = splitConversationStages(dt.conversation);
+                              return (
+                                <>
                             <OrderChatBox
                               title="💬 Conversation"
-                              messages={dt.conversation || []}
+                              messages={dtPreConvo}
                               placeholder="Chat with Admin about quote or pickup..."
                               buttonLabel="💬 Reply"
                               minimized={Boolean(minimizedPanels[`convo-${key}`])}
@@ -3103,15 +3111,18 @@ export function ClientPortal({
                             {dt.originToken && (
                               <OrderChatBox
                                 title="💬 Chat with Admin (About Generated Tokens)"
-                                messages={dt.conversation || []}
+                                messages={dtPostConvo}
                                 placeholder="Ask about the token, share a number, or message Admin..."
                                 buttonLabel="Send to Admin"
                                 minimized={Boolean(minimizedPanels[`posttoken-${key}`])}
                                 onMinimize={() => setPanelMinimized(`posttoken-${key}`, true)}
                                 onMaximize={() => setPanelMinimized(`posttoken-${key}`, false)}
-                                onSend={(txt) => onReplyDomesticTransfer(dt.id, txt)}
+                                onSend={(txt) => onReplyDomesticTransfer(dt.id, txt, 'post_token')}
                               />
                             )}
+                                </>
+                              );
+                            })()}
                           </>
                         ) : (
                           <div className="text-slate-500 italic">Awaiting Admin quote &amp; charges...</div>

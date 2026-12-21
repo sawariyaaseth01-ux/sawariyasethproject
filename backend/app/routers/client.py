@@ -484,7 +484,10 @@ def reply_aed_buy_order(order_id: str, body: TextMessageRequest, client: dict = 
     sb = get_supabase()
     ord_row = _get_client_buy_order(sb, order_id, client["id"])
     convo = list(ord_row.get("aed_conversation") or [])
-    convo.append({"sender": "Client", "text": body.text.strip()})
+    msg_item = {"sender": "Client", "text": body.text.strip()}
+    if body.stage:
+        msg_item["stage"] = body.stage
+    convo.append(msg_item)
     updated = sb.table("buy_orders").update({"aed_conversation": convo, "unread_by_admin": True}).eq("id", order_id).execute().data[0]
     bump_order_unread(order_id)
     record_activity_notification(
@@ -682,7 +685,10 @@ def reply_sell_order(sell_id: str, body: TextMessageRequest, client: dict = Depe
     sb = get_supabase()
     row = _get_client_sell_order(sb, sell_id, client["id"])
     convo = list(row.get("aed_conversation") or [])
-    convo.append({"sender": "Client", "text": body.text.strip()})
+    msg_item = {"sender": "Client", "text": body.text.strip()}
+    if body.stage:
+        msg_item["stage"] = body.stage
+    convo.append(msg_item)
     updated = sb.table("sell_orders").update({"aed_conversation": convo, "unread_by_admin": True}).eq("id", sell_id).execute().data[0]
     bump_order_unread(sell_id)
     record_activity_notification(
@@ -904,6 +910,7 @@ def reply_domestic_transfer_client(dt_id: str, body: TextMessageRequest, client:
         "Client",
         body.text.strip(),
         extra_updates={"unread_by_admin": True},
+        stage=body.stage,
     )
     record_activity_notification(
         sb,

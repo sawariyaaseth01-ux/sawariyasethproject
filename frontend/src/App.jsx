@@ -659,9 +659,9 @@ export default function App() {
               (r) => upsertById(setBuyOrders, r.order)
             )
           }
-          onReplyAedBuy={(orderId, text) =>
+          onReplyAedBuy={(orderId, text, stage = '') =>
             wrapAction(
-              () => api.replyAedBuy(orderId, text),
+              () => api.replyAedBuy(orderId, text, stage),
               '💬 Reply sent to Admin!',
               (r) => upsertById(setBuyOrders, r.order)
             )
@@ -701,9 +701,9 @@ export default function App() {
               (r) => upsertById(setSellOrders, r.order)
             )
           }
-          onReplySellOrder={(sellId, text) =>
+          onReplySellOrder={(sellId, text, stage = '') =>
             wrapAction(
-              () => api.replySellOrder(sellId, text),
+              () => api.replySellOrder(sellId, text, stage),
               '💬 Reply sent to Admin!',
               (r) => upsertById(setSellOrders, r.order)
             )
@@ -743,9 +743,9 @@ export default function App() {
               (r) => upsertById(setDomesticTransfers, r.transfer)
             )
           }
-          onReplyDomesticTransfer={(dtId, text) =>
+          onReplyDomesticTransfer={(dtId, text, stage = '') =>
             wrapAction(
-              () => api.replyDomesticTransfer(dtId, text),
+              () => api.replyDomesticTransfer(dtId, text, stage),
               '💬 Message sent to Admin!',
               (r) => upsertById(setDomesticTransfers, r.transfer)
             )
@@ -1059,9 +1059,9 @@ export default function App() {
               })
               .catch(() => {})
           }
-          onChatDomesticTransfer={(id, text) =>
+          onChatDomesticTransfer={(id, text, stage = '') =>
             wrapAction(
-              () => api.adminChatDomesticTransfer(id, text),
+              () => api.adminChatDomesticTransfer(id, text, stage),
               '💬 Reply sent to client!',
               (r) => upsertById(setDomesticTransfers, r.transfer)
             )

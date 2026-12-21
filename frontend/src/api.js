@@ -96,8 +96,8 @@ export const api = {
   },
   submitAedBuyCity: (orderId, payload) =>
     request(`/api/client/buy-orders/${orderId}/city`, { method: 'POST', body: JSON.stringify(payload) }),
-  replyAedBuy: (orderId, text) =>
-    request(`/api/client/buy-orders/${orderId}/reply`, { method: 'POST', body: JSON.stringify({ text }) }),
+  replyAedBuy: (orderId, text, stage = '') =>
+    request(`/api/client/buy-orders/${orderId}/reply`, { method: 'POST', body: JSON.stringify({ text, stage }) }),
   agreeAedBuy: (orderId) => request(`/api/client/buy-orders/${orderId}/agree`, { method: 'POST' }),
   submitAedBuyDestinationToken: (orderId, token) =>
     request(`/api/client/buy-orders/${orderId}/destination-token`, { method: 'POST', body: JSON.stringify(token) }),
@@ -110,8 +110,8 @@ export const api = {
     }),
 
   createSellOrder: (payload) => request('/api/client/sell-orders', { method: 'POST', body: JSON.stringify(payload) }),
-  replySellOrder: (sellId, text) =>
-    request(`/api/client/sell-orders/${sellId}/reply`, { method: 'POST', body: JSON.stringify({ text }) }),
+  replySellOrder: (sellId, text, stage = '') =>
+    request(`/api/client/sell-orders/${sellId}/reply`, { method: 'POST', body: JSON.stringify({ text, stage }) }),
   agreeSellOrder: (sellId) => request(`/api/client/sell-orders/${sellId}/agree`, { method: 'POST' }),
   uploadSellReceipt: (sellId, file) => {
     const fd = new FormData();
@@ -124,8 +124,8 @@ export const api = {
   createDomesticTransfer: (payload) =>
     request('/api/client/domestic-transfers', { method: 'POST', body: JSON.stringify(payload) }),
   agreeDomesticTransfer: (dtId) => request(`/api/client/domestic-transfers/${dtId}/agree`, { method: 'POST' }),
-  replyDomesticTransfer: (dtId, text) =>
-    request(`/api/client/domestic-transfers/${dtId}/reply`, { method: 'POST', body: JSON.stringify({ text }) }),
+  replyDomesticTransfer: (dtId, text, stage = '') =>
+    request(`/api/client/domestic-transfers/${dtId}/reply`, { method: 'POST', body: JSON.stringify({ text, stage }) }),
   cancelDomesticTransfer: (dtId) => request(`/api/client/domestic-transfers/${dtId}/cancel`, { method: 'POST' }),
   uploadDomesticReceipt: (dtId, file) => {
     const fd = new FormData();
@@ -199,8 +199,8 @@ export const api = {
     request(`/api/admin/domestic-transfers/${dtId}/reply`, { method: 'POST', body: JSON.stringify(payload) }),
   adminMarkDomesticRead: (dtId) =>
     request(`/api/admin/domestic-transfers/${dtId}/mark-read`, { method: 'POST' }),
-  adminChatDomesticTransfer: (dtId, text) =>
-    request(`/api/admin/domestic-transfers/${dtId}/chat`, { method: 'POST', body: JSON.stringify({ text }) }),
+  adminChatDomesticTransfer: (dtId, text, stage = '') =>
+    request(`/api/admin/domestic-transfers/${dtId}/chat`, { method: 'POST', body: JSON.stringify({ text, stage }) }),
   adminIssueDomesticToken: (dtId, token) =>
     request(`/api/admin/domestic-transfers/${dtId}/issue-token`, { method: 'POST', body: JSON.stringify(token) }),
   adminConfirmDomesticReceipt: (dtId) =>
