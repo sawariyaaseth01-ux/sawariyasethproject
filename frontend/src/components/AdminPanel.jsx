@@ -5,6 +5,7 @@ import {
   downloadTokenOrProofImage,
   format7FieldTokenText,
   formatINR,
+  formatWeightKg,
   getSlabEffectiveRate,
   shareTokenOrProofViaWhatsApp,
   shareTokenTextViaWhatsApp,
@@ -2277,7 +2278,7 @@ export function AdminPanel({
                     (item) => ({
                       subtitle: `(${item.fromCity} → ${item.toCity})`,
                       amount: item.amountInr > 0 ? formatINR(item.amountInr) : '',
-                      extra: item.weightKg || '',
+                      extra: item.weightKg ? formatWeightKg(item.weightKg) : '',
                     }),
                     (item, rowUnread) => {
                       setSelectedDtId(item.id);
@@ -2332,7 +2333,7 @@ export function AdminPanel({
                       )}
                       {item.weightKg && (
                         <span className="px-3 py-0.5 rounded-lg bg-amber-50 text-amber-900 font-bold border border-amber-200">
-                          Weight: {item.weightKg}
+                          Weight: {formatWeightKg(item.weightKg)}
                         </span>
                       )}
                       <span className="px-3 py-0.5 rounded-full bg-navy-900 text-gold-300 font-bold">

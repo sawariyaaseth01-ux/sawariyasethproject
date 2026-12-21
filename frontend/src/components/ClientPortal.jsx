@@ -5,6 +5,7 @@ import {
   downloadTokenOrProofImage,
   format7FieldTokenText,
   formatINR,
+  formatWeightKg,
   getSlabEffectiveRate,
   shareTokenOrProofViaWhatsApp,
   shareTokenTextViaWhatsApp,
@@ -2813,7 +2814,7 @@ export function ClientPortal({
                             )}
                             {!isDtOpen && dt.weightKg && (
                               <span className="text-[11px] font-semibold text-amber-800 ml-1">
-                                • {dt.weightKg} kg
+                                • {formatWeightKg(dt.weightKg)}
                               </span>
                             )}
                           </div>
@@ -2854,7 +2855,7 @@ export function ClientPortal({
                           )}
                           {dt.weightKg && (
                             <span>
-                              Weight: <strong>{dt.weightKg}</strong>
+                              Weight: <strong>{formatWeightKg(dt.weightKg)}</strong>
                             </span>
                           )}
                         </div>

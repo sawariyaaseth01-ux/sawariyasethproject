@@ -823,6 +823,12 @@ def create_domestic_transfer(body: DomesticTransferCreateRequest, client: dict =
         raise HTTPException(status_code=400, detail="Enter either Amount (INR) or Weight (kg).")
     sb = get_supabase()
     dt_id = _next_order_code(sb, "domestic_transfers", "DT-", 702)
+    raw_weight = body.weight_kg.strip()
+    normalized_weight = (
+        raw_weight
+        if (not raw_weight or re.search(r"\bkg\b", raw_weight, re.IGNORECASE))
+        else f"{raw_weight} kg"
+    )
     row = {
         "id": dt_id,
         "client_id": client["id"],
@@ -830,7 +836,7 @@ def create_domestic_transfer(body: DomesticTransferCreateRequest, client: dict =
         "from_city": body.from_city.strip(),
         "to_city": body.to_city.strip(),
         "amount_inr": body.amount_inr,
-        "weight_kg": body.weight_kg.strip(),
+        "weight_kg": normalized_weight,
         "status": "Requested",
         "unread_by_admin": True,
         "created_at_label": format_ist_label(),

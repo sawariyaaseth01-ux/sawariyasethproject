@@ -4,6 +4,12 @@ export function formatINR(num) {
   return '₹ ' + Number(num || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+export function formatWeightKg(val) {
+  const trimmed = String(val || '').trim();
+  if (!trimmed) return '';
+  return /\bkg\b/i.test(trimmed) ? trimmed : `${trimmed} kg`;
+}
+
 export function getSlabEffectiveRate(product, slab, isSell = false) {
   const base = isSell ? Number(product.baseSellRate) : Number(product.baseBuyRate);
   return Number((base + Number(slab.offset || 0)).toFixed(2));
