@@ -71,6 +71,7 @@ export function ClientPortal({
     sessionStorage.setItem('sstt_client_view', view);
     setOpenSlabActionByProduct({});
     setExpandedDtIds({});
+    setExpandedTxIds({});
     setActiveViewState(view);
   };
   const navigateTo = (view, productId = null) => {
@@ -105,6 +106,9 @@ export function ClientPortal({
   const [dtAmount, setDtAmount] = useState('');
   const [dtWeight, setDtWeight] = useState('');
   const [expandedDtIds, setExpandedDtIds] = useState({});
+  const [expandedTxIds, setExpandedTxIds] = useState({});
+  const toggleTxExpanded = (txKey) =>
+    setExpandedTxIds((prev) => ({ ...prev, [txKey]: !prev[txKey] }));
 
   // Section 7.3: Auto minimize/maximize state for Admin Notice & Conversation
   const [minimizedPanels, setMinimizedPanels] = useState({});
@@ -389,14 +393,6 @@ export function ClientPortal({
   const renderTxSubTabs = (saleCount, purchaseCount) => (
     <div className="flex flex-wrap items-center gap-2 bg-white p-2 rounded-2xl border border-gold-500/40 shadow-sm text-xs">
       <button
-        onClick={() => setTxSubTab('all')}
-        className={`px-3.5 py-1.5 rounded-xl font-bold transition ${
-          txSubTab === 'all' ? 'bg-navy-900 text-gold-300 shadow' : 'text-slate-700 hover:bg-slate-100'
-        }`}
-      >
-        All ({saleCount + purchaseCount})
-      </button>
-      <button
         onClick={() => setTxSubTab('sale')}
         className={`px-3.5 py-1.5 rounded-xl font-bold transition ${
           txSubTab === 'sale' ? 'gold-gradient text-navy-950 shadow' : 'text-slate-700 hover:bg-slate-100'
@@ -411,6 +407,14 @@ export function ClientPortal({
         }`}
       >
         🛒 Purchase / SELL Orders ({purchaseCount})
+      </button>
+      <button
+        onClick={() => setTxSubTab('all')}
+        className={`px-3.5 py-1.5 rounded-xl font-bold transition ${
+          txSubTab === 'all' ? 'bg-navy-900 text-gold-300 shadow' : 'text-slate-700 hover:bg-slate-100'
+        }`}
+      >
+        All ({saleCount + purchaseCount})
       </button>
     </div>
   );
@@ -931,18 +935,35 @@ export function ClientPortal({
     const originLabel = isBuy ? `${item.indiaPaymentCity || 'Delhi'} Payment Token` : 'DXB Handover Token';
     const destLabel = isBuy ? `AED Receiving Token (${item.pickupCity || 'Dubai DXB'})` : `India Receiving Token (${item.city || 'India'})`;
     const key = `${kind}-${item.id}`;
+    const isTxOpen = Boolean(expandedTxIds[key]);
     const cityState = aedCityInputs[item.id] || {};
     const destForm = destTokenForms[key] || { city: isBuy ? item.pickupCity || 'Dubai (DXB)' : item.city || 'Jaipur' };
 
     return (
       <div key={key} className="rounded-xl border border-amber-300 bg-slate-50/70 p-3 space-y-2.5 text-xs">
-        <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-2">
-          <div>
+        <div className={`flex flex-wrap justify-between items-center gap-2 ${isTxOpen ? 'border-b pb-2' : ''}`}>
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             <span className="font-mono font-bold px-2 py-0.5 rounded bg-navy-900 text-gold-300">{item.id}</span>
-            <strong className="text-sm text-navy-900 ml-1">{title}</strong>
+            <strong className="text-sm text-navy-900">{title}</strong>
           </div>
-          <span className="font-bold text-emerald-700 text-sm">{totalDisplay}</span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => toggleTxExpanded(key)}
+              className={`px-3 py-1 rounded-xl text-[11px] font-bold border transition inline-flex items-center gap-1 ${
+                isTxOpen
+                  ? 'bg-navy-900 text-gold-300 border-navy-900'
+                  : 'bg-white hover:bg-slate-100 text-navy-900 border-slate-300'
+              }`}
+            >
+              <span>View</span>
+              <span>{isTxOpen ? '▲' : '▼'}</span>
+            </button>
+            <span className="font-bold text-emerald-700 text-sm">{totalDisplay}</span>
+          </div>
         </div>
+        {isTxOpen && (
+          <>
         <div className="text-slate-700 font-medium">{qtyDisplay}</div>
 
         {item.adminNote && (
@@ -1156,7 +1177,7 @@ export function ClientPortal({
               </div>
 
               <div className="p-3 rounded-xl bg-white border border-slate-300 space-y-2">
-                <div className="font-bold text-navy-900">Step 2B (Simultaneous): Upload Your {destLabel}</div>
+                <div className="font-bold text-navy-900">Step 2B: Upload Your {destLabel}</div>
                 {item.destinationToken ? (
                   <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-300 font-mono text-[11px] space-y-0.5">
                     <div className="font-bold text-emerald-900 font-sans">✔ Receiving Token Submitted to Admin:</div>
@@ -1349,6 +1370,8 @@ export function ClientPortal({
               </button>
             </div>
           </div>
+        )}
+          </>
         )}
       </div>
     );
@@ -1934,20 +1957,37 @@ export function ClientPortal({
                       {pendingBuys.length === 0 && (
                         <div className="p-4 rounded-xl bg-slate-50 text-xs text-slate-500">No pending Sale (BUY) orders.</div>
                       )}
-                      {pendingBuys.map((ord) =>
-                        ord.productId === 'aed' ? (
-                          renderClientAedTwoWayTokenCard('buy', ord)
-                        ) : (
+                      {pendingBuys.map((ord) => {
+                        if (ord.productId === 'aed') return renderClientAedTwoWayTokenCard('buy', ord);
+                        const txKey = `pending-buy-${ord.id}`;
+                        const isTxOpen = Boolean(expandedTxIds[txKey]);
+                        return (
                           <div key={ord.id} className="rounded-xl border border-amber-200 bg-slate-50/60 p-3 space-y-2.5 text-xs">
-                            <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-2">
-                              <div>
+                            <div className={`flex flex-wrap justify-between items-center gap-2 ${isTxOpen ? 'border-b pb-2' : ''}`}>
+                              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                                 <span className="font-mono font-bold px-2 py-0.5 rounded bg-navy-900 text-gold-300">
                                   {ord.id}
                                 </span>
-                                <strong className="text-sm text-navy-900 ml-1">{ord.productName}</strong>
+                                <strong className="text-sm text-navy-900">{ord.productName}</strong>
                               </div>
-                              <span className="font-bold text-emerald-700 text-sm">{formatINR(ord.totalAmount)}</span>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => toggleTxExpanded(txKey)}
+                                  className={`px-3 py-1 rounded-xl text-[11px] font-bold border transition inline-flex items-center gap-1 ${
+                                    isTxOpen
+                                      ? 'bg-navy-900 text-gold-300 border-navy-900'
+                                      : 'bg-white hover:bg-slate-100 text-navy-900 border-slate-300'
+                                  }`}
+                                >
+                                  <span>View</span>
+                                  <span>{isTxOpen ? '▲' : '▼'}</span>
+                                </button>
+                                <span className="font-bold text-emerald-700 text-sm">{formatINR(ord.totalAmount)}</span>
+                              </div>
                             </div>
+                            {isTxOpen && (
+                              <>
                             <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 flex flex-wrap justify-between items-center gap-2">
                               <span className="font-mono text-slate-800">{ord.tokenSummary}</span>
                               <div className="flex flex-wrap gap-1.5">
@@ -2020,9 +2060,11 @@ export function ClientPortal({
                                 </label>
                               </div>
                             </div>
+                              </>
+                            )}
                           </div>
-                        )
-                      )}
+                        );
+                      })}
                     </div>
                   )}
 
@@ -2209,20 +2251,37 @@ export function ClientPortal({
                           No unsettled Sale (BUY) orders.
                         </div>
                       )}
-                      {unsettledBuys.map((ord) =>
-                        ord.productId === 'aed' ? (
-                          renderClientAedTwoWayTokenCard('buy', ord)
-                        ) : (
+                      {unsettledBuys.map((ord) => {
+                        if (ord.productId === 'aed') return renderClientAedTwoWayTokenCard('buy', ord);
+                        const txKey = `unsettled-buy-${ord.id}`;
+                        const isTxOpen = Boolean(expandedTxIds[txKey]);
+                        return (
                           <div key={ord.id} className="rounded-xl border border-indigo-200 bg-slate-50/60 p-3 space-y-2.5 text-xs">
-                            <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-2">
-                              <div>
+                            <div className={`flex flex-wrap justify-between items-center gap-2 ${isTxOpen ? 'border-b pb-2' : ''}`}>
+                              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                                 <span className="font-mono font-bold px-2 py-0.5 rounded bg-navy-900 text-gold-300">
                                   {ord.id}
                                 </span>
-                                <strong className="text-sm text-navy-900 ml-1">{ord.productName}</strong>
+                                <strong className="text-sm text-navy-900">{ord.productName}</strong>
                               </div>
-                              <span className="font-bold text-emerald-700 text-sm">{formatINR(ord.totalAmount)}</span>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => toggleTxExpanded(txKey)}
+                                  className={`px-3 py-1 rounded-xl text-[11px] font-bold border transition inline-flex items-center gap-1 ${
+                                    isTxOpen
+                                      ? 'bg-navy-900 text-gold-300 border-navy-900'
+                                      : 'bg-white hover:bg-slate-100 text-navy-900 border-slate-300'
+                                  }`}
+                                >
+                                  <span>View</span>
+                                  <span>{isTxOpen ? '▲' : '▼'}</span>
+                                </button>
+                                <span className="font-bold text-emerald-700 text-sm">{formatINR(ord.totalAmount)}</span>
+                              </div>
                             </div>
+                            {isTxOpen && (
+                              <>
                             <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 flex flex-wrap justify-between items-center gap-2">
                               <span className="font-mono text-slate-800">{ord.tokenSummary}</span>
                               <div className="flex flex-wrap gap-1.5">
@@ -2330,9 +2389,11 @@ export function ClientPortal({
                                 ✅ Scanner uploaded successfully! Please be patient for your goods; goods will be successfully delivered in maximum time of 30 minutes.
                               </div>
                             )}
+                              </>
+                            )}
                           </div>
-                        )
-                      )}
+                        );
+                      })}
                     </div>
                   )}
 
@@ -2376,15 +2437,34 @@ export function ClientPortal({
                           No settled Sale (BUY) orders yet.
                         </div>
                       )}
-                      {settledBuys.map((ord) => (
+                      {settledBuys.map((ord) => {
+                        const txKey = `settled-buy-${ord.id}`;
+                        const isTxOpen = Boolean(expandedTxIds[txKey]);
+                        return (
                         <div key={ord.id} className="rounded-xl border border-emerald-200 bg-slate-50/60 p-3 space-y-2.5 text-xs">
-                          <div className="flex justify-between items-center">
-                            <div>
+                          <div className={`flex flex-wrap justify-between items-center gap-2 ${isTxOpen ? 'border-b pb-2' : ''}`}>
+                            <div className="min-w-0">
                               <span className="font-mono font-bold text-navy-900">{ord.id}</span> —{' '}
                               <strong>{ord.productName}</strong> ({Number(ord.quantity).toLocaleString('en-IN')})
                             </div>
-                            <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">Settled</span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => toggleTxExpanded(txKey)}
+                                className={`px-3 py-1 rounded-xl text-[11px] font-bold border transition inline-flex items-center gap-1 ${
+                                  isTxOpen
+                                    ? 'bg-navy-900 text-gold-300 border-navy-900'
+                                    : 'bg-white hover:bg-slate-100 text-navy-900 border-slate-300'
+                                }`}
+                              >
+                                <span>View</span>
+                                <span>{isTxOpen ? '▲' : '▼'}</span>
+                              </button>
+                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">Settled</span>
+                            </div>
                           </div>
+                          {isTxOpen && (
+                            <>
                           <div>
                             Amount: <strong>{formatINR(ord.totalAmount)}</strong>{' '}
                             {ord.enteredWalletAddress && (
@@ -2463,8 +2543,11 @@ export function ClientPortal({
                               </button>
                             </div>
                           </div>
+                            </>
+                          )}
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
 
@@ -2941,7 +3024,7 @@ export function ClientPortal({
 
                                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-300 space-y-2">
                                   <div className="font-bold text-navy-900">
-                                    Step 2B (Simultaneous): Upload {dt.toCity} Receiver Token
+                                    Step 2B: Upload {dt.toCity} Receiver Token
                                   </div>
                                   {dt.destinationToken ? (
                                     <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-300 font-mono text-[11px] space-y-0.5">
