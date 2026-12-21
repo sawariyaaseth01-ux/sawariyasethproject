@@ -683,51 +683,81 @@ export function ClientPortal({
         </div>
 
         {activeSlabAction === 'buy' && hasBuySlabs && (
-          <>
+          <div className="space-y-3 pt-1">
             <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-navy-800 mb-2">
-                BUY RATE SLABS (DISPLAY ONLY)
+              <h3 className="text-[11px] font-extrabold uppercase tracking-wider text-navy-900 mb-1.5 flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-gold-500" />
+                <span>BUY RATE SLABS (DISPLAY ONLY)</span>
               </h3>
-              <div className="overflow-x-auto rounded-xl border border-slate-300">
+              <div className="overflow-x-auto rounded-2xl border-2 border-gold-500/45 bg-white shadow-md">
                 <table className="w-full table-fixed border-collapse text-xs">
-                  <thead className="bg-navy-900 text-gold-300">
+                  <thead className="bg-gradient-to-r from-navy-950 via-navy-900 to-navy-950 text-gold-300 uppercase tracking-wider text-[11px]">
                     <tr>
-                      <th className="w-[26%] px-3 py-2.5 text-left border-b border-r border-navy-700">Slab</th>
-                      <th className="w-[44%] px-3 py-2.5 text-center border-b border-r border-navy-700">Quantity Range</th>
-                      <th className="w-[30%] px-3 py-2.5 text-right border-b border-navy-700">Rate (₹)</th>
+                      <th className="w-[26%] px-3 py-2.5 text-left border-b border-r border-gold-500/25">Slab</th>
+                      <th className="w-[44%] px-3 py-2.5 text-center border-b border-r border-gold-500/25">Quantity Range</th>
+                      <th className="w-[30%] px-3 py-2.5 text-right border-b border-gold-500/25">Rate (₹)</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {prod.buySlabs.map((s) => (
-                      <tr key={s.id} className="even:bg-slate-50/70 hover:bg-slate-100/70">
-                        <td className="px-3 py-2 text-left font-bold text-navy-900 border-b border-r border-slate-300">
-                          {s.label}
-                        </td>
-                        <td className="px-3 py-2 text-center text-slate-700 border-b border-r border-slate-300">
-                          {s.rangeText}
-                        </td>
-                        <td className="px-3 py-2 text-right font-mono tabular-nums font-bold text-emerald-700 border-b border-slate-300">
-                          ₹{getSlabEffectiveRate(prod, s, false).toFixed(2)}
-                        </td>
-                      </tr>
-                    ))}
+                    {prod.buySlabs.map((s) => {
+                      const isActiveMatch = !compactBoard && matchedBuySlab?.id === s.id && previewValid;
+                      return (
+                        <tr
+                          key={s.id}
+                          className={`transition-colors ${
+                            isActiveMatch
+                              ? 'bg-amber-50/95 ring-1 ring-inset ring-gold-400/70'
+                              : 'even:bg-slate-50/70 hover:bg-amber-50/40'
+                          }`}
+                        >
+                          <td className="px-3 py-2 text-left font-bold text-navy-900 border-b border-r border-slate-300">
+                            <span className="inline-flex items-center gap-1.5">
+                              <span>{s.label}</span>
+                              {isActiveMatch && (
+                                <span className="px-1.5 py-0.5 rounded bg-gold-400/30 text-navy-950 text-[9px] font-extrabold uppercase">
+                                  Active
+                                </span>
+                              )}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 text-center text-slate-700 font-medium border-b border-r border-slate-300">
+                            {s.rangeText}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums font-extrabold text-emerald-700 border-b border-slate-300">
+                            ₹{getSlabEffectiveRate(prod, s, false).toFixed(2)}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
             </div>
 
             {!compactBoard && (
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
-                <div className="font-bold text-navy-900 text-sm uppercase">BUY {prod.name}</div>
+              <div className="max-w-2xl p-3.5 rounded-2xl bg-gradient-to-br from-navy-950 via-navy-900 to-navy-950 text-white border border-gold-500/50 shadow-lg space-y-2.5 text-xs">
+                <div className="flex items-center justify-between border-b border-gold-500/25 pb-2">
+                  <div className="font-extrabold text-gold-300 text-xs sm:text-sm uppercase tracking-wider flex items-center gap-1.5">
+                    <span>💰</span>
+                    <span>BUY {prod.name}</span>
+                  </div>
+                  {matchedBuySlab && (
+                    <span className="px-2 py-0.5 rounded-full bg-gold-400/20 border border-gold-400/40 text-gold-200 font-bold text-[10px] uppercase">
+                      {matchedBuySlab.label} Selected
+                    </span>
+                  )}
+                </div>
                 {prod.buySuspended ? (
-                  <div className="p-3 rounded-xl bg-rose-100 text-rose-800 font-bold">
+                  <div className="p-2.5 rounded-xl bg-rose-500/20 border border-rose-400/50 text-rose-200 font-bold">
                     ⛔ Buying rates are temporarily suspended by Admin.
                   </div>
                 ) : (
                   <>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <div>
-                        <label className="block font-semibold mb-1">Enter Desired Quantity</label>
+                        <label className="block text-[11px] font-semibold text-gold-200 mb-1">
+                          Enter Desired Quantity
+                        </label>
                         <input
                           type="number"
                           min="1"
@@ -738,91 +768,128 @@ export function ClientPortal({
                             const matched = findMatchingSlab(prod.buySlabs, val);
                             if (matched) setBuySlabId(matched.id);
                           }}
-                          placeholder="Enter quantity (e.g., 25000)"
-                          className="no-spinner w-full px-3 py-2 border rounded-xl bg-white font-mono"
+                          placeholder="e.g., 10000"
+                          className="no-spinner w-full px-2.5 py-1.5 text-xs border border-gold-500/40 rounded-lg bg-navy-800/90 text-white placeholder-slate-400 font-mono focus:outline-none focus:border-gold-400"
                         />
                       </div>
                       <div>
-                        <label className="block font-semibold mb-1">Auto-Selected Slab</label>
+                        <label className="block text-[11px] font-semibold text-gold-200 mb-1">
+                          Auto-Selected Slab
+                        </label>
                         <div
-                          className={`w-full px-3 py-2 border rounded-xl font-semibold ${
+                          className={`w-full px-2.5 py-1.5 text-xs border rounded-lg font-semibold truncate ${
                             matchedBuySlab
-                              ? 'bg-emerald-50 border-emerald-200 text-navy-900'
-                              : 'bg-rose-50 border-rose-200 text-rose-700'
+                              ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
+                              : 'bg-rose-500/15 border-rose-400/45 text-rose-200'
                           }`}
                         >
                           {matchedBuySlab
                             ? `${matchedBuySlab.label}: ${matchedBuySlab.rangeText} (@ ₹${previewRate.toFixed(2)})`
-                            : 'Enter valid quantity to auto-select slab'}
+                            : 'Enter valid quantity to match slab'}
                         </div>
                       </div>
                     </div>
                     {prod.id === 'aed' && (
-                      <div>
-                        <label className="block font-semibold mb-1">AED Delivery / Collection City (e.g., Dubai DXB)</label>
+                      <div className="max-w-xs">
+                        <label className="block text-[11px] font-semibold text-gold-200 mb-1">
+                          AED Delivery / Collection City
+                        </label>
                         <input
                           type="text"
                           value={aedBuyCity}
                           onChange={(e) => setAedBuyCity(e.target.value)}
-                          placeholder="Enter AED collection city..."
-                          className="w-full px-3 py-2 border rounded-xl bg-white"
+                          placeholder="e.g., Dubai (DXB)"
+                          className="w-full px-2.5 py-1.5 text-xs border border-gold-500/40 rounded-lg bg-navy-800/90 text-white placeholder-slate-400 focus:outline-none focus:border-gold-400"
                         />
                       </div>
                     )}
-                    <div className="p-2.5 rounded-xl bg-white border text-xs">
+                    <div className="p-2.5 rounded-xl bg-navy-900/95 border border-gold-500/40 text-xs">
                       {!previewValid ? (
-                        <span className="text-rose-600 font-semibold">
+                        <span className="text-rose-300 font-semibold text-[11px]">
                           ⚠️ Enter a valid quantity within the available slab ranges above.
                         </span>
                       ) : (
-                        <>
-                          Slab: <strong>{matchedBuySlab.label}</strong> • Rate: <strong>₹{previewRate.toFixed(2)}</strong> × Qty:{' '}
-                          <strong>{previewQty.toLocaleString('en-IN')}</strong> ={' '}
-                          <strong className="text-navy-900 text-sm">{formatINR(previewQty * previewRate)}</strong>
-                        </>
+                        (() => {
+                          const totalPayable = previewQty * previewRate;
+                          const formattedTotal = Number(totalPayable).toLocaleString('en-IN', {
+                            minimumFractionDigits: totalPayable % 1 === 0 ? 0 : 2,
+                            maximumFractionDigits: 2,
+                          });
+                          return (
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300 border-b border-navy-800 pb-1">
+                                <span>
+                                  Applied Slab: <strong className="text-gold-300">{matchedBuySlab.label}</strong> ({matchedBuySlab.rangeText})
+                                </span>
+                                <span className="font-mono">Rate: ₹{previewRate.toFixed(2)}</span>
+                              </div>
+                              <div className="font-mono text-xs text-slate-100 leading-relaxed">
+                                <span className="text-gold-300 font-sans font-bold">Amount Payable</span> ={' '}
+                                <span>Rate ({previewRate.toFixed(2)})</span> ×{' '}
+                                <span>Quantity ({previewQty.toLocaleString('en-IN')})</span> ={' '}
+                                <strong className="text-emerald-300 text-sm font-extrabold">
+                                  {formattedTotal} ₹
+                                </strong>
+                              </div>
+                            </div>
+                          );
+                        })()
                       )}
                     </div>
-                    <button
-                      onClick={() => handleProceedBuy(prod)}
-                      className="px-5 py-2.5 rounded-xl gold-gradient text-navy-950 font-bold shadow"
-                    >
-                      {prod.id === 'aed' ? '🔔 Notify Admin & Request AED BUY Token →' : 'Proceed to BUY →'}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <button
+                        onClick={() => handleProceedBuy(prod)}
+                        className="px-4 py-2 rounded-xl gold-gradient text-navy-950 font-extrabold text-xs shadow hover:brightness-105 transition"
+                      >
+                        {prod.id === 'aed' ? '🔔 Notify Admin & Request AED BUY Token →' : 'Proceed to BUY →'}
+                      </button>
+                    </div>
                   </>
                 )}
               </div>
             )}
-          </>
+          </div>
         )}
 
         {activeSlabAction === 'sell' && hasSellSlabs && (
-          <div className="pt-2 border-t space-y-2 text-xs">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-navy-800">
-              PURCHASE / CLIENT SELL RATES (DISPLAY ONLY)
+          <div className="pt-2 border-t space-y-2.5 text-xs">
+            <h3 className="text-[11px] font-extrabold uppercase tracking-wider text-navy-900 flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+              <span>PURCHASE / CLIENT SELL RATES (DISPLAY ONLY)</span>
             </h3>
-            <div className="overflow-x-auto rounded-xl border border-slate-300">
+            <div className="overflow-x-auto rounded-2xl border-2 border-gold-500/45 bg-white shadow-md">
               <table className="w-full table-fixed border-collapse text-xs">
-                <thead className="bg-navy-800 text-white">
+                <thead className="bg-gradient-to-r from-navy-950 via-navy-900 to-navy-950 text-gold-300 uppercase tracking-wider text-[11px]">
                   <tr>
-                    <th className="w-[26%] px-3 py-2.5 text-left border-b border-r border-navy-700">Slab</th>
-                    <th className="w-[44%] px-3 py-2.5 text-center border-b border-r border-navy-700">Quantity Range</th>
-                    <th className="w-[30%] px-3 py-2.5 text-right border-b border-navy-700">Our Buying Rate (₹)</th>
+                    <th className="w-[26%] px-3 py-2.5 text-left border-b border-r border-gold-500/25">Slab</th>
+                    <th className="w-[44%] px-3 py-2.5 text-center border-b border-r border-gold-500/25">Quantity Range</th>
+                    <th className="w-[30%] px-3 py-2.5 text-right border-b border-gold-500/25">Our Buying Rate (₹)</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {prod.sellSlabs.map((s) => (
-                    <tr key={s.id} className="even:bg-slate-50/70 hover:bg-slate-100/70">
-                      <td className="px-3 py-2 text-left font-bold text-navy-900 border-b border-r border-slate-300">
-                        {s.label}
-                      </td>
-                      <td className="px-3 py-2 text-center text-slate-700 border-b border-r border-slate-300">
-                        {s.rangeText}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono tabular-nums font-bold text-navy-900 border-b border-slate-300">
-                        ₹{getSlabEffectiveRate(prod, s, true).toFixed(2)}
-                      </td>
-                    </tr>
-                  ))}
+                  {prod.sellSlabs.map((s) => {
+                    const isSellMatch = !compactBoard && prod.id === 'aed' && matchedSellSlab?.id === s.id && Number(aedSellQty || 0) > 0;
+                    return (
+                      <tr
+                        key={s.id}
+                        className={`transition-colors ${
+                          isSellMatch
+                            ? 'bg-emerald-50/90 ring-1 ring-inset ring-emerald-400/70'
+                            : 'even:bg-slate-50/70 hover:bg-amber-50/40'
+                        }`}
+                      >
+                        <td className="px-3 py-2 text-left font-bold text-navy-900 border-b border-r border-slate-300">
+                          {s.label}
+                        </td>
+                        <td className="px-3 py-2 text-center text-slate-700 font-medium border-b border-r border-slate-300">
+                          {s.rangeText}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums font-extrabold text-navy-900 border-b border-slate-300">
+                          ₹{getSlabEffectiveRate(prod, s, true).toFixed(2)}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -840,11 +907,20 @@ export function ClientPortal({
         )}
 
         {activeSlabAction === 'sell' && !compactBoard && prod.id === 'aed' && (
-          <div className="p-4 rounded-2xl bg-navy-900 text-white border border-gold-500/40 space-y-3 text-xs">
-            <div className="font-bold text-gold-300 text-sm">Selling in DXB & Payment in India — Yes</div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="max-w-2xl p-3.5 rounded-2xl bg-gradient-to-br from-navy-950 via-navy-900 to-navy-950 text-white border border-gold-500/50 shadow-lg space-y-2.5 text-xs">
+            <div className="flex items-center justify-between border-b border-gold-500/25 pb-2">
+              <div className="font-extrabold text-gold-300 text-xs sm:text-sm uppercase tracking-wider">
+                Selling in DXB &amp; Payment in India — Yes
+              </div>
+              {matchedSellSlab && (
+                <span className="px-2 py-0.5 rounded-full bg-gold-400/20 border border-gold-400/40 text-gold-200 font-bold text-[10px] uppercase">
+                  {matchedSellSlab.label} Selected
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-slate-300 mb-1">AED Amount</label>
+                <label className="block text-[11px] font-semibold text-gold-200 mb-1">AED Amount</label>
                 <input
                   type="number"
                   min="1"
@@ -855,54 +931,81 @@ export function ClientPortal({
                     const matched = findMatchingSlab(prod.sellSlabs, val);
                     if (matched) setAedSellSlabId(matched.id);
                   }}
-                  placeholder="Enter AED quantity (e.g., 25000)"
-                  className="no-spinner w-full px-3 py-2 rounded-xl bg-navy-800 border border-gold-500/30 text-white font-mono"
+                  placeholder="e.g., 25000"
+                  className="no-spinner w-full px-2.5 py-1.5 text-xs rounded-lg bg-navy-800/90 border border-gold-500/40 text-white font-mono focus:outline-none focus:border-gold-400"
                 />
               </div>
               <div>
-                <label className="block text-slate-300 mb-1">Auto-Selected SELL Slab</label>
+                <label className="block text-[11px] font-semibold text-gold-200 mb-1">Auto-Selected SELL Slab</label>
                 <div
-                  className={`w-full px-3 py-2 rounded-xl border font-semibold ${
+                  className={`w-full px-2.5 py-1.5 text-xs rounded-lg border font-semibold truncate ${
                     matchedSellSlab
-                      ? 'bg-navy-800 border-emerald-500/40 text-emerald-200'
-                      : 'bg-navy-800 border-rose-500/40 text-rose-300'
+                      ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
+                      : 'bg-rose-500/15 border-rose-400/45 text-rose-200'
                   }`}
                 >
                   {matchedSellSlab
                     ? `${matchedSellSlab.label}: ${matchedSellSlab.rangeText} (@ ₹${getSlabEffectiveRate(prod, matchedSellSlab, true).toFixed(2)})`
-                    : 'Enter valid AED quantity to auto-select slab'}
+                    : 'Enter valid AED quantity'}
                 </div>
               </div>
               <div>
-                <label className="block text-slate-300 mb-1">India Settlement Mode</label>
+                <label className="block text-[11px] font-semibold text-gold-200 mb-1">India Settlement Mode</label>
                 <select
                   value={aedSettlementMode}
                   onChange={(e) => setAedSettlementMode(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-navy-800 border border-gold-500/30 text-white"
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-navy-800/90 border border-gold-500/40 text-white focus:outline-none focus:border-gold-400"
                 >
-                  <option value="Cash in India">Cash in India (Upload INR Token & City)</option>
+                  <option value="Cash in India">Cash in India (Upload INR Token &amp; City)</option>
                   <option value="Bank / UPI Transfer">Bank Transfer or UPI Details</option>
                 </select>
               </div>
               <div>
-                <label className="block text-slate-300 mb-1">City in India</label>
+                <label className="block text-[11px] font-semibold text-gold-200 mb-1">City in India</label>
                 <input
                   value={aedIndiaCity}
                   onChange={(e) => setAedIndiaCity(e.target.value)}
                   placeholder="e.g., Jaipur, Mumbai, Delhi"
-                  className="w-full px-3 py-2 rounded-xl bg-navy-800 border border-gold-500/30 text-white"
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-navy-800/90 border border-gold-500/40 text-white focus:outline-none focus:border-gold-400"
                 />
               </div>
             </div>
             <div>
-              <label className="block text-slate-300 mb-1">Upload INR Cash Token or Bank/UPI Details</label>
+              <label className="block text-[11px] font-semibold text-gold-200 mb-1">
+                Upload INR Cash Token or Bank/UPI Details
+              </label>
               <input
                 value={aedInrToken}
                 onChange={(e) => setAedInrToken(e.target.value)}
                 placeholder="Enter INR Token Serial or UPI/Bank Account details..."
-                className="w-full px-3 py-2 rounded-xl bg-navy-800 border border-gold-500/30 text-white"
+                className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-navy-800/90 border border-gold-500/40 text-white focus:outline-none focus:border-gold-400"
               />
             </div>
+            {matchedSellSlab && Number(aedSellQty || 0) > 0 && (() => {
+              const sellQtyNum = Number(aedSellQty || 0);
+              const sellRateNum = getSlabEffectiveRate(prod, matchedSellSlab, true);
+              const sellTotal = sellQtyNum * sellRateNum;
+              const formattedSellTotal = Number(sellTotal).toLocaleString('en-IN', {
+                minimumFractionDigits: sellTotal % 1 === 0 ? 0 : 2,
+                maximumFractionDigits: 2,
+              });
+              return (
+                <div className="p-2.5 rounded-xl bg-navy-900/95 border border-gold-500/40 text-xs space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300 border-b border-navy-800 pb-1">
+                    <span>
+                      Applied Slab: <strong className="text-gold-300">{matchedSellSlab.label}</strong> ({matchedSellSlab.rangeText})
+                    </span>
+                    <span className="font-mono">Rate: ₹{sellRateNum.toFixed(2)}</span>
+                  </div>
+                  <div className="font-mono text-xs text-slate-100 leading-relaxed">
+                    <span className="text-gold-300 font-sans font-bold">Amount Receivable</span> ={' '}
+                    <span>Rate ({sellRateNum.toFixed(2)})</span> ×{' '}
+                    <span>Quantity ({sellQtyNum.toLocaleString('en-IN')})</span> ={' '}
+                    <strong className="text-emerald-300 text-sm font-extrabold">{formattedSellTotal} ₹</strong>
+                  </div>
+                </div>
+              );
+            })()}
             <button
               onClick={async () => {
                 if (purchasingOos || !prod.isLive) {
@@ -931,9 +1034,9 @@ export function ClientPortal({
                   setTxSubTab('purchase');
                 }
               }}
-              className="px-5 py-2.5 rounded-xl gold-gradient text-navy-950 font-bold"
+              className="px-4 py-2 rounded-xl gold-gradient text-navy-950 font-extrabold text-xs shadow hover:brightness-105 transition"
             >
-              🔔 Notify Admin & Submit AED SELL Request
+              🔔 Notify Admin &amp; Submit AED SELL Request
             </button>
           </div>
         )}
