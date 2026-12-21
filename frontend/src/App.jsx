@@ -4,7 +4,7 @@ import { AdminPanel } from './components/AdminPanel';
 import { AuthGate } from './components/AuthGate';
 import { BrandLogo } from './components/BrandLogo';
 import { ClientPortal } from './components/ClientPortal';
-import { PhotoViewerModal, SevenFieldTokenModal } from './components/Modals';
+import { ImageReviewModal, PhotoViewerModal, SevenFieldTokenModal } from './components/Modals';
 import { playNotificationSound } from './utils/notificationSound';
 
 const CLIENT_LAST_ACTIVE_KEY = 'sstt_client_last_activity';
@@ -79,6 +79,7 @@ export default function App() {
   const [toasts, setToasts] = useState([]);
   const [tokenModal, setTokenModal] = useState(null);
   const [photoModal, setPhotoModal] = useState(null);
+  const [stagedImageModal, setStagedImageModal] = useState(null);
 
   const showToast = useCallback((message, type = 'info') => {
     const id = Date.now() + Math.random();
@@ -799,6 +800,7 @@ export default function App() {
           onLogout={handleLogout}
           onOpenTokenModal={setTokenModal}
           onOpenPhotoModal={setPhotoModal}
+          onPreviewImageUpload={(label, file, onConfirm) => setStagedImageModal({ label, file, onConfirm })}
           showToast={showToast}
         />
       ) : (
@@ -1233,6 +1235,7 @@ export default function App() {
           }
           onOpenTokenModal={setTokenModal}
           onOpenPhotoModal={setPhotoModal}
+          onPreviewImageUpload={(label, file, onConfirm) => setStagedImageModal({ label, file, onConfirm })}
           onLogout={handleLogout}
           showToast={showToast}
         />
@@ -1254,6 +1257,7 @@ export default function App() {
 
       <SevenFieldTokenModal modal={tokenModal} onClose={() => setTokenModal(null)} showToast={showToast} />
       <PhotoViewerModal modal={photoModal} onClose={() => setPhotoModal(null)} showToast={showToast} />
+      <ImageReviewModal modal={stagedImageModal} onClose={() => setStagedImageModal(null)} showToast={showToast} />
     </div>
   );
 }

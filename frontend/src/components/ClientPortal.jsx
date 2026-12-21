@@ -59,6 +59,7 @@ export function ClientPortal({
   onLogout,
   onOpenTokenModal,
   onOpenPhotoModal,
+  onPreviewImageUpload,
   showToast,
 }) {
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
@@ -162,6 +163,17 @@ export function ClientPortal({
     if (aStar !== bStar) return aStar - bStar;
     return (productOrderIndex.get(a.id) ?? 0) - (productOrderIndex.get(b.id) ?? 0);
   });
+
+  const stageImageFile = (label, event, onConfirm) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (onPreviewImageUpload) {
+      onPreviewImageUpload(label, file, onConfirm);
+    } else {
+      onConfirm(file);
+    }
+  };
 
   const findMatchingSlab = (slabs, qtyVal) => {
     const q = Number(qtyVal);
@@ -1115,10 +1127,11 @@ export function ClientPortal({
                         type="file"
                         accept="image/*"
                         capture="environment"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) isBuy ? onUploadBuyReceipt(item.id, file) : onUploadSellReceipt(item.id, file);
-                        }}
+                        onChange={(e) =>
+                          stageImageFile(`Paid Token Image (${item.id})`, e, (file) =>
+                            isBuy ? onUploadBuyReceipt(item.id, file) : onUploadSellReceipt(item.id, file)
+                          )
+                        }
                         className="hidden"
                       />
                     </label>
@@ -1127,10 +1140,11 @@ export function ClientPortal({
                       <input
                         type="file"
                         accept="image/*"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) isBuy ? onUploadBuyReceipt(item.id, file) : onUploadSellReceipt(item.id, file);
-                        }}
+                        onChange={(e) =>
+                          stageImageFile(`Paid Token Image (${item.id})`, e, (file) =>
+                            isBuy ? onUploadBuyReceipt(item.id, file) : onUploadSellReceipt(item.id, file)
+                          )
+                        }
                         className="hidden"
                       />
                     </label>
@@ -1983,10 +1997,11 @@ export function ClientPortal({
                                     type="file"
                                     accept="image/*"
                                     capture="environment"
-                                    onChange={(e) => {
-                                      const f = e.target.files?.[0];
-                                      if (f) onUploadBuyReceipt(ord.id, f);
-                                    }}
+                                    onChange={(e) =>
+                                      stageImageFile(`Paid Token Picture (${ord.id})`, e, (f) =>
+                                        onUploadBuyReceipt(ord.id, f)
+                                      )
+                                    }
                                     className="hidden"
                                   />
                                 </label>
@@ -1995,10 +2010,11 @@ export function ClientPortal({
                                   <input
                                     type="file"
                                     accept="image/*"
-                                    onChange={(e) => {
-                                      const f = e.target.files?.[0];
-                                      if (f) onUploadBuyReceipt(ord.id, f);
-                                    }}
+                                    onChange={(e) =>
+                                      stageImageFile(`Paid Token Picture (${ord.id})`, e, (f) =>
+                                        onUploadBuyReceipt(ord.id, f)
+                                      )
+                                    }
                                     className="hidden"
                                   />
                                 </label>
@@ -2262,12 +2278,33 @@ export function ClientPortal({
                                   <input
                                     type="file"
                                     accept="image/*"
-                                    onChange={(e) => {
-                                      const f = e.target.files?.[0];
-                                      if (f) setScannerFiles((p) => ({ ...p, [ord.id]: f }));
-                                    }}
+                                    onChange={(e) =>
+                                      stageImageFile(`Wallet QR Scanner (${ord.id})`, e, (f) =>
+                                        setScannerFiles((p) => ({ ...p, [ord.id]: f }))
+                                      )
+                                    }
                                     className="w-full text-xs bg-white p-1.5 rounded-xl border"
                                   />
+                                  {scannerFiles[ord.id] && (
+                                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-emerald-200 text-[11px]">
+                                      <span className="font-mono font-bold text-emerald-800 truncate">
+                                        ✔ Selected: {scannerFiles[ord.id].name}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onPreviewImageUpload?.(
+                                            `Wallet QR Scanner (${ord.id})`,
+                                            scannerFiles[ord.id],
+                                            (f) => setScannerFiles((p) => ({ ...p, [ord.id]: f }))
+                                          )
+                                        }
+                                        className="px-2.5 py-0.5 rounded bg-navy-900 text-gold-300 font-bold"
+                                      >
+                                        👁️ View / ✏️ Edit
+                                      </button>
+                                    </div>
+                                  )}
                                 </div>
                                 <div>
                                   <label className="block font-semibold mb-1">
@@ -2874,10 +2911,11 @@ export function ClientPortal({
                                           type="file"
                                           accept="image/*"
                                           capture="environment"
-                                          onChange={(e) => {
-                                            const f = e.target.files?.[0];
-                                            if (f) onUploadDomesticReceipt(dt.id, f);
-                                          }}
+                                          onChange={(e) =>
+                                            stageImageFile(`Paid ${dt.fromCity} Token Image (${dt.id})`, e, (f) =>
+                                              onUploadDomesticReceipt(dt.id, f)
+                                            )
+                                          }
                                           className="hidden"
                                         />
                                       </label>
@@ -2886,10 +2924,11 @@ export function ClientPortal({
                                         <input
                                           type="file"
                                           accept="image/*"
-                                          onChange={(e) => {
-                                            const f = e.target.files?.[0];
-                                            if (f) onUploadDomesticReceipt(dt.id, f);
-                                          }}
+                                          onChange={(e) =>
+                                            stageImageFile(`Paid ${dt.fromCity} Token Image (${dt.id})`, e, (f) =>
+                                              onUploadDomesticReceipt(dt.id, f)
+                                            )
+                                          }
                                           className="hidden"
                                         />
                                       </label>

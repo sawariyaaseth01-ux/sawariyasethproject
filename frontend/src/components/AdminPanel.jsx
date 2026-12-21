@@ -83,6 +83,7 @@ export function AdminPanel({
   onMarkAttendanceRead,
   onOpenTokenModal,
   onOpenPhotoModal,
+  onPreviewImageUpload,
   onLogout,
   showToast,
 }) {
@@ -166,6 +167,47 @@ export function AdminPanel({
   const [selectedAedPurchaseId, setSelectedAedPurchaseId] = useState(null);
   const [notifFilter, setNotifFilter] = useState('All');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  const stageAdminImage = (label, event, onConfirm) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (onPreviewImageUpload) {
+      onPreviewImageUpload(label, file, onConfirm);
+    } else {
+      onConfirm(file);
+    }
+  };
+
+  const getAdminOrderLocation = (item) => {
+    if (!item) return 'Head Office Counter';
+    if (item.fromCity || item.toCity) {
+      return [item.fromCity, item.toCity].filter(Boolean).join(' → ');
+    }
+    if (item.productId === 'aed' && (item.indiaPaymentCity || item.pickupCity || item.city)) {
+      const aedPts = [item.indiaPaymentCity, item.pickupCity || item.city]
+        .map((v) => String(v || '').trim())
+        .filter(Boolean);
+      if (aedPts.length > 0) return [...new Set(aedPts)].join(' → ');
+    }
+    const tokenParts = String(item.tokenSummary || '')
+      .split('|')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    const tokenCity = tokenParts.length >= 4 ? tokenParts[tokenParts.length - 1] : '';
+    const locs = [
+      item.indiaPaymentCity,
+      item.pickupCity,
+      item.city,
+      item.originToken?.city,
+      item.destinationToken?.city,
+      tokenCity,
+    ]
+      .map((v) => String(v || '').trim())
+      .filter(Boolean);
+    const unique = [...new Set(locs)];
+    return unique.length > 0 ? unique.join(' / ') : 'Head Office Counter';
+  };
   const [adminControlOpen, setAdminControlOpen] = useState(false);
 
   useEffect(() => {
@@ -735,6 +777,7 @@ export function AdminPanel({
                             onOpenPhotoModal({
                               title: `Client Paid Token (${item.id})`,
                               subtitle: `Uploaded by ${item.clientName}`,
+                              location: getAdminOrderLocation(item),
                               fileName: item.paymentReceiptFileName,
                               previewUrl: item.paymentReceiptPreviewUrl,
                             })
@@ -764,7 +807,8 @@ export function AdminPanel({
                               `Uploaded by ${item.clientName}`,
                               item.paymentReceiptFileName || `Paid_Token_${item.id}.png`,
                               item.paymentReceiptPreviewUrl,
-                              showToast
+                              showToast,
+                              getAdminOrderLocation(item)
                             )
                           }
                           className="px-2 py-1 rounded bg-emerald-600 text-white font-bold"
@@ -817,10 +861,11 @@ export function AdminPanel({
                         <input
                           type="file"
                           accept="image/*"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (f) isBuy ? onUploadBuyReceivedPhoto(item.id, f) : onUploadSellReceivedPhoto(item.id, f);
-                          }}
+                          onChange={(e) =>
+                            stageAdminImage(`Admin Token Photo (${item.id})`, e, (f) =>
+                              isBuy ? onUploadBuyReceivedPhoto(item.id, f) : onUploadSellReceivedPhoto(item.id, f)
+                            )
+                          }
                           className="hidden"
                         />
                       </label>
@@ -834,6 +879,7 @@ export function AdminPanel({
                               onOpenPhotoModal({
                                 title: `Uploaded Token Image (${item.id})`,
                                 subtitle: 'Uploaded by Admin Desk',
+                                location: getAdminOrderLocation(item),
                                 fileName: item.adminReceivedTokenPhotoName,
                                 previewUrl: item.adminReceivedTokenPhotoUrl,
                               })
@@ -885,10 +931,11 @@ export function AdminPanel({
                     <input
                       type="file"
                       accept="image/*"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) isBuy ? onCompleteBuyOrder(item.id, f) : onCompleteSellOrder(item.id, f);
-                      }}
+                      onChange={(e) =>
+                        stageAdminImage(`Completed Token Proof (${item.id})`, e, (f) =>
+                          isBuy ? onCompleteBuyOrder(item.id, f) : onCompleteSellOrder(item.id, f)
+                        )
+                      }
                       className="hidden"
                     />
                   </label>
@@ -902,6 +949,7 @@ export function AdminPanel({
                         onOpenPhotoModal({
                           title: `Completed Token Proof (${item.id})`,
                           subtitle: 'AED Settlement Completed',
+                          location: getAdminOrderLocation(item),
                           fileName: item.deliveryScreenshotFileName || `delivery_proof_${item.id}.png`,
                           previewUrl: item.deliveryScreenshotPreviewUrl,
                         })
@@ -917,7 +965,8 @@ export function AdminPanel({
                           'AED Settlement Completed',
                           item.deliveryScreenshotFileName || `delivery_proof_${item.id}.png`,
                           item.deliveryScreenshotPreviewUrl,
-                          showToast
+                          showToast,
+                          getAdminOrderLocation(item)
                         )
                       }
                       className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold text-[11px]"
@@ -2507,6 +2556,7 @@ export function AdminPanel({
                                           onOpenPhotoModal({
                                             title: `Client Paid ${item.fromCity} Token (${item.id})`,
                                             subtitle: `Uploaded by ${item.clientName}`,
+                                            location: getAdminOrderLocation(item),
                                             fileName: item.paymentReceiptFileName,
                                             previewUrl: item.paymentReceiptPreviewUrl,
                                           })
@@ -2536,7 +2586,8 @@ export function AdminPanel({
                                             `Uploaded by ${item.clientName}`,
                                             item.paymentReceiptFileName || `Paid_${item.id}.png`,
                                             item.paymentReceiptPreviewUrl,
-                                            showToast
+                                            showToast,
+                                            getAdminOrderLocation(item)
                                           )
                                         }
                                         className="px-2 py-1 rounded bg-emerald-600 text-white font-bold"
@@ -2587,10 +2638,11 @@ export function AdminPanel({
                                       <input
                                         type="file"
                                         accept="image/*"
-                                        onChange={(e) => {
-                                          const f = e.target.files?.[0];
-                                          if (f) onUploadDomesticReceivedPhoto(item.id, f);
-                                        }}
+                                        onChange={(e) =>
+                                          stageAdminImage(`Uploaded Token Image (${item.id})`, e, (f) =>
+                                            onUploadDomesticReceivedPhoto(item.id, f)
+                                          )
+                                        }
                                         className="hidden"
                                       />
                                     </label>
@@ -2604,6 +2656,7 @@ export function AdminPanel({
                                             onOpenPhotoModal({
                                               title: `Uploaded Token Image (${item.id})`,
                                               subtitle: 'Uploaded by Admin Desk',
+                                              location: getAdminOrderLocation(item),
                                               fileName: item.adminReceivedTokenPhotoName,
                                               previewUrl: item.adminReceivedTokenPhotoUrl,
                                             })
@@ -2653,10 +2706,11 @@ export function AdminPanel({
                                   <input
                                     type="file"
                                     accept="image/*"
-                                    onChange={(e) => {
-                                      const f = e.target.files?.[0];
-                                      if (f) onCompleteDomesticTransfer(item.id, f);
-                                    }}
+                                    onChange={(e) =>
+                                      stageAdminImage(`Delivery Screenshot (${item.id})`, e, (f) =>
+                                        onCompleteDomesticTransfer(item.id, f)
+                                      )
+                                    }
                                     className="hidden"
                                   />
                                 </label>
@@ -2670,6 +2724,7 @@ export function AdminPanel({
                                       onOpenPhotoModal({
                                         title: `Admin Delivery Screenshot (${item.id})`,
                                         subtitle: `${item.fromCity} → ${item.toCity}`,
+                                        location: getAdminOrderLocation(item),
                                         fileName: item.deliveryScreenshotFileName || `delivery_proof_${item.id}.png`,
                                         previewUrl: item.deliveryScreenshotPreviewUrl,
                                       })
@@ -2685,7 +2740,8 @@ export function AdminPanel({
                                         `${item.fromCity} → ${item.toCity}`,
                                         item.deliveryScreenshotFileName || `delivery_proof_${item.id}.png`,
                                         item.deliveryScreenshotPreviewUrl,
-                                        showToast
+                                        showToast,
+                                        getAdminOrderLocation(item)
                                       )
                                     }
                                     className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold text-[11px]"
@@ -2799,6 +2855,7 @@ export function AdminPanel({
                               onOpenPhotoModal({
                                 title: `Client Paid Token Receipt (${ord.id})`,
                                 subtitle: `Uploaded by ${ord.clientName}`,
+                                location: getAdminOrderLocation(ord),
                                 fileName: ord.paymentReceiptFileName || 'receipt.jpg',
                                 previewUrl: ord.paymentReceiptPreviewUrl,
                               })
@@ -2828,7 +2885,8 @@ export function AdminPanel({
                                 `Uploaded by ${ord.clientName}`,
                                 ord.paymentReceiptFileName || `Receipt_${ord.id}.png`,
                                 ord.paymentReceiptPreviewUrl,
-                                showToast
+                                showToast,
+                                getAdminOrderLocation(ord)
                               )
                             }
                             className="px-2.5 py-0.5 rounded bg-emerald-600 text-white font-bold text-[11px]"
@@ -2859,6 +2917,7 @@ export function AdminPanel({
                                 onOpenPhotoModal({
                                   title: `Client USDT QR Scanner (${ord.id})`,
                                   subtitle: `Wallet: ${ord.enteredWalletAddress}`,
+                                  location: getAdminOrderLocation(ord),
                                   fileName: ord.scannerFileName || 'wallet_qr.png',
                                   previewUrl: ord.scannerPreviewUrl,
                                 })
@@ -2882,7 +2941,8 @@ export function AdminPanel({
                                   `Client: ${ord.clientName} • Wallet: ${ord.enteredWalletAddress}`,
                                   ord.scannerFileName || 'usdt_qr_scanner.png',
                                   ord.scannerPreviewUrl,
-                                  showToast
+                                  showToast,
+                                  getAdminOrderLocation(ord)
                                 )
                               }
                               className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px]"
@@ -2901,6 +2961,7 @@ export function AdminPanel({
                               onOpenPhotoModal({
                                 title: `Client USDT QR Scanner (${ord.id})`,
                                 subtitle: `Wallet: ${ord.enteredWalletAddress}`,
+                                location: getAdminOrderLocation(ord),
                                 fileName: ord.scannerFileName || 'wallet_qr.png',
                                 previewUrl: ord.scannerPreviewUrl,
                               })
@@ -2931,10 +2992,11 @@ export function AdminPanel({
                         <input
                           type="file"
                           accept="image/*"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (f) onCompleteBuyOrder(ord.id, f);
-                          }}
+                          onChange={(e) =>
+                            stageAdminImage(`Delivery Screenshot (${ord.id})`, e, (f) =>
+                              onCompleteBuyOrder(ord.id, f)
+                            )
+                          }
                           className="hidden"
                         />
                       </label>
@@ -2955,6 +3017,7 @@ export function AdminPanel({
                           onOpenPhotoModal({
                             title: `Admin Delivery Screenshot (${ord.id})`,
                             subtitle: `Goods Delivered to ${ord.enteredWalletAddress}`,
+                            location: getAdminOrderLocation(ord),
                             fileName: ord.deliveryScreenshotFileName || `delivery_proof_${ord.id}.png`,
                             previewUrl: ord.deliveryScreenshotPreviewUrl,
                           })

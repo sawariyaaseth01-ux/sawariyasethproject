@@ -85,7 +85,12 @@ export function PhotoViewerModal({ modal, onClose, showToast }) {
             <div className="py-12 text-gold-300 font-mono">🖼️ Attached Image File: {modal.fileName}</div>
           )}
         </div>
-        <div className="text-[11px] text-slate-600 font-mono truncate">File: {modal.fileName}</div>
+        <div className="space-y-0.5 text-[11px] text-slate-600 font-mono">
+          {modal.location && (
+            <div className="text-navy-900 font-bold truncate">Location: {modal.location}</div>
+          )}
+          <div className="truncate">File: {modal.fileName}</div>
+        </div>
         <div className="flex flex-wrap gap-2">
           <button
             onClick={() =>
@@ -97,11 +102,201 @@ export function PhotoViewerModal({ modal, onClose, showToast }) {
           </button>
           <button
             onClick={() =>
-              shareTokenOrProofViaWhatsApp(modal.title, modal.subtitle, modal.fileName, modal.previewUrl, showToast)
+              shareTokenOrProofViaWhatsApp(
+                modal.title,
+                modal.subtitle,
+                modal.fileName,
+                modal.previewUrl,
+                showToast,
+                modal.location || ''
+              )
             }
             className="flex-1 py-2 rounded-xl bg-emerald-600 text-white font-bold"
           >
             📲 Share via WhatsApp
+          </button>
+        </div>
+      </div>
+    </ModalShell>
+  );
+}
+
+export function ImageReviewModal({ modal, onClose, showToast }) {
+  const [activeFile, setActiveFile] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState('');
+  const [fullView, setFullView] = useState(false);
+  const [editMode, setEditMode] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    setActiveFile(modal?.file || null);
+    setFullView(false);
+    setEditMode(false);
+    setSubmitting(false);
+  }, [modal]);
+
+  useEffect(() => {
+    if (!activeFile) {
+      setPreviewUrl('');
+      return;
+    }
+    const url = URL.createObjectURL(activeFile);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [activeFile]);
+
+  if (!modal || !activeFile) return null;
+
+  const rotateImage = () => {
+    if (!previewUrl) return;
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.height;
+      canvas.height = img.width;
+      const ctx = canvas.getContext('2d');
+      ctx.translate(canvas.width / 2, canvas.height / 2);
+      ctx.rotate(Math.PI / 2);
+      ctx.drawImage(img, -img.width / 2, -img.height / 2);
+      const mime = activeFile.type && activeFile.type.startsWith('image/') ? activeFile.type : 'image/png';
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) return;
+          const nextFile = new File([blob], activeFile.name || 'edited-image.png', { type: mime });
+          setActiveFile(nextFile);
+          showToast && showToast('↻ Image rotated 90°.', 'info');
+        },
+        mime,
+        0.92
+      );
+    };
+    img.src = previewUrl;
+  };
+
+  const replaceWithFile = (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (f) {
+      setActiveFile(f);
+      setEditMode(false);
+      showToast && showToast(`🖼️ Replaced image with ${f.name}`, 'info');
+    }
+  };
+
+  const handleSubmit = async () => {
+    if (!activeFile || submitting) return;
+    setSubmitting(true);
+    try {
+      await modal.onConfirm(activeFile);
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <ModalShell open={Boolean(modal)} onClose={() => !submitting && onClose()}>
+      <div className="space-y-3 text-xs">
+        <div className="flex justify-between items-center border-b pb-2">
+          <div className="min-w-0">
+            <h3 className="font-bold text-navy-900 text-sm truncate">
+              🖼️ Confirm Image Upload — {modal.label || 'Selected Image'}
+            </h3>
+            <div className="text-[11px] text-slate-500 font-mono truncate">
+              {activeFile.name} ({Math.max(1, Math.round(activeFile.size / 1024))} KB)
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={onClose}
+            className="text-slate-400 hover:text-slate-700 font-bold text-base px-1"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div
+          className={`p-3 rounded-xl bg-slate-900 text-center transition-all ${
+            fullView ? 'max-h-[70vh] overflow-auto' : ''
+          }`}
+        >
+          {previewUrl ? (
+            <img
+              src={previewUrl}
+              alt={activeFile.name}
+              className={`mx-auto rounded-lg border border-gold-400 object-contain ${
+                fullView ? 'max-h-[65vh] w-auto' : 'max-h-60'
+              }`}
+            />
+          ) : (
+            <div className="py-10 text-gold-300 font-mono">Loading preview...</div>
+          )}
+        </div>
+
+        {editMode && (
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
+            <div className="font-bold text-navy-900">
+              ✏️ Edit Selected Image (Swap wrong file or rotate):
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <label className="px-3 py-1.5 rounded-lg bg-navy-900 text-gold-300 font-bold cursor-pointer">
+                📁 Choose Different Image
+                <input type="file" accept="image/*" onChange={replaceWithFile} className="hidden" />
+              </label>
+              <label className="px-3 py-1.5 rounded-lg bg-white border border-navy-800 text-navy-900 font-bold cursor-pointer">
+                📷 Retake Photo
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={replaceWithFile}
+                  className="hidden"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={rotateImage}
+                className="px-3 py-1.5 rounded-lg bg-amber-200 hover:bg-amber-300 text-amber-950 font-bold"
+              >
+                ↻ Rotate 90°
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-3 gap-2 pt-1">
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => setFullView((v) => !v)}
+            className={`py-2.5 rounded-xl font-extrabold border transition ${
+              fullView
+                ? 'bg-navy-900 text-gold-300 border-gold-500'
+                : 'bg-slate-100 hover:bg-slate-200 text-navy-900 border-slate-300'
+            }`}
+          >
+            {fullView ? '👁️ EXIT VIEW' : '👁️ VIEW'}
+          </button>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => setEditMode((e) => !e)}
+            className={`py-2.5 rounded-xl font-extrabold border transition ${
+              editMode
+                ? 'bg-amber-500 text-navy-950 border-amber-600'
+                : 'bg-amber-100 hover:bg-amber-200 text-amber-950 border-amber-300'
+            }`}
+          >
+            ✏️ EDIT
+          </button>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={handleSubmit}
+            className="py-2.5 rounded-xl gold-gradient text-navy-950 font-extrabold shadow hover:opacity-95 disabled:opacity-60"
+          >
+            {submitting ? '⏳ Uploading...' : '✅ SUBMIT'}
           </button>
         </div>
       </div>

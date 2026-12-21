@@ -110,8 +110,13 @@ export function shareTokenTextViaWhatsApp(text, label = 'Token Details', showToa
   window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
 }
 
-export async function shareTokenOrProofViaWhatsApp(title, subtitle, fileName, previewUrl, showToast) {
-  const shareText = `S$TT — ${title}\n${subtitle}\nFile: ${fileName}`;
+export async function shareTokenOrProofViaWhatsApp(title, subtitle, fileName, previewUrl, showToast, location = '') {
+  const lines = [`S$TT — ${title}`, subtitle];
+  if (location && String(location).trim()) {
+    lines.push(`Location: ${String(location).trim()}`);
+  }
+  lines.push(`File: ${fileName}`);
+  const shareText = lines.join('\n');
   try {
     let blob = null;
     if (previewUrl) {
