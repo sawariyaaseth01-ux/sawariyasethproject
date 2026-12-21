@@ -1678,33 +1678,29 @@ export function ClientPortal({
         {/* Main Center Workspace */}
         <div className={`flex-1 ${isMobile ? 'min-h-0 p-3.5 pb-4 overflow-y-auto' : 'p-4 overflow-y-auto'}`}>
           <div className="max-w-4xl mx-auto w-full space-y-4">
-            {(activeView === 'home' || activeView === 'all-products') && (
+            {activeView === 'all-products' && (
               <div className="space-y-4">
-                {activeView === 'home' && pinnedCenterHtml}
-                {(activeView === 'all-products' || starredProductIds.length === 0) && (
-                  <>
-                    <div className="bg-navy-900 text-white rounded-2xl border border-gold-500/40 p-4 flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <h2 className="text-base sm:text-lg font-bold text-gold-300">
-                          All Live Products & Rates ({liveProducts.length})
-                        </h2>
-                        <p className="text-xs text-slate-300">
-                          Tap the <strong>★ Star</strong> icon on any product to keep its rates visible on your center screen.
-                        </p>
-                      </div>
-                      {platformStatus.isEffectivelyLive ? (
-                        <span className="px-3 py-1 rounded-full bg-emerald-950 border border-emerald-500/50 text-emerald-300 text-xs font-bold">
-                          ● Live Board
-                        </span>
-                      ) : (
-                        <span className="px-3 py-1 rounded-full bg-rose-950 border border-rose-500/50 text-rose-300 text-xs font-bold">
-                          ⛔ Suspended (After Hours)
-                        </span>
-                      )}
-                    </div>
-                    {liveProducts.map((p) => renderSingleProductWorkspace(p, true))}
-                  </>
-                )}
+                {pinnedCenterHtml}
+                <div className="bg-navy-900 text-white rounded-2xl border border-gold-500/40 p-4 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base sm:text-lg font-bold text-gold-300">
+                      All Live Products & Rates ({liveProducts.length})
+                    </h2>
+                    <p className="text-xs text-slate-300">
+                      Tap the <strong>★ Star</strong> icon on any product to keep its rates visible on your center screen.
+                    </p>
+                  </div>
+                  {platformStatus.isEffectivelyLive ? (
+                    <span className="px-3 py-1 rounded-full bg-emerald-950 border border-emerald-500/50 text-emerald-300 text-xs font-bold">
+                      ● Live Board
+                    </span>
+                  ) : (
+                    <span className="px-3 py-1 rounded-full bg-rose-950 border border-rose-500/50 text-rose-300 text-xs font-bold">
+                      ⛔ Suspended (After Hours)
+                    </span>
+                  )}
+                </div>
+                {liveProducts.map((p) => renderSingleProductWorkspace(p, true))}
               </div>
             )}
 
