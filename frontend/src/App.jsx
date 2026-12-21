@@ -30,6 +30,11 @@ export default function App() {
   const [mobileAppLocked, setMobileAppLocked] = useState(false);
   const [busyCount, setBusyCount] = useState(0);
   const busyRef = useRef(0);
+  // Mirrors of role / lock state so refreshNow() stays stable across renders.
+  const roleRef = useRef('');
+  const mobileAppLockedRef = useRef(false);
+  roleRef.current = role;
+  mobileAppLockedRef.current = mobileAppLocked;
 
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 || window.location.pathname === '/mobile' : false
@@ -373,14 +378,37 @@ export default function App() {
     init();
   }, [refreshData]);
 
+  // Live sync: poll while the tab is in the foreground, and refresh the moment the
+  // user comes back to the app instead of making them wait for the next tick.
+  const refreshNow = useCallback(() => {
+    if (!roleRef.current || mobileAppLockedRef.current) return;
+    refreshData(roleRef.current);
+  }, [refreshData]);
+
   useEffect(() => {
     if (!role) return;
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible' && busyRef.current === 0 && !mobileAppLocked) {
         refreshData(role);
       }
-    }, 15000);
+    }, 5000);
     return () => clearInterval(interval);
+  }, [role, mobileAppLocked, refreshData]);
+
+  useEffect(() => {
+    if (!role) return;
+    const onWake = () => {
+      if (document.visibilityState !== 'visible' || mobileAppLocked) return;
+      refreshData(role);
+    };
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('focus', onWake);
+    window.addEventListener('online', onWake);
+    return () => {
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('focus', onWake);
+      window.removeEventListener('online', onWake);
+    };
   }, [role, mobileAppLocked, refreshData]);
 
   // Section 3.3: Stay logged in; lock with 4-Digit PIN after 1 hour of inactivity
@@ -607,6 +635,7 @@ export default function App() {
           isMobile={isMobileViewport}
           client={clientUser}
           platformStatus={platformStatus}
+          onRefreshNow={refreshNow}
           products={products}
           flyers={flyers}
           starredProductIds={starredProductIds}
@@ -745,6 +774,13 @@ export default function App() {
               (r) => upsertById(setSellOrders, r.order)
             )
           }
+          onConfirmSellBankDetails={(sellId) =>
+            wrapAction(
+              () => api.confirmSellBankDetails(sellId),
+              '✅ Bank account confirmed! Admin will transfer the payment.',
+              (r) => upsertById(setSellOrders, r.order)
+            )
+          }
           onAgreeSellOrder={(sellId) =>
             wrapAction(
               () => api.agreeSellOrder(sellId),
@@ -843,6 +879,7 @@ export default function App() {
       ) : (
         <AdminPanel
           platformStatus={platformStatus}
+          onRefreshNow={refreshNow}
           products={products}
           buyOrders={buyOrders}
           sellOrders={sellOrders}
@@ -1057,6 +1094,13 @@ export default function App() {
             wrapAction(
               () => api.adminUpdateSellDestToken(id, tok),
               `✅ Updated token details sent to Client for ${id}!`,
+              (r) => upsertById(setSellOrders, r.order)
+            )
+          }
+          onSendSellBankDetails={(id) =>
+            wrapAction(
+              () => api.adminSendSellBankDetails(id),
+              '🏦 Bank details sent to client for confirmation!',
               (r) => upsertById(setSellOrders, r.order)
             )
           }

@@ -628,6 +628,268 @@ class TestSSTWBackend(unittest.TestCase):
             on_again = self.client.post("/api/admin/platform/go-offline", headers=ah)
             self.assertFalse(on_again.json()["systemOffline"])
 
+    def test_sell_payout_city_cash_and_bank_upi_options(self):
+        """Two separate payout boxes on the SELL screen: city cash, or bank account / UPI."""
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from app.utils import ttl_invalidate
+        ttl_invalidate()
+
+        self.store["platform_settings"] = [
+            {
+                "id": 1,
+                "working_hours_start": "00:00",
+                "working_hours_end": "23:59",
+                "working_days": [0, 1, 2, 3, 4, 5, 6],
+                "admin_after_hours_override": True,
+                "supported_indian_cities": ["Jaipur", "Delhi"],
+            }
+        ]
+        self.store["products"] = [
+            {
+                "id": "aed",
+                "name": "AED (DHIRAM)",
+                "short_name": "AED (DHIRAM)",
+                "is_live": True,
+                "buy_enabled": True,
+                "sell_enabled": True,
+                "buy_suspended": False,
+                "sell_suspended": False,
+                "selling_out_of_stock": False,
+                "purchasing_out_of_stock": False,
+                "base_buy_rate": 27.10,
+                "base_sell_rate": 26.70,
+                "sort_order": 1,
+            }
+        ]
+        self.store["product_slabs"] = [
+            {"id": "ass1", "product_id": "aed", "side": "sell", "label": "SLAB 1", "min_qty": 1000, "max_qty": 50000, "range_text": "1,000 - 50,000", "offset_value": 0.0, "sort_order": 1},
+        ]
+        self.store["clients"][0]["first_login_completed"] = True
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.now_ist", return_value=datetime(2026, 12, 21, 14, 0, tzinfo=ZoneInfo("Asia/Kolkata"))),
+        ):
+            cli = self.client.post("/api/auth/client/pin-login", json={"pin": "2580"}).json()
+            ch = {"Authorization": f"Bearer {cli['access_token']}"}
+            base = {"product_id": "aed", "slab_id": "ass1", "quantity": 5000}
+
+            # --- Option Box 1: cash payment in an Indian city ---------------
+            cash = self.client.post(
+                "/api/client/sell-orders",
+                headers=ch,
+                json={**base, "settlement_mode": "Cash in India", "city": "Delhi",
+                      "city_payout_note": "Karol Bagh, after 4 PM"},
+            )
+            self.assertEqual(cash.status_code, 200)
+            cash_order = cash.json()["order"]
+            self.assertEqual(cash_order["city"], "Delhi")
+            self.assertEqual(cash_order["cityPayoutNote"], "Karol Bagh, after 4 PM")
+            # Cash settlement must not carry any bank destination
+            self.assertEqual(cash_order["bankAccountNumber"], "")
+            self.assertEqual(cash_order["upiDetails"], "")
+
+            # Unsupported city is still rejected
+            bad_city = self.client.post(
+                "/api/client/sell-orders",
+                headers=ch,
+                json={**base, "settlement_mode": "Cash in India", "city": "Kochi"},
+            )
+            self.assertEqual(bad_city.status_code, 400)
+
+            # --- Option Box 2: bank account / UPI ---------------------------
+            bank_payload = {
+                **base,
+                "settlement_mode": "Bank / UPI Transfer",
+                "upi_details": "rameshwar@okhdfcbank",
+                "account_holder_name": "Rameshwar Sharma",
+                "bank_account_number": "50100123456789",
+                "confirm_bank_account_number": "50100123456789",
+                "bank_ifsc": "hdfc0001234",
+                "bank_name": "HDFC Bank",
+                "bank_branch": "Karol Bagh",
+            }
+            bank = self.client.post("/api/client/sell-orders", headers=ch, json=bank_payload)
+            self.assertEqual(bank.status_code, 200)
+            bank_order = bank.json()["order"]
+            self.assertEqual(bank_order["city"], "Bank/UPI")
+            self.assertEqual(bank_order["accountHolderName"], "Rameshwar Sharma")
+            self.assertEqual(bank_order["bankAccountNumber"], "50100123456789")
+            self.assertEqual(bank_order["bankIfsc"], "HDFC0001234")  # normalised to upper case
+            self.assertEqual(bank_order["bankName"], "HDFC Bank")
+            self.assertEqual(bank_order["bankBranch"], "Karol Bagh")
+            self.assertEqual(bank_order["upiDetails"], "rameshwar@okhdfcbank")
+
+            # UPI alone is enough
+            upi_only = self.client.post(
+                "/api/client/sell-orders",
+                headers=ch,
+                json={**base, "settlement_mode": "Bank / UPI Transfer", "upi_details": "9828144556@upi"},
+            )
+            self.assertEqual(upi_only.status_code, 200)
+            self.assertEqual(upi_only.json()["order"]["upiDetails"], "9828144556@upi")
+
+            # Neither UPI nor bank details -> rejected
+            empty = self.client.post(
+                "/api/client/sell-orders",
+                headers=ch,
+                json={**base, "settlement_mode": "Bank / UPI Transfer"},
+            )
+            self.assertEqual(empty.status_code, 400)
+
+            # Mismatched confirm account number -> rejected
+            mismatch = self.client.post(
+                "/api/client/sell-orders",
+                headers=ch,
+                json={**bank_payload, "confirm_bank_account_number": "50100999999999"},
+            )
+            self.assertEqual(mismatch.status_code, 400)
+            self.assertIn("Confirm Bank Account Number", mismatch.json()["detail"])
+
+            # Malformed IFSC -> rejected
+            bad_ifsc = self.client.post(
+                "/api/client/sell-orders",
+                headers=ch,
+                json={**bank_payload, "bank_ifsc": "HDFC123"},
+            )
+            self.assertEqual(bad_ifsc.status_code, 400)
+            self.assertIn("IFSC", bad_ifsc.json()["detail"])
+
+            # Missing account holder name -> rejected
+            no_holder = self.client.post(
+                "/api/client/sell-orders",
+                headers=ch,
+                json={**bank_payload, "account_holder_name": "   "},
+            )
+            self.assertEqual(no_holder.status_code, 400)
+
+    def test_bank_payout_send_details_confirm_and_auto_complete(self):
+        """Bank payout: Send to Customer -> client confirms -> receipt upload completes."""
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from app.utils import ttl_invalidate
+        ttl_invalidate()
+
+        self.store["platform_settings"] = [
+            {
+                "id": 1,
+                "working_hours_start": "00:00",
+                "working_hours_end": "23:59",
+                "working_days": [0, 1, 2, 3, 4, 5, 6],
+                "admin_after_hours_override": True,
+                "supported_indian_cities": ["Jaipur", "Delhi"],
+            }
+        ]
+        self.store["products"] = [
+            {
+                "id": "aed", "name": "AED (DHIRAM)", "short_name": "AED (DHIRAM)",
+                "is_live": True, "buy_enabled": True, "sell_enabled": True,
+                "buy_suspended": False, "sell_suspended": False,
+                "selling_out_of_stock": False, "purchasing_out_of_stock": False,
+                "base_buy_rate": 27.10, "base_sell_rate": 26.70, "sort_order": 1,
+            }
+        ]
+        self.store["product_slabs"] = [
+            {"id": "ass1", "product_id": "aed", "side": "sell", "label": "SLAB 1", "min_qty": 1000,
+             "max_qty": 50000, "range_text": "1,000 - 50,000", "offset_value": 0.0, "sort_order": 1},
+        ]
+        self.store["clients"][0]["first_login_completed"] = True
+
+        async def fake_upload(file, prefix):
+            return (file.filename or "receipt.png", f"https://example.test/{prefix}/receipt.png")
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.upload_file_to_storage", side_effect=fake_upload),
+            patch("app.utils.now_ist", return_value=datetime(2026, 12, 21, 14, 0, tzinfo=ZoneInfo("Asia/Kolkata"))),
+        ):
+            adm = self.client.post("/api/auth/admin/login", json={"username": "admin", "password": "Admin@123"}).json()
+            ah = {"Authorization": f"Bearer {adm['access_token']}"}
+            cli = self.client.post("/api/auth/client/pin-login", json={"pin": "2580"}).json()
+            ch = {"Authorization": f"Bearer {cli['access_token']}"}
+
+            bank_order = self.client.post(
+                "/api/client/sell-orders",
+                headers=ch,
+                json={
+                    "product_id": "aed", "slab_id": "ass1", "quantity": 5000,
+                    "settlement_mode": "Bank / UPI Transfer",
+                    "account_holder_name": "Rameshwar Sharma",
+                    "bank_account_number": "50100123456789",
+                    "confirm_bank_account_number": "50100123456789",
+                    "bank_ifsc": "HDFC0001234",
+                    "bank_name": "HDFC Bank",
+                },
+            ).json()["order"]
+            sid = bank_order["id"]
+            self.assertFalse(bank_order["bankDetailsSentToClient"])
+            self.assertFalse(bank_order["bankDetailsConfirmedByClient"])
+
+            # Cannot send details before the DXB token payment is confirmed
+            too_early = self.client.post(f"/api/admin/sell-orders/{sid}/send-bank-details", headers=ah)
+            self.assertEqual(too_early.status_code, 400)
+
+            # Client cannot confirm before Admin sends
+            early_confirm = self.client.post(f"/api/client/sell-orders/{sid}/confirm-bank-details", headers=ch)
+            self.assertEqual(early_confirm.status_code, 400)
+
+            # DXB token payment confirmed -> Admin sends the bank details back
+            self.client.post(f"/api/admin/sell-orders/{sid}/confirm-receipt", headers=ah)
+            sent = self.client.post(f"/api/admin/sell-orders/{sid}/send-bank-details", headers=ah)
+            self.assertEqual(sent.status_code, 200)
+            sent_order = sent.json()["order"]
+            self.assertTrue(sent_order["bankDetailsSentToClient"])
+            self.assertFalse(sent_order["bankDetailsConfirmedByClient"])
+            self.assertTrue(
+                any("Please confirm and check your details." in m.get("text", "")
+                    for m in sent_order["aedConversation"])
+            )
+
+            # Client confirms the payout account
+            confirmed = self.client.post(f"/api/client/sell-orders/{sid}/confirm-bank-details", headers=ch)
+            self.assertEqual(confirmed.status_code, 200)
+            confirmed_order = confirmed.json()["order"]
+            self.assertTrue(confirmed_order["bankDetailsConfirmedByClient"])
+            confirm_msg = [m for m in confirmed_order["aedConversation"] if m.get("sender") == "Client"][-1]
+            self.assertIn("OK, Make Payment in This Account", confirm_msg["text"])
+            # The confirmation message masks the account number
+            self.assertIn("****6789", confirm_msg["text"])
+            self.assertNotIn("50100123456789", confirm_msg["text"])
+
+            # Receipt upload moves the order straight to Completed
+            receipt = self.client.post(
+                f"/api/admin/sell-orders/{sid}/complete",
+                headers=ah,
+                files={"file": ("bank_receipt.png", b"img-bytes", "image/png")},
+            )
+            self.assertEqual(receipt.status_code, 200)
+            done = receipt.json()["order"]
+            self.assertEqual(done["status"], "Completed Purchase")
+            self.assertTrue(done["deliveryScreenshotUploaded"])
+
+            # A cash-in-city order must not use the bank handshake at all
+            cash = self.client.post(
+                "/api/client/sell-orders",
+                headers=ch,
+                json={"product_id": "aed", "slab_id": "ass1", "quantity": 5000,
+                      "settlement_mode": "Cash in India", "city": "Delhi"},
+            ).json()["order"]
+            self.client.post(f"/api/admin/sell-orders/{cash['id']}/confirm-receipt", headers=ah)
+            cash_send = self.client.post(f"/api/admin/sell-orders/{cash['id']}/send-bank-details", headers=ah)
+            self.assertEqual(cash_send.status_code, 400)
+            self.assertIn("cash-in-city", cash_send.json()["detail"])
+
     def test_service_charge_confirmation_and_token_amount_inclusion(self):
         from datetime import datetime
         from zoneinfo import ZoneInfo

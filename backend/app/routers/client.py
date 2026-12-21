@@ -658,6 +658,13 @@ def create_sell_order(body: SellOrderCreateRequest, client: dict = Depends(get_c
         raise HTTPException(status_code=400, detail="Please enter a quantity matching the selected SELL Slab.")
 
     city = body.city.strip()
+    upi_details = body.upi_details.strip()
+    account_holder_name = body.account_holder_name.strip()
+    bank_account_number = body.bank_account_number.strip()
+    bank_ifsc = body.bank_ifsc.strip().upper()
+    bank_name = body.bank_name.strip()
+    bank_branch = body.bank_branch.strip()
+
     if body.settlement_mode == "Cash in India":
         supported = [c.lower() for c in status_info.get("supportedIndianCities", [])]
         if city.lower() not in supported:
@@ -665,6 +672,37 @@ def create_sell_order(body: SellOrderCreateRequest, client: dict = Depends(get_c
                 status_code=400,
                 detail=f'Sorry! "{city or "This city"}" is not in our supported India cash list. DXB token cannot be generated. Please contact helpline first.',
             )
+        # Cash settlement carries no bank destination.
+        upi_details = account_holder_name = bank_account_number = ""
+        bank_ifsc = bank_name = bank_branch = ""
+    else:
+        has_bank = bool(bank_account_number)
+        if not has_bank and not upi_details:
+            raise HTTPException(
+                status_code=400,
+                detail="Please provide your UPI details or your full bank account details to receive the payment.",
+            )
+        if has_bank:
+            confirm_account = body.confirm_bank_account_number.strip()
+            if confirm_account and confirm_account != bank_account_number:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Bank Account Number and Confirm Bank Account Number do not match.",
+                )
+            if not re.fullmatch(r"\d{6,20}", bank_account_number):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Bank Account Number must be 6 to 20 digits.",
+                )
+            if not account_holder_name:
+                raise HTTPException(status_code=400, detail="Please enter the Account Holder Name.")
+            if not re.fullmatch(r"[A-Z]{4}0[A-Z0-9]{6}", bank_ifsc):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Please enter a valid 11-character IFSC Code (e.g. SBIN0001234).",
+                )
+            if not bank_name:
+                raise HTTPException(status_code=400, detail="Please enter the Bank Name.")
 
     rate = round(float(prod["base_sell_rate"]) + float(slab["offset_value"]), 2)
     total_inr = round(body.quantity * rate, 2)
@@ -683,6 +721,13 @@ def create_sell_order(body: SellOrderCreateRequest, client: dict = Depends(get_c
         "settlement_mode": body.settlement_mode,
         "city": city or "Bank/UPI",
         "inr_token_details": body.inr_token_details.strip() or "Will submit 7-field receiving token after Admin reply",
+        "upi_details": upi_details,
+        "account_holder_name": account_holder_name,
+        "bank_account_number": bank_account_number,
+        "bank_ifsc": bank_ifsc,
+        "bank_name": bank_name,
+        "bank_branch": bank_branch,
+        "city_payout_note": body.city_payout_note.strip(),
         "dxb_token_issued": "Pending Admin Reply",
         "unread_by_admin": True,
         "status": "Pending Purchase",
@@ -700,7 +745,10 @@ def create_sell_order(body: SellOrderCreateRequest, client: dict = Depends(get_c
         ref_id=sell_id,
         target_view="aed-purchase" if prod["id"] == "aed" else "usdt-purchase",
         title=f"💱 New {prod['name']} SELL Request ({sell_id})",
-        message=f"{client['username']} submitted a SELL order for {body.quantity:g} ({body.settlement_mode}).",
+        message=(
+            f"{client['username']} submitted a SELL order for {body.quantity:g} "
+            f"({body.settlement_mode}{f' — {city}' if city else ''}). Open the order to see the payout destination."
+        ),
     )
     return {"order": serialize_sell_order(inserted)}
 
@@ -734,6 +782,47 @@ def reply_sell_order(sell_id: str, body: TextMessageRequest, client: dict = Depe
         target_view="aed-purchase" if row.get("product_id") == "aed" else "usdt-purchase",
         title=f"💬 Client Message on {sell_id}",
         message=f"{client['username']}: {body.text.strip()[:120]}",
+    )
+    return {"order": serialize_sell_order(updated)}
+
+
+@router.post("/sell-orders/{sell_id}/confirm-bank-details")
+def confirm_sell_bank_details(sell_id: str, client: dict = Depends(get_current_client)):
+    """Client ticks off their own bank details so Admin can transfer the payment."""
+    sb = get_supabase()
+    row = _get_client_sell_order(sb, sell_id, client["id"])
+    if not row.get("bank_details_sent_to_client"):
+        raise HTTPException(
+            status_code=400,
+            detail="Admin has not sent your bank details for confirmation yet.",
+        )
+
+    account = row.get("bank_account_number") or ""
+    masked = f"****{account[-4:]}" if len(account) >= 4 else (account or row.get("upi_details") or "")
+    convo = list(row.get("aed_conversation") or [])
+    convo.append({
+        "sender": "Client",
+        "text": f"OK, Make Payment in This Account ({masked}). Details checked and confirmed.",
+        "stage": "post_token",
+        "at": format_ist_short_time(),
+    })
+    updated = sb.table("sell_orders").update({
+        "bank_details_confirmed_by_client": True,
+        "aed_conversation": convo,
+        "unread_by_admin": True,
+    }).eq("id", sell_id).execute().data[0]
+    bump_order_unread(sell_id)
+    record_activity_notification(
+        sb,
+        target_role="admin",
+        client_id=client["id"],
+        client_name=client["username"],
+        event_type="accepted",
+        category="sell",
+        ref_id=sell_id,
+        target_view="aed-purchase" if row.get("product_id") == "aed" else "usdt-purchase",
+        title=f"\U0001F3E6 Bank Details Confirmed ({sell_id})",
+        message=f"{client['username']} confirmed the payout account on {sell_id}. Transfer and upload the receipt.",
     )
     return {"order": serialize_sell_order(updated)}
 

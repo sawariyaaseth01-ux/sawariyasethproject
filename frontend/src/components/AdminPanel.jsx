@@ -21,6 +21,7 @@ import { RateHistoryTable } from './RateHistoryTable';
 
 export function AdminPanel({
   platformStatus,
+  onRefreshNow,
   products,
   buyOrders,
   sellOrders,
@@ -58,6 +59,7 @@ export function AdminPanel({
   onIssueSellToken,
   onUpdateSellDestToken,
   onConfirmSellReceipt,
+  onSendSellBankDetails,
   onUploadSellReceivedPhoto,
   onIntimateSellOffice,
   onCompleteSellOrder,
@@ -426,7 +428,13 @@ export function AdminPanel({
     </div>
   );
 
-  const renderCompactRowList = (items, emptyText, getMeta, onViewItem) => {
+  const renderCompactRowList = (items, emptyText, getMeta, onViewItemRaw) => {
+    // Opening an order always refetches, so the detail view is never a stale copy
+    // from the previous poll.
+    const onViewItem = (item, rowUnread) => {
+      onViewItemRaw(item, rowUnread);
+      onRefreshNow?.();
+    };
     if (items.length === 0) {
       return (
         <div className="p-6 bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
@@ -442,7 +450,16 @@ export function AdminPanel({
           return (
             <div
               key={item.id}
-              className={`bg-white rounded-xl border px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs transition ${
+              role="button"
+              tabIndex={0}
+              onClick={() => onViewItem(item, rowUnread)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onViewItem(item, rowUnread);
+                }
+              }}
+              className={`bg-white rounded-xl border px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs transition cursor-pointer hover:border-gold-500/60 hover:shadow focus:outline-none focus:ring-2 focus:ring-gold-400 ${
                 rowUnread > 0 ? 'border-rose-300 bg-rose-50/20' : 'border-slate-200'
               }`}
             >
@@ -480,7 +497,10 @@ export function AdminPanel({
                 )}
                 <button
                   type="button"
-                  onClick={() => onViewItem(item, rowUnread)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onViewItem(item, rowUnread);
+                  }}
                   className="px-4 py-1.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold border border-gold-500/30 transition"
                 >
                   View →
@@ -845,6 +865,64 @@ export function AdminPanel({
     showToast(`Pre-filled from Open Token ${openTok.serialNumber}`, 'info');
   };
 
+  // Where the client asked to be paid: city cash, or bank account / UPI.
+  const renderSellPayoutDestination = (item) => {
+    const isBank = (item.settlementMode || '').toLowerCase().includes('bank');
+    const bankRows = [
+      ['UPI Details', item.upiDetails],
+      ['Account Holder Name', item.accountHolderName],
+      ['Bank Account Number', item.bankAccountNumber],
+      ['IFSC Code', item.bankIfsc],
+      ['Bank Name', item.bankName],
+      ['Bank Branch', item.bankBranch],
+    ].filter(([, v]) => Boolean(v));
+
+    return (
+      <div
+        className={`p-3 rounded-xl border space-y-1.5 ${
+          isBank ? 'bg-sky-50 border-sky-300' : 'bg-emerald-50 border-emerald-300'
+        }`}
+      >
+        <div className="font-extrabold text-navy-900 uppercase tracking-wider text-[11px]">
+          {isBank ? '🏦 Client Wants Payment by Bank Account / UPI' : '💵 Client Wants Cash Payment in City'}
+        </div>
+        {isBank ? (
+          bankRows.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
+              {bankRows.map(([label, value]) => (
+                <div key={label} className="flex flex-wrap items-baseline gap-1.5">
+                  <span className="text-slate-600 font-semibold">{label}:</span>
+                  <span className="font-mono font-bold text-navy-900 break-all">{value}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="text-slate-600 italic">
+              No bank/UPI details submitted yet — ask the client in the chat below.
+            </div>
+          )
+        ) : (
+          <>
+            <div className="flex flex-wrap items-baseline gap-1.5">
+              <span className="text-slate-600 font-semibold">Payment City:</span>
+              <span className="font-bold text-navy-900">{item.city || '-'}</span>
+            </div>
+            {item.cityPayoutNote && (
+              <div className="flex flex-wrap items-baseline gap-1.5">
+                <span className="text-slate-600 font-semibold">Client Note:</span>
+                <span className="text-navy-900">{item.cityPayoutNote}</span>
+              </div>
+            )}
+          </>
+        )}
+        <div className="pt-1 border-t border-black/5 text-[11px] text-slate-600">
+          <strong>Mode:</strong> {item.settlementMode || '-'} • <strong>Receiving Token:</strong>{' '}
+          {item.inrTokenDetails || '-'}
+        </div>
+      </div>
+    );
+  };
+
   const renderAdminAedTwoWayTokenSection = (kind, item) => {
     const isBuy = kind === 'buy';
     const key = `${kind}-${item.id}`;
@@ -858,6 +936,10 @@ export function AdminPanel({
     const tokDraft = getTokenDraft(key, item, isBuy);
     const { preToken: preConvo, postToken: postConvo } = splitConversationStages(item.aedConversation);
     const chargeCalc = getChargesTotalBreakdown(item.charges, isBuy ? item.totalAmount : item.totalInr);
+
+    // Bank payout replaces the second (cash) token with a details-confirmation handshake.
+    const isBankPayout = !isBuy && (item.settlementMode || '').toLowerCase().includes('bank');
+    const bankConfirmed = Boolean(item.bankDetailsConfirmedByClient);
 
     return (
       <div className="space-y-2.5 pt-1">
@@ -1237,6 +1319,51 @@ export function AdminPanel({
                 )}
               </div>
 
+              {isBankPayout ? (
+                <div className="p-3 rounded-xl bg-sky-50 border border-sky-300 space-y-2">
+                  <div className="font-bold text-navy-900">
+                    🏦 Bank Payout — Confirm Details Instead of Cash Token
+                  </div>
+                  {!item.paymentConfirmedByAdmin ? (
+                    <div className="text-slate-500">
+                      ⏳ Confirm the client's DXB token payment above first.
+                    </div>
+                  ) : !item.bankDetailsSentToClient ? (
+                    <>
+                      <div className="text-[11px] text-slate-700 leading-relaxed">
+                        No second cash token is needed. Send the client's own bank details back to them
+                        with the message <strong>"Please confirm and check your details."</strong>
+                      </div>
+                      <div className="p-2.5 rounded-lg bg-white border border-sky-200 space-y-0.5 font-mono text-[11px]">
+                        {item.upiDetails && <div>UPI: {item.upiDetails}</div>}
+                        {item.accountHolderName && <div>Name: {item.accountHolderName}</div>}
+                        {item.bankAccountNumber && <div>A/c: {item.bankAccountNumber}</div>}
+                        {item.bankIfsc && <div>IFSC: {item.bankIfsc}</div>}
+                        {item.bankName && <div>Bank: {item.bankName}</div>}
+                        {item.bankBranch && <div>Branch: {item.bankBranch}</div>}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onSendSellBankDetails?.(item.id)}
+                        className="w-full py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold transition"
+                      >
+                        📤 Send to Customer
+                      </button>
+                    </>
+                  ) : !bankConfirmed ? (
+                    <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-bold">
+                      ⏳ Sent — waiting for the client to confirm the account.
+                    </div>
+                  ) : (
+                    <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-900 font-bold">
+                      ✅ Client confirmed: "OK, Make Payment in This Account".
+                      <div className="font-normal text-[11px] mt-0.5">
+                        Transfer the amount, then upload the bank payment receipt below to complete.
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
               <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
                 <div className="font-bold text-navy-900">Client Receiving Token ({destLabel}):</div>
                 {item.destinationToken ? (
@@ -1257,6 +1384,7 @@ export function AdminPanel({
                   <div className="text-slate-500">⏳ Client has not submitted receiving token yet.</div>
                 )}
               </div>
+              )}
             </div>
 
             {item.originToken && (
@@ -1288,7 +1416,7 @@ export function AdminPanel({
 
             {item.paymentReceiptUploaded && item.paymentConfirmedByAdmin && (
               <div className="flex flex-wrap items-center gap-2 pt-1">
-                {!item.officeIntimated && !isCompleted && (
+                {!isBankPayout && !item.officeIntimated && !isCompleted && (
                   <button
                     onClick={() => (isBuy ? onIntimateBuyOffice(item.id) : onIntimateSellOffice(item.id))}
                     className="px-3.5 py-1.5 rounded-xl bg-blue-600 text-white font-bold"
@@ -1296,15 +1424,27 @@ export function AdminPanel({
                     📞 Intimate {destLabel} Office to Pay on Token
                   </button>
                 )}
-                {!isCompleted ? (
+                {isBankPayout && !bankConfirmed && !isCompleted ? (
+                  <div className="px-3.5 py-1.5 rounded-xl bg-slate-100 border border-slate-300 text-slate-600 font-bold">
+                    🔒 Waiting for the client to confirm their bank account before the receipt can be uploaded.
+                  </div>
+                ) : !isCompleted ? (
                   <label className="px-3.5 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold cursor-pointer inline-flex items-center gap-1 shadow">
-                    <span>📤 Upload {isBuy ? 'AED' : 'INR'} Token Image &amp; Move to Completed</span>
+                    <span>
+                      {isBankPayout
+                        ? '📤 Upload Bank Payment Receipt & Move to Completed'
+                        : `📤 Upload ${isBuy ? 'AED' : 'INR'} Token Image & Move to Completed`}
+                    </span>
                     <input
                       type="file"
                       accept="image/*"
                       onChange={(e) =>
-                        stageAdminImage(`Completed Token Proof (${item.id})`, e, (f) =>
-                          isBuy ? onCompleteBuyOrder(item.id, f) : onCompleteSellOrder(item.id, f)
+                        stageAdminImage(
+                          isBankPayout
+                            ? `Bank Payment Receipt (${item.id})`
+                            : `Completed Token Proof (${item.id})`,
+                          e,
+                          (f) => (isBuy ? onCompleteBuyOrder(item.id, f) : onCompleteSellOrder(item.id, f))
                         )
                       }
                       className="hidden"
@@ -1608,25 +1748,36 @@ export function AdminPanel({
               const mod = n.targetView || 'update-rates';
               setActiveModule(mod);
               resetSelectedRowViews();
+              // Line the status filter up with the order being opened, so the row is
+              // still reachable from the list after "← Back".
+              const syncFilter = (orders, setFilter) => {
+                const found = orders.find((o) => o.id === n.refId);
+                if (found?.status) setFilter(found.status);
+              };
               if (mod === 'domestic-transfers' && n.refId) {
                 setSelectedDtId(n.refId);
                 onMarkDomesticRead?.(n.refId);
               } else if (mod === 'usdt-sale' && n.refId) {
                 setSelectedUsdtSaleId(n.refId);
+                syncFilter(usdtBuyOrders, setUsdtSaleFilter);
                 onMarkBuyRead?.(n.refId);
               } else if (mod === 'aed-sale' && n.refId) {
                 setSelectedAedSaleId(n.refId);
+                syncFilter(aedBuyOrders, setAedSaleFilter);
                 onMarkBuyRead?.(n.refId);
               } else if (mod === 'usdt-purchase' && n.refId) {
                 setSelectedUsdtPurchaseId(n.refId);
+                syncFilter(usdtSellOrders, setUsdtPurchaseFilter);
                 onMarkSellRead?.(n.refId);
               } else if (mod === 'aed-purchase' && n.refId) {
                 setSelectedAedPurchaseId(n.refId);
+                syncFilter(aedSellOrders, setAedPurchaseFilter);
                 onMarkSellRead?.(n.refId);
               } else if (mod === 'chatbot-logs' && n.refId) {
                 setSelectedChatClientCode(n.refId);
                 onMarkChatRead?.(n.refId);
               }
+              onRefreshNow?.();
             };
             const tagColor = (t) =>
               t === 'accepted'
@@ -3548,9 +3699,7 @@ export function AdminPanel({
                     </div>
                     <span className="font-bold text-emerald-700">{formatINR(item.totalInr)}</span>
                   </div>
-                  <div>
-                    <strong>Settlement:</strong> {item.settlementMode} ({item.city}) • {item.inrTokenDetails}
-                  </div>
+                  {renderSellPayoutDestination(item)}
                   {renderAdminAedTwoWayTokenSection('sell', item)}
                 </div>
               </div>
@@ -3706,9 +3855,7 @@ export function AdminPanel({
                     </div>
                     <span className="font-bold text-emerald-700 text-sm">{formatINR(item.totalInr)}</span>
                   </div>
-                  <div>
-                    <strong>Settlement:</strong> {item.settlementMode} ({item.city}) • {item.inrTokenDetails}
-                  </div>
+                  {renderSellPayoutDestination(item)}
                   {renderAdminAedTwoWayTokenSection('sell', item)}
                 </div>
               </div>

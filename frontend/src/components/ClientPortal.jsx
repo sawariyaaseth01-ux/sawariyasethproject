@@ -22,6 +22,7 @@ export function ClientPortal({
   isMobile = false,
   client,
   platformStatus,
+  onRefreshNow,
   products,
   flyers,
   starredProductIds,
@@ -47,6 +48,7 @@ export function ClientPortal({
   onCreateSellOrder,
   onReplySellOrder,
   onAgreeSellOrder,
+  onConfirmSellBankDetails,
   onCancelSellOrder,
   onUploadSellReceipt,
   onSubmitSellDestToken,
@@ -101,9 +103,17 @@ export function ClientPortal({
   // AED Sell form state
   const [aedSellSlabId, setAedSellSlabId] = useState('');
   const [aedSellQty, setAedSellQty] = useState('25000');
-  const [aedSettlementMode, setAedSettlementMode] = useState('Cash in India');
-  const [aedIndiaCity, setAedIndiaCity] = useState('');
-  const [aedInrToken, setAedInrToken] = useState('');
+  // Sell payout — Option 1: cash in an Indian city
+  const [aedCashCity, setAedCashCity] = useState('');
+  const [aedCashNote, setAedCashNote] = useState('');
+  // Sell payout — Option 2: bank account / UPI
+  const [aedUpiDetails, setAedUpiDetails] = useState('');
+  const [aedAcHolder, setAedAcHolder] = useState('');
+  const [aedAcNumber, setAedAcNumber] = useState('');
+  const [aedAcConfirm, setAedAcConfirm] = useState('');
+  const [aedIfsc, setAedIfsc] = useState('');
+  const [aedBankName, setAedBankName] = useState('');
+  const [aedBankBranch, setAedBankBranch] = useState('');
 
   // Domestic transfer form
   const [dtFrom, setDtFrom] = useState('');
@@ -113,7 +123,12 @@ export function ClientPortal({
   const [expandedDtIds, setExpandedDtIds] = useState({});
   const [expandedTxIds, setExpandedTxIds] = useState({});
   const toggleTxExpanded = (txKey) =>
-    setExpandedTxIds((prev) => ({ ...prev, [txKey]: !prev[txKey] }));
+    setExpandedTxIds((prev) => {
+      const next = { ...prev, [txKey]: !prev[txKey] };
+      // Refetch on open so an order never shows a stale copy from the last poll.
+      if (next[txKey]) onRefreshNow?.();
+      return next;
+    });
 
   // Section 7.3: Auto minimize/maximize state for Admin Notice & Conversation
   const [minimizedPanels, setMinimizedPanels] = useState({});
@@ -130,6 +145,7 @@ export function ClientPortal({
         autoMinimizedAgreedRef.current.add(k);
         nextUpdates[`notice-${k}`] = true;
         nextUpdates[`convo-${k}`] = true;
+        nextUpdates[`bottomconvo-${k}`] = true;
       }
     });
     sellOrders.forEach((s) => {
@@ -138,6 +154,7 @@ export function ClientPortal({
         autoMinimizedAgreedRef.current.add(k);
         nextUpdates[`notice-${k}`] = true;
         nextUpdates[`convo-${k}`] = true;
+        nextUpdates[`bottomconvo-${k}`] = true;
       }
     });
     domesticTransfers.forEach((d) => {
@@ -146,6 +163,7 @@ export function ClientPortal({
         autoMinimizedAgreedRef.current.add(k);
         nextUpdates[`notice-${k}`] = true;
         nextUpdates[`convo-${k}`] = true;
+        nextUpdates[`bottomconvo-${k}`] = true;
       }
     });
     if (Object.keys(nextUpdates).length > 0) {
@@ -439,6 +457,17 @@ export function ClientPortal({
     }
   }, [selectedProductId, products, buyQty, aedSellQty]);
 
+  const sellPanelOpen = Object.values(openSlabActionByProduct).includes('sell');
+  useEffect(() => {
+    if (sellPanelOpen && onOpenChat) onOpenChat();
+  }, [sellPanelOpen]);
+
+  // Admin support thread, shaped for <OrderChatBox />
+  const supportChatMessages = (chatMessages || []).map((m) => ({
+    sender: m.sender === 'admin' ? 'Admin' : m.sender === 'user' ? 'You' : 'Support Desk',
+    text: m.text,
+  }));
+
   // 1-Hour Inactivity / Quick PIN Lock screen (Web & Mobile)
   if (mobileAppLocked) {
     const submitPinUnlock = async (e) => {
@@ -680,6 +709,90 @@ export function ClientPortal({
     const previewRate = activeBuySlab ? getSlabEffectiveRate(prod, activeBuySlab, false) : 0;
     const previewValid = Boolean(matchedBuySlab && previewQty > 0);
     const matchedSellSlab = findMatchingSlab(prod.sellSlabs, aedSellQty);
+
+    const sellFieldCls =
+      'w-full px-2.5 py-1.5 text-xs rounded-lg bg-navy-800/90 border border-gold-500/40 text-white placeholder:text-slate-400 focus:outline-none focus:border-gold-400';
+
+    // Shared by both payout boxes: "Notify to Admin" (cash) and "Send to Admin" (bank/UPI).
+    const submitAedSellRequest = async (mode) => {
+      if (purchasingOos || !prod.isLive) {
+        showToast(
+          `📦 ${prod.name} Purchasing is currently out of stock and will be back in stock soon.`,
+          'warning'
+        );
+        return;
+      }
+      const sellQtyNum = Number(aedSellQty || 0);
+      const resolvedSellSlab = findMatchingSlab(prod.sellSlabs, sellQtyNum);
+      if (!Number.isFinite(sellQtyNum) || sellQtyNum <= 0 || !resolvedSellSlab) {
+        showToast('⚠️ Please enter a valid AED quantity matching a sell slab.', 'error');
+        return;
+      }
+
+      const payload = {
+        product_id: 'aed',
+        slab_id: resolvedSellSlab.id,
+        quantity: sellQtyNum,
+        settlement_mode: mode,
+      };
+
+      if (mode === 'Cash in India') {
+        const city = aedCashCity.trim();
+        if (!city) {
+          showToast('⚠️ Please enter the city in India where you need the payment.', 'error');
+          return;
+        }
+        payload.city = city;
+        payload.city_payout_note = aedCashNote.trim();
+      } else {
+        const upi = aedUpiDetails.trim();
+        const acNum = aedAcNumber.trim();
+        const ifsc = aedIfsc.trim().toUpperCase();
+        if (!upi && !acNum) {
+          showToast(
+            '⚠️ Enter your UPI details, or your bank account details, to receive the payment.',
+            'error'
+          );
+          return;
+        }
+        if (acNum) {
+          if (acNum !== aedAcConfirm.trim()) {
+            showToast('⚠️ Bank Account Number and Confirm Bank Account Number do not match.', 'error');
+            return;
+          }
+          if (!/^\d{6,20}$/.test(acNum)) {
+            showToast('⚠️ Bank Account Number must be 6 to 20 digits.', 'error');
+            return;
+          }
+          if (!aedAcHolder.trim()) {
+            showToast('⚠️ Please enter the Account Holder Name.', 'error');
+            return;
+          }
+          if (!/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/.test(ifsc)) {
+            showToast('⚠️ Please enter a valid 11-character IFSC Code (e.g. SBIN0001234).', 'error');
+            return;
+          }
+          if (!aedBankName.trim()) {
+            showToast('⚠️ Please enter the Bank Name.', 'error');
+            return;
+          }
+        }
+        payload.city = '';
+        payload.upi_details = upi;
+        payload.account_holder_name = aedAcHolder.trim();
+        payload.bank_account_number = acNum;
+        payload.confirm_bank_account_number = aedAcConfirm.trim();
+        payload.bank_ifsc = ifsc;
+        payload.bank_name = aedBankName.trim();
+        payload.bank_branch = aedBankBranch.trim();
+      }
+
+      const ok = await onCreateSellOrder(payload);
+      if (ok) {
+        setActiveView('pending');
+        setTxSubTab('purchase');
+      }
+    };
 
     const stockLabelText =
       sellingOos && purchasingOos
@@ -1176,37 +1289,6 @@ export function ClientPortal({
                     : 'Enter valid AED quantity'}
                 </div>
               </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-gold-200 mb-1">India Settlement Mode</label>
-                <select
-                  value={aedSettlementMode}
-                  onChange={(e) => setAedSettlementMode(e.target.value)}
-                  className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-navy-800/90 border border-gold-500/40 text-white focus:outline-none focus:border-gold-400"
-                >
-                  <option value="Cash in India">Cash in India (Upload INR Token &amp; City)</option>
-                  <option value="Bank / UPI Transfer">Bank Transfer or UPI Details</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-gold-200 mb-1">City in India</label>
-                <input
-                  value={aedIndiaCity}
-                  onChange={(e) => setAedIndiaCity(e.target.value)}
-                  placeholder="e.g., Jaipur, Mumbai, Delhi"
-                  className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-navy-800/90 border border-gold-500/40 text-white focus:outline-none focus:border-gold-400"
-                />
-              </div>
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-gold-200 mb-1">
-                Upload INR Cash Token or Bank/UPI Details
-              </label>
-              <input
-                value={aedInrToken}
-                onChange={(e) => setAedInrToken(e.target.value)}
-                placeholder="Enter INR Token Serial or UPI/Bank Account details..."
-                className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-navy-800/90 border border-gold-500/40 text-white focus:outline-none focus:border-gold-400"
-              />
             </div>
             {matchedSellSlab && Number(aedSellQty || 0) > 0 && (() => {
               const sellQtyNum = Number(aedSellQty || 0);
@@ -1233,38 +1315,191 @@ export function ClientPortal({
                 </div>
               );
             })()}
-            <button
-              onClick={async () => {
-                if (purchasingOos || !prod.isLive) {
-                  showToast(
-                    `📦 ${prod.name} Purchasing is currently out of stock and will be back in stock soon.`,
-                    'warning'
-                  );
-                  return;
-                }
-                const sellQtyNum = Number(aedSellQty || 0);
-                const resolvedSellSlab = findMatchingSlab(prod.sellSlabs, sellQtyNum);
-                if (!Number.isFinite(sellQtyNum) || sellQtyNum <= 0 || !resolvedSellSlab) {
-                  showToast('⚠️ Please enter a valid AED quantity matching a sell slab.', 'error');
-                  return;
-                }
-                const ok = await onCreateSellOrder({
-                  product_id: 'aed',
-                  slab_id: resolvedSellSlab.id,
-                  quantity: sellQtyNum,
-                  settlement_mode: aedSettlementMode,
-                  city: aedIndiaCity,
-                  inr_token_details: aedInrToken,
-                });
-                if (ok) {
-                  setActiveView('pending');
-                  setTxSubTab('purchase');
-                }
-              }}
-              className="px-4 py-2 rounded-xl gold-gradient text-navy-950 font-extrabold text-xs shadow hover:brightness-105 transition"
-            >
-              🔔 Notify Admin &amp; Submit AED SELL Request
-            </button>
+            {/* ---- How the client wants to RECEIVE the India payment ---- */}
+            <div className="pt-1 border-t border-gold-500/25 space-y-2.5">
+              <div className="font-extrabold text-gold-300 text-[11px] uppercase tracking-wider">
+                How do you want to receive your payment? — Choose one
+              </div>
+
+              {/* OPTION BOX 1 — Cash payment in an Indian city */}
+              <div className="p-3 rounded-2xl bg-navy-900/80 border border-emerald-400/45 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-400/20 pb-1.5">
+                  <div className="font-extrabold text-emerald-200 text-[11px] uppercase tracking-wider">
+                    Option 1 — Cash Payment in City
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-200 font-bold text-[10px]">
+                    Given charges are for Delhi
+                  </span>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-gold-200 mb-1">
+                    In which city of India do you need a payment?
+                  </label>
+                  <input
+                    list="sstt-supported-india-cities"
+                    value={aedCashCity}
+                    onChange={(e) => setAedCashCity(e.target.value)}
+                    placeholder="Type your city, e.g., Delhi"
+                    className={sellFieldCls}
+                  />
+                  <datalist id="sstt-supported-india-cities">
+                    {(platformStatus.supportedIndianCities || []).map((c) => (
+                      <option key={c} value={c} />
+                    ))}
+                  </datalist>
+                  {(platformStatus.supportedIndianCities || []).length > 0 && (
+                    <div className="text-[10px] text-slate-400 mt-1 leading-relaxed">
+                      Cash is available in: {(platformStatus.supportedIndianCities || []).join(', ')}.
+                      For any other city, please message Admin in the chat below first.
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-gold-200 mb-1">
+                    Note for Admin (optional)
+                  </label>
+                  <input
+                    value={aedCashNote}
+                    onChange={(e) => setAedCashNote(e.target.value)}
+                    placeholder="Area / preferred time / contact person..."
+                    className={sellFieldCls}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => submitAedSellRequest('Cash in India')}
+                  className="w-full px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-navy-950 font-extrabold text-xs shadow transition"
+                >
+                  🔔 Notify to Admin
+                </button>
+              </div>
+
+              {/* ---- OR divider ---- */}
+              <div className="flex items-center gap-2">
+                <span className="flex-1 h-px bg-gold-500/30" />
+                <span className="px-2 py-0.5 rounded-full bg-navy-800 border border-gold-500/40 text-gold-300 font-extrabold text-[10px] uppercase tracking-widest">
+                  OR
+                </span>
+                <span className="flex-1 h-px bg-gold-500/30" />
+              </div>
+
+              {/* OPTION BOX 2 — Bank account / UPI */}
+              <div className="p-3 rounded-2xl bg-navy-900/80 border border-sky-400/45 space-y-2">
+                <div className="font-extrabold text-sky-200 text-[11px] uppercase tracking-wider border-b border-sky-400/20 pb-1.5">
+                  OR — Client wants to receive payment by Bank Account or by UPI
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-gold-200 mb-1">UPI Details</label>
+                  <input
+                    value={aedUpiDetails}
+                    onChange={(e) => setAedUpiDetails(e.target.value)}
+                    placeholder="e.g., name@okhdfcbank or 9876543210@upi"
+                    className={sellFieldCls}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-gold-200 mb-1">
+                    Account Holder Name
+                  </label>
+                  <input
+                    value={aedAcHolder}
+                    onChange={(e) => setAedAcHolder(e.target.value)}
+                    placeholder="Exactly as printed in the bank records"
+                    className={sellFieldCls}
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-gold-200 mb-1">
+                      Bank Account Number
+                    </label>
+                    <input
+                      inputMode="numeric"
+                      value={aedAcNumber}
+                      onChange={(e) => setAedAcNumber(e.target.value.replace(/\D/g, '').slice(0, 20))}
+                      placeholder="Enter account number"
+                      className={`${sellFieldCls} font-mono`}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-gold-200 mb-1">
+                      Confirm Bank Account Number
+                    </label>
+                    <input
+                      inputMode="numeric"
+                      onPaste={(e) => e.preventDefault()}
+                      value={aedAcConfirm}
+                      onChange={(e) => setAedAcConfirm(e.target.value.replace(/\D/g, '').slice(0, 20))}
+                      placeholder="Re-type account number"
+                      className={`${sellFieldCls} font-mono ${
+                        aedAcConfirm && aedAcConfirm !== aedAcNumber
+                          ? 'border-rose-400/70'
+                          : aedAcConfirm && aedAcConfirm === aedAcNumber
+                          ? 'border-emerald-400/70'
+                          : ''
+                      }`}
+                    />
+                    {aedAcConfirm && aedAcConfirm !== aedAcNumber && (
+                      <div className="text-[10px] text-rose-300 font-semibold mt-1">
+                        Account numbers do not match.
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-gold-200 mb-1">IFSC Code</label>
+                    <input
+                      value={aedIfsc}
+                      onChange={(e) =>
+                        setAedIfsc(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 11))
+                      }
+                      placeholder="e.g., SBIN0001234"
+                      className={`${sellFieldCls} font-mono tracking-wider`}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-gold-200 mb-1">Bank Name</label>
+                    <input
+                      value={aedBankName}
+                      onChange={(e) => setAedBankName(e.target.value)}
+                      placeholder="e.g., State Bank of India"
+                      className={sellFieldCls}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-gold-200 mb-1">Bank Branch</label>
+                  <input
+                    value={aedBankBranch}
+                    onChange={(e) => setAedBankBranch(e.target.value)}
+                    placeholder="e.g., Karol Bagh, New Delhi"
+                    className={sellFieldCls}
+                  />
+                </div>
+                <div className="text-[10px] text-slate-400 leading-relaxed">
+                  Fill UPI only, bank details only, or both. Admin pays to exactly what you submit here,
+                  so please re-check every digit before sending.
+                </div>
+                <button
+                  type="button"
+                  onClick={() => submitAedSellRequest('Bank / UPI Transfer')}
+                  className="w-full px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-navy-950 font-extrabold text-xs shadow transition"
+                >
+                  📤 Send to Admin
+                </button>
+              </div>
+            </div>
+
+            {/* ---- In-screen chat: discuss charges / payment without leaving ---- */}
+            <OrderChatBox
+              title="💬 Chat with Admin Desk (Charges / Payment)"
+              messages={supportChatMessages}
+              placeholder="Ask about charges, city cash or bank payment..."
+              buttonLabel="Send"
+              minimized={Boolean(minimizedPanels['sell-inline-chat'])}
+              onMinimize={() => setPanelMinimized('sell-inline-chat', true)}
+              onMaximize={() => setPanelMinimized('sell-inline-chat', false)}
+              onSend={(txt) => onPostChat(txt, isMobile ? 'Mobile App' : 'Website')}
+            />
           </div>
         )}
 
@@ -1292,6 +1527,8 @@ export function ClientPortal({
     const chargeCalc = getChargesTotalBreakdown(item.charges, isBuy ? item.totalAmount : item.totalInr);
     const cityState = aedCityInputs[item.id] || {};
     const destForm = destTokenForms[key] || { city: isBuy ? item.pickupCity || 'Dubai (DXB)' : item.city || 'Jaipur' };
+    // Bank payout: Admin sends the details back for confirmation instead of a second cash token.
+    const isBankPayout = !isBuy && (item.settlementMode || '').toLowerCase().includes('bank');
 
     return (
       <div key={key} className="rounded-xl border border-amber-300 bg-slate-50/70 p-3 space-y-2.5 text-xs">
@@ -1572,6 +1809,53 @@ export function ClientPortal({
                 </div>
               )}
 
+              {isBankPayout ? (
+                <div className="p-3 rounded-xl bg-sky-50 border-2 border-sky-400 space-y-2">
+                  <div className="font-extrabold text-navy-900">
+                    Step 2B: Confirm Your Bank Account for Payment
+                  </div>
+                  {!item.bankDetailsSentToClient ? (
+                    <div className="text-slate-600">
+                      ⏳ Admin will send your bank details here for a final check. No second token is
+                      needed for a bank payment.
+                    </div>
+                  ) : (
+                    <>
+                      <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 font-bold">
+                        📢 Admin: "Please confirm and check your details."
+                      </div>
+                      <div className="p-2.5 rounded-lg bg-white border border-sky-300 font-mono text-[11px] space-y-0.5">
+                        {item.upiDetails && <div>UPI: {item.upiDetails}</div>}
+                        {item.accountHolderName && <div>Account Holder: {item.accountHolderName}</div>}
+                        {item.bankAccountNumber && <div>Account No: {item.bankAccountNumber}</div>}
+                        {item.bankIfsc && <div>IFSC: {item.bankIfsc}</div>}
+                        {item.bankName && <div>Bank: {item.bankName}</div>}
+                        {item.bankBranch && <div>Branch: {item.bankBranch}</div>}
+                      </div>
+                      {item.bankDetailsConfirmedByClient ? (
+                        <div className="p-2.5 rounded-lg bg-emerald-100 border border-emerald-400 text-emerald-900 font-extrabold">
+                          ✅ Confirmed — Admin will transfer the payment to this account and upload the
+                          receipt here.
+                        </div>
+                      ) : (
+                        <>
+                          <div className="text-[11px] text-slate-600 leading-relaxed">
+                            Check every digit. Admin pays to exactly these details. If anything is wrong,
+                            tell Admin in the chat below instead of confirming.
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onConfirmSellBankDetails?.(item.id)}
+                            className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold shadow transition"
+                          >
+                            ✅ OK, Make Payment in This Account
+                          </button>
+                        </>
+                      )}
+                    </>
+                  )}
+                </div>
+              ) : (
               <div className="p-3 rounded-xl bg-white border border-slate-300 space-y-2">
                 <div className="font-bold text-navy-900">Step 2B: Upload Your {destLabel}</div>
                 {item.destinationToken ? (
@@ -1646,6 +1930,7 @@ export function ClientPortal({
                   </>
                 )}
               </div>
+              )}
             </div>
           )
         ) : null}
@@ -1768,6 +2053,19 @@ export function ClientPortal({
               </button>
             </div>
           </div>
+        )}
+        {/* Bottom chat — discuss charges / payment without scrolling back up */}
+        {!item.originToken && (
+          <OrderChatBox
+            title="💬 Chat with Admin (Charges / Payment)"
+            messages={preConvo}
+            placeholder="Ask Admin about charges, city cash or bank payment..."
+            buttonLabel="Send to Admin"
+            minimized={Boolean(minimizedPanels[`bottomconvo-${key}`])}
+            onMinimize={() => setPanelMinimized(`bottomconvo-${key}`, true)}
+            onMaximize={() => setPanelMinimized(`bottomconvo-${key}`, false)}
+            onSend={(txt) => (isBuy ? onReplyAedBuy(item.id, txt) : onReplySellOrder(item.id, txt))}
+          />
         )}
           </>
         )}

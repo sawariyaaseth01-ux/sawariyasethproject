@@ -135,6 +135,16 @@ class SellOrderCreateRequest(BaseModel):
     settlement_mode: str = "Cash in India"
     city: str = ""
     inr_token_details: str = ""
+    # Payout destination when settlement_mode = "Bank / UPI Transfer"
+    upi_details: str = ""
+    account_holder_name: str = ""
+    bank_account_number: str = ""
+    confirm_bank_account_number: str = ""
+    bank_ifsc: str = ""
+    bank_name: str = ""
+    bank_branch: str = ""
+    # Free-text note the client adds with the "Cash in India" city request
+    city_payout_note: str = ""
 
 
 class DomesticTransferCreateRequest(BaseModel):

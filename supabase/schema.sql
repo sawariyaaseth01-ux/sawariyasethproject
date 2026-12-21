@@ -201,6 +201,17 @@ CREATE TABLE IF NOT EXISTS public.sell_orders (
     settlement_mode TEXT NOT NULL DEFAULT 'Cash in India',
     city TEXT NOT NULL DEFAULT '',
     inr_token_details TEXT NOT NULL DEFAULT '',
+    -- Client payout destination when settlement_mode = 'Bank / UPI Transfer'
+    upi_details TEXT NOT NULL DEFAULT '',
+    account_holder_name TEXT NOT NULL DEFAULT '',
+    bank_account_number TEXT NOT NULL DEFAULT '',
+    bank_ifsc TEXT NOT NULL DEFAULT '',
+    bank_name TEXT NOT NULL DEFAULT '',
+    bank_branch TEXT NOT NULL DEFAULT '',
+    city_payout_note TEXT NOT NULL DEFAULT '',
+    -- Bank payout handshake: admin sends the details back, client confirms them
+    bank_details_sent_to_client BOOLEAN NOT NULL DEFAULT FALSE,
+    bank_details_confirmed_by_client BOOLEAN NOT NULL DEFAULT FALSE,
     dxb_token_issued TEXT NOT NULL DEFAULT 'Pending Admin Reply',
     charges TEXT NOT NULL DEFAULT '',
     admin_note TEXT NOT NULL DEFAULT '',
@@ -224,6 +235,21 @@ CREATE TABLE IF NOT EXISTS public.sell_orders (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- ---------------------------------------------------------------------------
+-- Idempotent column additions (safe to re-run on an existing database).
+-- CREATE TABLE IF NOT EXISTS above will not add new columns to a table that
+-- already exists, so every column added after the first deploy is repeated here.
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.sell_orders ADD COLUMN IF NOT EXISTS upi_details TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.sell_orders ADD COLUMN IF NOT EXISTS account_holder_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.sell_orders ADD COLUMN IF NOT EXISTS bank_account_number TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.sell_orders ADD COLUMN IF NOT EXISTS bank_ifsc TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.sell_orders ADD COLUMN IF NOT EXISTS bank_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.sell_orders ADD COLUMN IF NOT EXISTS bank_branch TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.sell_orders ADD COLUMN IF NOT EXISTS city_payout_note TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.sell_orders ADD COLUMN IF NOT EXISTS bank_details_sent_to_client BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.sell_orders ADD COLUMN IF NOT EXISTS bank_details_confirmed_by_client BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- 12. Domestic Transfers
 CREATE TABLE IF NOT EXISTS public.domestic_transfers (

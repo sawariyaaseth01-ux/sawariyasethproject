@@ -112,6 +112,8 @@ export const api = {
     }),
 
   createSellOrder: (payload) => request('/api/client/sell-orders', { method: 'POST', body: JSON.stringify(payload) }),
+  confirmSellBankDetails: (sellId) =>
+    request(`/api/client/sell-orders/${sellId}/confirm-bank-details`, { method: 'POST' }),
   replySellOrder: (sellId, text, stage = '') =>
     request(`/api/client/sell-orders/${sellId}/reply`, { method: 'POST', body: JSON.stringify({ text, stage }) }),
   agreeSellOrder: (sellId) => request(`/api/client/sell-orders/${sellId}/agree`, { method: 'POST' }),
@@ -188,6 +190,8 @@ export const api = {
   adminUpdateSellDestToken: (sellId, token) =>
     request(`/api/admin/sell-orders/${sellId}/update-destination-token`, { method: 'POST', body: JSON.stringify(token) }),
   adminConfirmSellReceipt: (sellId) => request(`/api/admin/sell-orders/${sellId}/confirm-receipt`, { method: 'POST' }),
+  adminSendSellBankDetails: (sellId) =>
+    request(`/api/admin/sell-orders/${sellId}/send-bank-details`, { method: 'POST' }),
   adminUploadSellReceivedPhoto: (sellId, file) => {
     const fd = new FormData();
     fd.append('file', file);

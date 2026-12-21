@@ -812,6 +812,58 @@ def confirm_sell_receipt(sell_id: str):
     return {"order": serialize_sell_order(row)}
 
 
+@router.post("/sell-orders/{sell_id}/send-bank-details")
+def send_sell_bank_details(sell_id: str):
+    """Bank payout: send the client's own bank details back for confirmation.
+
+    Used instead of issuing a second cash token once the DXB token payment is
+    confirmed. The client must tick them off before Admin pays out.
+    """
+    sb = get_supabase()
+    res = sb.table("sell_orders").select("*").eq("id", sell_id).limit(1).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Sell order not found.")
+    row = res.data[0]
+    if "bank" not in (row.get("settlement_mode") or "").lower():
+        raise HTTPException(
+            status_code=400,
+            detail="This order is a cash-in-city settlement. Continue with the normal token flow.",
+        )
+    if not row.get("payment_confirmed_by_admin"):
+        raise HTTPException(
+            status_code=400,
+            detail="Confirm the client's DXB token payment before sending bank details for confirmation.",
+        )
+
+    convo = list(row.get("aed_conversation") or [])
+    convo.append({
+        "sender": "Admin",
+        "text": "Please confirm and check your details.",
+        "stage": "post_token",
+        "at": format_ist_short_time(),
+    })
+    updated = sb.table("sell_orders").update({
+        "bank_details_sent_to_client": True,
+        "bank_details_confirmed_by_client": False,
+        "aed_conversation": convo,
+        "unread_by_admin": False,
+    }).eq("id", sell_id).execute().data[0]
+    reset_order_unread(sell_id)
+    record_activity_notification(
+        sb,
+        target_role="client",
+        client_id=row["client_id"],
+        client_name=row["client_name"],
+        event_type="info",
+        category="sell",
+        ref_id=sell_id,
+        target_view="unsettled",
+        title=f"\U0001F3E6 Confirm Your Bank Details ({sell_id})",
+        message="Please confirm and check your details before Admin transfers the payment.",
+    )
+    return {"order": serialize_sell_order(updated)}
+
+
 @router.post("/sell-orders/{sell_id}/received-token-photo")
 async def upload_sell_received_token_photo(sell_id: str, file: UploadFile = File(...)):
     sb = get_supabase()
