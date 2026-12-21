@@ -4,6 +4,7 @@ import {
   copyTextToClipboard,
   downloadTokenOrProofImage,
   format7FieldTokenText,
+  shareScannerAndWalletViaWhatsApp,
   shareTokenOrProofViaWhatsApp,
   shareTokenTextViaWhatsApp,
 } from '../utils/helpers';
@@ -102,14 +103,21 @@ export function PhotoViewerModal({ modal, onClose, showToast }) {
           </button>
           <button
             onClick={() =>
-              shareTokenOrProofViaWhatsApp(
-                modal.title,
-                modal.subtitle,
-                modal.fileName,
-                modal.previewUrl,
-                showToast,
-                modal.location || ''
-              )
+              modal.rawWalletAddress
+                ? shareScannerAndWalletViaWhatsApp({
+                    fileName: modal.fileName,
+                    previewUrl: modal.previewUrl,
+                    walletAddress: modal.rawWalletAddress,
+                    showToast,
+                  })
+                : shareTokenOrProofViaWhatsApp(
+                    modal.title,
+                    modal.subtitle,
+                    modal.fileName,
+                    modal.previewUrl,
+                    showToast,
+                    modal.location || ''
+                  )
             }
             className="flex-1 py-2 rounded-xl bg-emerald-600 text-white font-bold"
           >

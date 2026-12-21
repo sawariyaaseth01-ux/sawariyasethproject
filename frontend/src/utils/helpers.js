@@ -206,6 +206,51 @@ export async function shareTokenOrProofViaWhatsApp(title, subtitle, fileName, pr
   window.open(`https://wa.me/?text=${encodeURIComponent(shareText)}`, '_blank', 'noopener,noreferrer');
 }
 
+export async function shareScannerAndWalletViaWhatsApp({
+  fileName = 'usdt_qr_scanner.png',
+  previewUrl = '',
+  walletAddress = '',
+  showToast,
+}) {
+  const cleanAddr = String(walletAddress || '').trim();
+  if (cleanAddr && navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(cleanAddr).catch(() => {});
+  }
+
+  let blob = null;
+  try {
+    if (previewUrl) {
+      const res = await fetch(previewUrl);
+      blob = await res.blob();
+    }
+    if (blob && navigator.canShare && navigator.share) {
+      const file = new File([blob], fileName || 'usdt_qr_scanner.png', {
+        type: blob.type || 'image/png',
+      });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          ...(cleanAddr ? { text: cleanAddr } : {}),
+        });
+        showToast && showToast('📲 Shared scanner image & raw wallet address!', 'success');
+        return;
+      }
+    }
+  } catch {
+    // Fallback below for browsers without file Web Share support
+  }
+
+  if (previewUrl) {
+    await downloadTokenOrProofImage(fileName || 'usdt_qr_scanner.png', previewUrl, 'USDT QR Scanner', cleanAddr, null);
+  }
+  if (cleanAddr) {
+    copyTextToClipboard(cleanAddr, 'Wallet Address', showToast);
+    window.open(`https://wa.me/?text=${encodeURIComponent(cleanAddr)}`, '_blank', 'noopener,noreferrer');
+  } else {
+    showToast && showToast('⬇️ Scanner image downloaded for WhatsApp.', 'info');
+  }
+}
+
 export function decodeQrFromFile(file) {
   return new Promise((resolve) => {
     const reader = new FileReader();

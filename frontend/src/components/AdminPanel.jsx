@@ -9,6 +9,7 @@ import {
   getChargesTotalBreakdown,
   getSlabEffectiveRate,
   getVerticalTokenText,
+  shareScannerAndWalletViaWhatsApp,
   shareTokenOrProofViaWhatsApp,
   shareTokenTextViaWhatsApp,
   splitConversationStages,
@@ -2960,6 +2961,7 @@ export function AdminPanel({
                                   location: getAdminOrderLocation(ord),
                                   fileName: ord.scannerFileName || 'wallet_qr.png',
                                   previewUrl: ord.scannerPreviewUrl,
+                                  rawWalletAddress: ord.enteredWalletAddress,
                                 })
                               }
                               className="px-2.5 py-1 rounded-lg bg-navy-900 text-gold-300 font-bold text-[11px]"
@@ -2976,14 +2978,12 @@ export function AdminPanel({
                             </button>
                             <button
                               onClick={() =>
-                                shareTokenOrProofViaWhatsApp(
-                                  `USDT QR Scanner - ${ord.id}`,
-                                  `Client: ${ord.clientName} • Wallet: ${ord.enteredWalletAddress}`,
-                                  ord.scannerFileName || 'usdt_qr_scanner.png',
-                                  ord.scannerPreviewUrl,
+                                shareScannerAndWalletViaWhatsApp({
+                                  fileName: ord.scannerFileName || 'usdt_qr_scanner.png',
+                                  previewUrl: ord.scannerPreviewUrl,
+                                  walletAddress: ord.enteredWalletAddress,
                                   showToast,
-                                  getAdminOrderLocation(ord)
-                                )
+                                })
                               }
                               className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px]"
                             >
@@ -3004,6 +3004,7 @@ export function AdminPanel({
                                 location: getAdminOrderLocation(ord),
                                 fileName: ord.scannerFileName || 'wallet_qr.png',
                                 previewUrl: ord.scannerPreviewUrl,
+                                rawWalletAddress: ord.enteredWalletAddress,
                               })
                             }
                             className="w-16 h-16 rounded-xl object-cover border-2 border-emerald-500 bg-white cursor-pointer shadow-sm"
