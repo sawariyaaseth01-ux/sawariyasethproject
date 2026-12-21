@@ -779,9 +779,12 @@ export function AdminPanel({
             <div className="text-[11px] text-slate-400">All 16 Management Modules</div>
           </div>
           <button
-            onClick={() => setActiveModule('update-rates')}
+            onClick={() => {
+              setActiveModule('home');
+              setSelectedDtId(null);
+            }}
             className={`px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition flex items-center gap-1 border shrink-0 ${
-              activeModule === 'update-rates'
+              activeModule === 'home'
                 ? 'gold-gradient text-navy-950 border-gold-300 shadow'
                 : 'bg-navy-800 hover:bg-navy-700 text-gold-300 border-gold-500/40'
             }`}
@@ -861,7 +864,8 @@ export function AdminPanel({
 
       {/* Main Content */}
       <section className="flex-1 p-4 sm:p-6 overflow-y-auto">
-        <div className="max-w-5xl mx-auto space-y-4">
+        {activeModule !== 'home' && (
+          <div className="max-w-5xl mx-auto space-y-4">
           {/* Section 7.1: Notification Sound Preference Bar */}
           <div className="bg-white rounded-2xl border border-slate-200 px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 font-bold text-navy-900">
@@ -1455,6 +1459,21 @@ export function AdminPanel({
                                         }}
                                         className="w-16 px-2 py-1 border rounded bg-white font-mono"
                                       />
+                                      <button
+                                        type="button"
+                                        title="Delete Slab"
+                                        onClick={() =>
+                                          setEditProdDraft((d) => ({
+                                            ...d,
+                                            buySlabs: d.buySlabs
+                                              .filter((_, i) => i !== idx)
+                                              .map((item, i) => ({ ...item, label: `SLAB ${i + 1}` })),
+                                          }))
+                                        }
+                                        className="px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[11px] shrink-0"
+                                      >
+                                        🗑️ Delete
+                                      </button>
                                     </>
                                   ) : (
                                     <>
@@ -1541,6 +1560,21 @@ export function AdminPanel({
                                         }}
                                         className="w-16 px-2 py-1 border rounded bg-white font-mono"
                                       />
+                                      <button
+                                        type="button"
+                                        title="Delete Slab"
+                                        onClick={() =>
+                                          setEditProdDraft((d) => ({
+                                            ...d,
+                                            sellSlabs: d.sellSlabs
+                                              .filter((_, i) => i !== idx)
+                                              .map((item, i) => ({ ...item, label: `SLAB ${i + 1}` })),
+                                          }))
+                                        }
+                                        className="px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[11px] shrink-0"
+                                      >
+                                        🗑️ Delete
+                                      </button>
                                     </>
                                   ) : (
                                     <>
@@ -1681,6 +1715,14 @@ export function AdminPanel({
                           }}
                           className="w-20 px-2 py-1.5 border rounded-lg font-mono"
                         />
+                        <button
+                          type="button"
+                          title="Delete Slab"
+                          onClick={() => setNewProdBuySlabs((prev) => prev.filter((_, i) => i !== idx))}
+                          className="px-2 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold shrink-0"
+                        >
+                          🗑️
+                        </button>
                       </div>
                     ))}
                   </div>
@@ -1730,6 +1772,14 @@ export function AdminPanel({
                           }}
                           className="w-20 px-2 py-1.5 border rounded-lg font-mono"
                         />
+                        <button
+                          type="button"
+                          title="Delete Slab"
+                          onClick={() => setNewProdSellSlabs((prev) => prev.filter((_, i) => i !== idx))}
+                          className="px-2 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold shrink-0"
+                        >
+                          🗑️
+                        </button>
                       </div>
                     ))}
                   </div>
@@ -3933,7 +3983,8 @@ export function AdminPanel({
               <RateHistoryTable rateHistory={rateHistory} />
             </div>
           )}
-        </div>
+          </div>
+        )}
       </section>
 
       {/* Floating Admin Chatbot Drawer */}
