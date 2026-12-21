@@ -4593,6 +4593,7 @@ export function AdminPanel({
           {/* 13. ATTENDANCE */}
           {activeModule === 'attendance' && (() => {
             const liveByUuid = Object.fromEntries(liveClients.map((lc) => [lc.clientUuid || lc.clientId, lc]));
+            const clientCodeByUuid = Object.fromEntries(clients.map((c) => [c.uuid || c.id, c.id]));
             const latestEventFor = (clientObj, matchFn) =>
               attendanceLogs.find(
                 (a) =>
@@ -4659,11 +4660,11 @@ export function AdminPanel({
                     <table className="w-full text-left text-xs">
                       <thead className="bg-navy-950 text-gold-300 font-bold">
                         <tr>
-                          <th className="px-4 py-3">Client</th>
+                          <th className="px-4 py-3">User ID &amp; Client</th>
                           <th className="px-4 py-3">Portal Status</th>
-                          <th className="px-4 py-3">Login Time</th>
-                          <th className="px-4 py-3">PIN Re-entry Time</th>
-                          <th className="px-4 py-3">Logout Time</th>
+                          <th className="px-4 py-3">Entered via User ID &amp; Password</th>
+                          <th className="px-4 py-3">Entered via PIN</th>
+                          <th className="px-4 py-3">PIN Lock / Exit Time</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -4676,12 +4677,24 @@ export function AdminPanel({
                         ) : (
                           clients.map((c) => {
                             const liveInfo = liveByUuid[c.uuid] || liveByUuid[c.id];
-                            const loginTime = latestEventFor(c, (ev) => ev.toLowerCase().includes('login'));
-                            const pinReentryTime = latestEventFor(c, (ev) => ev.toLowerCase().includes('pin re-entry'));
-                            const logoutTime = latestEventFor(c, (ev) => ev.toLowerCase().includes('sign out'));
+                            const loginTime = latestEventFor(c, (ev) => {
+                              const lower = ev.toLowerCase();
+                              return lower.includes('user id and password') || lower.includes('login');
+                            });
+                            const pinReentryTime = latestEventFor(c, (ev) => {
+                              const lower = ev.toLowerCase();
+                              return lower.includes('entered through pin') || lower.includes('pin re-entry');
+                            });
+                            const logoutTime = latestEventFor(c, (ev) => {
+                              const lower = ev.toLowerCase();
+                              return lower.includes('exited') || lower.includes('locked via pin') || lower.includes('sign out');
+                            });
                             return (
                               <tr key={c.id} className={liveInfo ? 'bg-emerald-50/40' : 'hover:bg-slate-50'}>
                                 <td className="px-4 py-3 font-bold text-navy-900">
+                                  <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-navy-900 text-gold-300 mr-1.5">
+                                    {c.id}
+                                  </span>
                                   {c.username}{' '}
                                   {c.phone && <span className="text-slate-400 font-normal">({c.phone})</span>}
                                 </td>
@@ -4717,8 +4730,8 @@ export function AdminPanel({
                   <table className="w-full text-left text-xs">
                     <thead className="bg-navy-950 text-gold-300 font-bold">
                       <tr>
-                        <th className="px-4 py-3">Client</th>
-                        <th className="px-4 py-3">Event</th>
+                        <th className="px-4 py-3">User ID &amp; Client</th>
+                        <th className="px-4 py-3">Entry / Exit Method</th>
                         <th className="px-4 py-3">Time</th>
                       </tr>
                     </thead>
@@ -4726,17 +4739,27 @@ export function AdminPanel({
                       {attendanceLogs.length === 0 ? (
                         <tr>
                           <td colSpan={3} className="px-4 py-8 text-center text-slate-400">
-                            No client login, PIN re-entry, or sign out activity recorded yet.
+                            No client login, PIN unlock, or exit activity recorded yet.
                           </td>
                         </tr>
                       ) : (
-                        attendanceLogs.map((row) => (
+                        attendanceLogs.map((row) => {
+                          const userCode = clientCodeByUuid[row.clientId];
+                          return (
                           <tr key={row.id} className={row.unreadByAdmin ? 'bg-emerald-50/40' : 'hover:bg-slate-50'}>
-                            <td className="px-4 py-3 font-bold text-navy-900">{row.clientName}</td>
+                            <td className="px-4 py-3 font-bold text-navy-900">
+                              {userCode && (
+                                <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-navy-900 text-gold-300 mr-1.5">
+                                  {userCode}
+                                </span>
+                              )}
+                              {row.clientName}
+                            </td>
                             <td className="px-4 py-3 text-slate-700 font-medium">{row.event}</td>
                             <td className="px-4 py-3 font-mono text-slate-500">{row.time}</td>
                           </tr>
-                        ))
+                          );
+                        })
                       )}
                     </tbody>
                   </table>

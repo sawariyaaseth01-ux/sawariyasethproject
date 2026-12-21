@@ -438,3 +438,125 @@ export function ClientProfileModal({ open, client, onClose, onSave, showToast })
     </ModalShell>
   );
 }
+
+export function MobileAppDownloadModal({ open, onClose, deferredPrompt, onClearPrompt, showToast }) {
+  if (!open) return null;
+  const appUrl = typeof window !== 'undefined' ? window.location.origin : '';
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const isIOS = /iPhone|iPad|iPod/i.test(ua);
+
+  const handleNativeInstall = async () => {
+    if (!deferredPrompt) {
+      showToast &&
+        showToast(
+          isIOS
+            ? '📲 On iPhone/iPad: tap Share (⬆️) in Safari and select "Add to Home Screen".'
+            : '📲 Open Chrome menu (⋮) → tap "Install app" or "Add to Home screen".',
+          'info'
+        );
+      return;
+    }
+    try {
+      await deferredPrompt.prompt();
+      const choice = await deferredPrompt.userChoice;
+      if (choice?.outcome === 'accepted') {
+        showToast && showToast('✅ S$TT Mobile App installed! Launch it directly from your Home Screen.', 'success');
+        onClearPrompt && onClearPrompt();
+        onClose();
+      }
+    } catch {
+      showToast && showToast('Use browser menu → "Add to Home screen" to install.', 'info');
+    }
+  };
+
+  const handleDownloadLauncher = () => {
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>S$TT — Sanwariya Seth Trust Trade Mobile App</title>
+  <style>
+    body { margin:0; font-family: system-ui, sans-serif; background:#060E1A; color:#F8E39B; display:flex; align-items:center; justify-content:center; min-height:100vh; text-align:center; padding:24px; }
+    .card { max-width:360px; width:100%; background:#0B192C; border:1px solid #D4AF37; border-radius:20px; padding:24px; }
+    a.btn { display:inline-block; margin-top:16px; padding:12px 20px; border-radius:12px; background:linear-gradient(135deg,#F3D06B,#D4AF37); color:#060E1A; font-weight:800; text-decoration:none; }
+  </style>
+  <script>window.location.replace(${JSON.stringify(appUrl)});</script>
+</head>
+<body>
+  <div class="card">
+    <h2>S$TT Mobile App</h2>
+    <p style="color:#CBD5E1;font-size:13px;">Opening Sanwariya Seth Trust Trade Portal...</p>
+    <a class="btn" href="${appUrl}">Open S$TT App →</a>
+  </div>
+</body>
+</html>`;
+    const blob = new Blob([html], { type: 'text/html' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'SSTT-Mobile-App.html';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast && showToast('⬇️ Downloaded S$TT Mobile App shortcut! Open it anytime or Add to Home Screen.', 'success');
+  };
+
+  return (
+    <ModalShell open={open} onClose={onClose}>
+      <div className="space-y-4 text-xs">
+        <div className="flex justify-between items-center border-b pb-2.5">
+          <div>
+            <h3 className="font-bold text-navy-900 text-base">📱 Download Mobile Application</h3>
+            <p className="text-[11px] text-slate-500">Install S$TT App on Android or iOS for instant 1-tap access</p>
+          </div>
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-700 font-bold text-base">✕</button>
+        </div>
+
+        <div className="p-3.5 rounded-2xl bg-navy-900 text-white border border-gold-500/40 space-y-2.5">
+          <div className="font-bold text-gold-300 text-sm">Install App Directly on Phone (Android &amp; iOS)</div>
+          <p className="text-slate-200 leading-relaxed">
+            Install the official <strong>S$TT App</strong> onto your phone Home Screen so you stay logged in and unlock safely with your 4-Digit PIN without re-entering the website URL.
+          </p>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button
+              type="button"
+              onClick={handleNativeInstall}
+              className="flex-1 py-2.5 px-3 rounded-xl gold-gradient text-navy-950 font-extrabold shadow"
+            >
+              {deferredPrompt ? '📲 Install App Now →' : isIOS ? '🍎 iOS Install Steps' : '🤖 Android Install Steps'}
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadLauncher}
+              className="flex-1 py-2.5 px-3 rounded-xl bg-navy-800 hover:bg-navy-700 text-gold-300 border border-gold-500/40 font-bold"
+            >
+              ⬇️ Download App File
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1">
+            <div className="font-bold text-emerald-900">🤖 Android (Chrome)</div>
+            <ol className="list-decimal pl-4 space-y-0.5 text-emerald-950">
+              <li>Tap <strong>Install App Now</strong> above (or Chrome <strong>⋮</strong> menu).</li>
+              <li>Select <strong>Install app</strong> / <strong>Add to Home screen</strong>.</li>
+              <li>Open <strong>S$TT App</strong> directly from your home screen.</li>
+            </ol>
+          </div>
+          <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 space-y-1">
+            <div className="font-bold text-sky-900">🍎 iOS (iPhone / iPad Safari)</div>
+            <ol className="list-decimal pl-4 space-y-0.5 text-sky-950">
+              <li>Open this portal in <strong>Safari</strong>.</li>
+              <li>Tap the <strong>Share (⬆️)</strong> icon at the bottom.</li>
+              <li>Tap <strong>Add to Home Screen</strong> → <strong>Add</strong>.</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </ModalShell>
+  );
+}

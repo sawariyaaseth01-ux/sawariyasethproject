@@ -4,7 +4,7 @@ import { AdminPanel } from './components/AdminPanel';
 import { AuthGate } from './components/AuthGate';
 import { BrandLogo } from './components/BrandLogo';
 import { ClientPortal } from './components/ClientPortal';
-import { ImageReviewModal, PhotoViewerModal, SevenFieldTokenModal } from './components/Modals';
+import { ImageReviewModal, MobileAppDownloadModal, PhotoViewerModal, SevenFieldTokenModal } from './components/Modals';
 import { playNotificationSound } from './utils/notificationSound';
 
 const CLIENT_LAST_ACTIVE_KEY = 'sstt_client_last_activity';
@@ -80,6 +80,17 @@ export default function App() {
   const [tokenModal, setTokenModal] = useState(null);
   const [photoModal, setPhotoModal] = useState(null);
   const [stagedImageModal, setStagedImageModal] = useState(null);
+  const [appDownloadOpen, setAppDownloadOpen] = useState(false);
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
+
+  useEffect(() => {
+    const handleBeforeInstall = (e) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+  }, []);
 
   const showToast = useCallback((message, type = 'info') => {
     const id = Date.now() + Math.random();
@@ -329,8 +340,14 @@ export default function App() {
           setRole('client');
           if (me.client.firstLoginCompleted && !me.client.mustChangePassword) {
             if (isClientInactivityExpired()) {
+              const wasLocked = localStorage.getItem(CLIENT_PIN_LOCKED_KEY) === '1';
               localStorage.setItem(CLIENT_PIN_LOCKED_KEY, '1');
               setMobileAppLocked(true);
+              if (!wasLocked) {
+                api
+                  .clientPinLock(isMobileViewport ? 'Mobile App' : 'Web Portal', '1 Hr Inactivity')
+                  .catch(() => {});
+              }
             } else {
               touchClientActivity();
               await refreshData('client');
@@ -380,6 +397,9 @@ export default function App() {
       if (!mobileAppLocked && isClientInactivityExpired()) {
         localStorage.setItem(CLIENT_PIN_LOCKED_KEY, '1');
         setMobileAppLocked(true);
+        api
+          .clientPinLock(isMobileViewport ? 'Mobile App' : 'Web Portal', '1 Hr Inactivity')
+          .catch(() => {});
       } else if (!mobileAppLocked && document.visibilityState === 'visible') {
         api.clientHeartbeat(isMobileViewport ? 'Mobile App' : 'Web Portal').catch(() => {});
       }
@@ -393,6 +413,9 @@ export default function App() {
       if (!mobileAppLocked && isClientInactivityExpired()) {
         localStorage.setItem(CLIENT_PIN_LOCKED_KEY, '1');
         setMobileAppLocked(true);
+        api
+          .clientPinLock(isMobileViewport ? 'Mobile App' : 'Web Portal', '1 Hr Inactivity')
+          .catch(() => {});
       }
     }, 30000);
 
@@ -434,15 +457,16 @@ export default function App() {
       const source = isMobileViewport ? 'Mobile App' : 'Web Portal';
       const res = await api.clientLogin({ ...payload, source });
       setAuthSession(res.access_token, 'client');
-      touchClientActivity();
-      setMobileAppLocked(false);
       setClientUser(res.client);
       setRole('client');
       if (res.client.firstLoginCompleted && !res.client.mustChangePassword) {
-        await refreshData('client');
-        showToast(`✅ Welcome, ${res.client.username}!`, 'success');
+        localStorage.setItem(CLIENT_PIN_LOCKED_KEY, '1');
+        setMobileAppLocked(true);
+        showToast('🔐 Credentials verified! Enter your 4-Digit PIN to unlock and view the portal.', 'info');
       } else {
-        showToast('🔐 Verified! Please reset your Password & 4-Digit PIN.', 'info');
+        touchClientActivity();
+        setMobileAppLocked(false);
+        showToast('🔐 First login verified! Please change your Password & 4-Digit PIN.', 'info');
       }
     } catch (err) {
       showToast(`❌ ${err.message}`, 'error');
@@ -488,12 +512,16 @@ export default function App() {
 
   const handleCompleteFirstSetup = async (payload) => {
     try {
-      const res = await api.clientCompleteFirstSetup(payload);
-      touchClientActivity();
+      await api.clientCompleteFirstSetup(payload);
+      clearAuthSession();
+      localStorage.removeItem(CLIENT_LAST_ACTIVE_KEY);
+      localStorage.removeItem(CLIENT_PIN_LOCKED_KEY);
+      localStorage.removeItem('sstt_saved_password');
+      sessionStorage.removeItem('sstt_client_view');
+      setRole('');
+      setClientUser(null);
       setMobileAppLocked(false);
-      setClientUser(res.client);
-      await refreshData('client');
-      showToast('✅ Password & new 4-Digit PIN saved! You will stay logged in (1-hr inactivity PIN lock active).', 'success');
+      showToast('✅ Password & new 4-Digit PIN saved! Please sign in on the Login Page with your User ID & New Password.', 'success');
     } catch (err) {
       showToast(`❌ ${err.message}`, 'error');
     }
@@ -565,6 +593,7 @@ export default function App() {
           }
           onCompleteFirstSetup={handleCompleteFirstSetup}
           onLogout={handleLogout}
+          onOpenAppDownload={() => setAppDownloadOpen(true)}
           showToast={showToast}
         />
       ) : role === 'client' && clientUser ? (
@@ -616,8 +645,10 @@ export default function App() {
           onReopenMobileLock={() => {
             localStorage.setItem(CLIENT_PIN_LOCKED_KEY, '1');
             setMobileAppLocked(true);
-            showToast('🔒 Session locked — Enter 4-Digit PIN to unlock.', 'info');
+            api.clientPinLock(isMobileViewport ? 'Mobile App' : 'Web Portal', 'Manual Lock').catch(() => {});
+            showToast('🔒 Screen Locked — Enter 4-Digit PIN to unlock.', 'info');
           }}
+          onOpenAppDownload={() => setAppDownloadOpen(true)}
           onToggleStar={async (productId) => {
             const isStarred = starredProductIds.includes(productId);
             await wrapAction(
@@ -1258,6 +1289,13 @@ export default function App() {
       <SevenFieldTokenModal modal={tokenModal} onClose={() => setTokenModal(null)} showToast={showToast} />
       <PhotoViewerModal modal={photoModal} onClose={() => setPhotoModal(null)} showToast={showToast} />
       <ImageReviewModal modal={stagedImageModal} onClose={() => setStagedImageModal(null)} showToast={showToast} />
+      <MobileAppDownloadModal
+        open={appDownloadOpen}
+        onClose={() => setAppDownloadOpen(false)}
+        deferredPrompt={deferredInstallPrompt}
+        onClearPrompt={() => setDeferredInstallPrompt(null)}
+        showToast={showToast}
+      />
     </div>
   );
 }

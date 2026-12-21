@@ -36,28 +36,27 @@ router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 @router.post("/client/login")
 def client_login(body: ClientLoginRequest):
     sb = get_supabase()
-    res = sb.table("clients").select("*").ilike("username", body.username.strip()).limit(1).execute()
+    ident = body.username.strip()
+    res = sb.table("clients").select("*").ilike("username", ident).limit(1).execute()
     if not res.data:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username, password, or PIN.")
+        res = sb.table("clients").select("*").ilike("code", ident).limit(1).execute()
+    if not res.data:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid User ID, password, or PIN.")
 
     client = res.data[0]
     if client.get("status") == "Locked":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account locked by Admin. Contact helpline.")
 
     if not verify_secret(body.password, client["password_hash"]):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username, password, or PIN.")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid User ID, password, or PIN.")
 
     first_login = not bool(client.get("first_login_completed", False))
     pin_val = (body.pin or "").strip()
 
     if first_login:
-        if not re.match(r"^\d{4}$", pin_val):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="First login requires your 4-digit PIN along with username and password.",
-            )
-        if not verify_secret(pin_val, client["pin_hash"]):
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid 4-digit PIN.")
+        if pin_val:
+            if not re.match(r"^\d{4}$", pin_val) or not verify_secret(pin_val, client["pin_hash"]):
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid 4-digit PIN.")
         client["must_change_password"] = True
     elif pin_val:
         if not verify_secret(pin_val, client["pin_hash"]):
@@ -67,7 +66,9 @@ def client_login(body: ClientLoginRequest):
     record_attendance(
         sb,
         client,
-        f"First-Time Login ({src})" if first_login else f"Login ({src})",
+        f"Entered through User ID and Password (First-Time Login • {src})"
+        if first_login
+        else f"Entered through User ID and Password ({src})",
     )
     if not first_login:
         mark_client_online(client, src)
@@ -106,7 +107,7 @@ def client_pin_login(body: ClientPinLoginRequest):
 
     src = (body.source or "Web Portal").strip() or "Web Portal"
     sb.table("clients").update({"failed_pin_attempts": 0}).eq("id", client["id"]).execute()
-    record_attendance(sb, client, f"Login ({src})")
+    record_attendance(sb, client, f"Entered through PIN ({src})")
     mark_client_online(client, src)
     token = create_access_token(
         {
@@ -167,7 +168,18 @@ def complete_first_setup(body: ClientCompleteFirstSetupRequest, client: dict = D
 def client_logout(client: dict = Depends(get_current_client)):
     sb = get_supabase()
     mark_client_offline(client["id"])
-    record_attendance(sb, client, "Sign Out")
+    record_attendance(sb, client, "Exited / Signed Out")
+    return {"ok": True}
+
+
+@router.post("/client/pin-lock")
+def client_pin_lock(body: dict | None = None, client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    src = ((body or {}).get("source") or "Web Portal").strip() or "Web Portal"
+    reason = ((body or {}).get("reason") or "").strip()
+    mark_client_offline(client["id"])
+    label = f"Exited / Locked via PIN Screen ({src}{' • ' + reason if reason else ''})"
+    record_attendance(sb, client, label)
     return {"ok": True}
 
 
@@ -177,7 +189,7 @@ def client_pin_unlock(body: ClientPinUnlockRequest, client: dict = Depends(get_c
     if verify_secret(body.pin, client["pin_hash"]):
         src = (body.source or "Web Portal").strip() or "Web Portal"
         sb.table("clients").update({"failed_pin_attempts": 0}).eq("id", client["id"]).execute()
-        record_attendance(sb, client, f"PIN Re-entry ({src})")
+        record_attendance(sb, client, f"Entered through PIN ({src})")
         mark_client_online(client, src)
         return {"unlocked": True, "client": serialize_client(client)}
 

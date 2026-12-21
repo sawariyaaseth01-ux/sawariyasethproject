@@ -63,6 +63,7 @@ export function ClientPortal({
   onOpenTokenModal,
   onOpenPhotoModal,
   onPreviewImageUpload,
+  onOpenAppDownload,
   showToast,
 }) {
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
@@ -232,11 +233,13 @@ export function ClientPortal({
               <BrandLogo compact />
             </div>
             <div className="text-xs text-gold-300 font-semibold uppercase tracking-widest">
-              Session PIN Lock
+              PIN Screen Lock
             </div>
-            <div className="text-base font-bold text-white">{client.username}</div>
+            <div className="text-base font-bold text-white">
+              {client.username} <span className="text-xs text-gold-300 font-mono">({client.id})</span>
+            </div>
             <p className="text-[11px] text-slate-300">
-              Locked after inactivity • Enter your 4-Digit PIN to resume
+              App Lock Active • Enter your 4-Digit PIN to view the dashboard
             </p>
           </div>
 
@@ -1590,6 +1593,18 @@ export function ClientPortal({
                   >
                     💬 Chat with Us
                   </button>
+                  {onOpenAppDownload && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileDropdownOpen(false);
+                        onOpenAppDownload();
+                      }}
+                      className="w-full text-left px-4 py-2 hover:bg-slate-100 text-navy-900 font-bold"
+                    >
+                      📱 Download Mobile Application
+                    </button>
+                  )}
                   <div className="border-t my-1" />
                   <button
                     onClick={onLogout}
@@ -1713,6 +1728,28 @@ export function ClientPortal({
                       >
                         🔢 Change PIN
                       </button>
+                      {onReopenMobileLock && (
+                        <button
+                          onClick={() => {
+                            setProfileDropdownOpen(false);
+                            onReopenMobileLock();
+                          }}
+                          className="w-full text-left px-4 py-2 hover:bg-slate-100"
+                        >
+                          🔒 Lock Screen (PIN Lock)
+                        </button>
+                      )}
+                      {onOpenAppDownload && (
+                        <button
+                          onClick={() => {
+                            setProfileDropdownOpen(false);
+                            onOpenAppDownload();
+                          }}
+                          className="w-full text-left px-4 py-2 hover:bg-slate-100 font-bold text-navy-900"
+                        >
+                          📱 Download Mobile App
+                        </button>
+                      )}
                       <div className="border-t my-1" />
                       <button
                         onClick={onLogout}
@@ -1930,6 +1967,16 @@ export function ClientPortal({
                     {platformStatus.systemOffline ? 'Offline' : platformStatus.isEffectivelyLive ? 'Open' : 'Closed'}
                   </span>
                 </button>
+                {onOpenAppDownload && (
+                  <button
+                    type="button"
+                    onClick={onOpenAppDownload}
+                    className="text-left px-3 py-2.5 rounded-xl text-xs font-extrabold transition shrink-0 flex items-center gap-2 bg-navy-800/90 hover:bg-navy-800 text-gold-300 border border-gold-500/40 mt-1"
+                  >
+                    <span>📱</span>
+                    <span>Download Mobile App</span>
+                  </button>
+                )}
               </div>
             </div>
           </aside>

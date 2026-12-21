@@ -1,21 +1,24 @@
 import React, { useEffect, useState } from 'react';
 import { BrandLogo } from './BrandLogo';
 
+const REMEMBER_ME_KEY = 'sstt_remember_me';
+const SAVED_USER_KEY = 'sstt_saved_userid';
+const SAVED_PASS_KEY = 'sstt_saved_password';
+
 const checkIsAdminRoute = () =>
   typeof window !== 'undefined' &&
   window.location.pathname.replace(/\/+$/, '').toLowerCase() === '/admin';
 
 export function AuthGate({
   onClientLogin,
-  onClientPinLogin,
   onAdminLogin,
   firstSetupClient,
   onCompleteFirstSetup,
   onLogout,
+  onOpenAppDownload,
   showToast,
 }) {
   const [isAdminRoute, setIsAdminRoute] = useState(checkIsAdminRoute);
-  const [showCredentials, setShowCredentials] = useState(false);
 
   useEffect(() => {
     const syncRoute = () => setIsAdminRoute(checkIsAdminRoute());
@@ -24,9 +27,19 @@ export function AuthGate({
   }, []);
 
   const tab = isAdminRoute ? 'admin' : 'client';
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [pin, setPin] = useState('');
+  const [rememberMe, setRememberMe] = useState(
+    () => typeof window !== 'undefined' && localStorage.getItem(REMEMBER_ME_KEY) === '1'
+  );
+  const [username, setUsername] = useState(() =>
+    typeof window !== 'undefined' && !checkIsAdminRoute() && localStorage.getItem(REMEMBER_ME_KEY) === '1'
+      ? localStorage.getItem(SAVED_USER_KEY) || ''
+      : ''
+  );
+  const [password, setPassword] = useState(() =>
+    typeof window !== 'undefined' && !checkIsAdminRoute() && localStorage.getItem(REMEMBER_ME_KEY) === '1'
+      ? localStorage.getItem(SAVED_PASS_KEY) || ''
+      : ''
+  );
   const [loading, setLoading] = useState(false);
 
   // First-time mandatory change of Password + PIN
@@ -35,7 +48,6 @@ export function AuthGate({
   const [confPass, setConfPass] = useState('');
   const [oldPin, setOldPin] = useState('');
   const [newPin, setNewPin] = useState('');
-  const [confPin, setConfPin] = useState('');
 
   if (firstSetupClient) {
     const handleFirstSetupSave = async (e) => {
@@ -49,11 +61,11 @@ export function AuthGate({
         return;
       }
       if (!/^\d{4}$/.test(oldPin)) {
-        showToast('Please enter your old 4-digit PIN.', 'error');
+        showToast('Please enter your old / issued 4-digit PIN.', 'error');
         return;
       }
-      if (!/^\d{4}$/.test(newPin) || newPin !== confPin) {
-        showToast('New 4-Digit PIN and Re-enter New PIN must match (4 numeric digits).', 'error');
+      if (!/^\d{4}$/.test(newPin)) {
+        showToast('New PIN must be exactly 4 numeric digits.', 'error');
         return;
       }
       if (newPin === oldPin) {
@@ -83,10 +95,10 @@ export function AuthGate({
               </div>
             </div>
             <h2 className="text-lg font-extrabold text-navy-900">
-              First-Time Password &amp; PIN Reset
+              Change Password &amp; PIN (First-Time Setup)
             </h2>
             <p className="text-xs text-slate-600">
-              Welcome, <strong>{firstSetupClient.username}</strong>. Verify your issued credentials and set your permanent personal{' '}
+              Welcome, <strong>{firstSetupClient.username}</strong> ({firstSetupClient.id}). Verify your issued credentials and set your permanent{' '}
               <strong>Password</strong> &amp; <strong>4-Digit PIN</strong>.
             </p>
           </div>
@@ -124,20 +136,20 @@ export function AuthGate({
                 placeholder="Confirm new password..."
               />
             </div>
-            <div>
-              <label className="block font-semibold mb-1 text-navy-900">4. Enter Old PIN</label>
-              <input
-                type="password"
-                inputMode="numeric"
-                maxLength={4}
-                value={oldPin}
-                onChange={(e) => setOldPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                required
-                className="w-full px-3 py-2 border rounded-xl font-mono text-center text-base tracking-[0.5em]"
-                placeholder="••••"
-              />
-            </div>
             <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block font-semibold mb-1 text-navy-900">4. Enter Old / Issued PIN</label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={oldPin}
+                  onChange={(e) => setOldPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  required
+                  className="w-full px-3 py-2 border rounded-xl font-mono text-center text-base tracking-[0.5em]"
+                  placeholder="••••"
+                />
+              </div>
               <div>
                 <label className="block font-semibold mb-1 text-navy-900">5. Enter New PIN</label>
                 <input
@@ -151,33 +163,20 @@ export function AuthGate({
                   placeholder="••••"
                 />
               </div>
-              <div>
-                <label className="block font-semibold mb-1 text-navy-900">6. Re-enter New PIN</label>
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={4}
-                  value={confPin}
-                  onChange={(e) => setConfPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                  required
-                  className="w-full px-3 py-2 border rounded-xl font-mono text-center text-base tracking-[0.5em]"
-                  placeholder="••••"
-                />
-              </div>
             </div>
             <button
               type="submit"
               disabled={loading}
               className="w-full py-3 rounded-xl gold-gradient text-navy-950 font-extrabold text-sm shadow mt-1"
             >
-              {loading ? 'Saving...' : 'Save & Enter Portal →'}
+              {loading ? 'Saving...' : 'Save & Return to Login →'}
             </button>
             <button
               type="button"
               onClick={onLogout}
               className="w-full py-2 rounded-xl bg-slate-100 text-slate-700 font-semibold"
             >
-              Cancel & Back to Login
+              Cancel &amp; Back to Login
             </button>
           </form>
         </div>
@@ -201,31 +200,23 @@ export function AuthGate({
       return;
     }
 
-    if (!/^\d{4}$/.test(pin.trim())) {
-      showToast('Please enter your 4-digit PIN.', 'error');
-      return;
-    }
-
-    if (!showCredentials) {
-      setLoading(true);
-      try {
-        const res = await onClientPinLogin(pin.trim());
-        if (res?.requiresFirstLogin) {
-          setShowCredentials(true);
-        }
-      } finally {
-        setLoading(false);
-      }
-      return;
-    }
-
     if (!username.trim() || !password) {
-      showToast('First-time login requires Username, Password, and 4-Digit PIN.', 'error');
+      showToast('Please enter your User ID / Username and Password.', 'error');
       return;
     }
+    if (rememberMe) {
+      localStorage.setItem(REMEMBER_ME_KEY, '1');
+      localStorage.setItem(SAVED_USER_KEY, username.trim());
+      localStorage.setItem(SAVED_PASS_KEY, password);
+    } else {
+      localStorage.removeItem(REMEMBER_ME_KEY);
+      localStorage.removeItem(SAVED_USER_KEY);
+      localStorage.removeItem(SAVED_PASS_KEY);
+    }
+
     setLoading(true);
     try {
-      await onClientLogin({ username: username.trim(), password, pin: pin.trim() });
+      await onClientLogin({ username: username.trim(), password });
     } finally {
       setLoading(false);
     }
@@ -252,57 +243,42 @@ export function AuthGate({
           )}
 
           <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
-            {(tab === 'admin' || showCredentials) && (
-              <>
-                <div>
-                  <label className="block font-bold text-navy-900 mb-1">
-                    {tab === 'client' ? 'Client Username' : 'Admin Username'}
-                  </label>
-                  <input
-                    type="text"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    placeholder={tab === 'client' ? 'Enter client username' : 'admin'}
-                    required
-                    className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:outline-none focus:border-gold-500"
-                  />
-                </div>
+            <div>
+              <label className="block font-bold text-navy-900 mb-1">
+                {tab === 'client' ? 'User ID / Username' : 'Admin Username'}
+              </label>
+              <input
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder={tab === 'client' ? 'Enter Username or Client ID (e.g., CL-101)' : 'admin'}
+                required
+                className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:outline-none focus:border-gold-500"
+              />
+            </div>
 
-                <div>
-                  <label className="block font-bold text-navy-900 mb-1">Password</label>
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter password..."
-                    required
-                    className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:outline-none focus:border-gold-500"
-                  />
-                </div>
-              </>
-            )}
+            <div>
+              <label className="block font-bold text-navy-900 mb-1">Password</label>
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter password..."
+                required
+                className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:outline-none focus:border-gold-500"
+              />
+            </div>
 
             {tab === 'client' && (
-              <div>
-                <label className="block font-bold text-navy-900 mb-1">
-                  4-Digit PIN{' '}
-                  <span className="text-amber-700 font-semibold">
-                    {showCredentials
-                      ? '(First-time login requires Username, Password & PIN)'
-                      : '(Enter your 4-Digit PIN to continue)'}
-                  </span>
-                </label>
+              <label className="flex items-center gap-2 cursor-pointer select-none text-slate-700 font-semibold">
                 <input
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={4}
-                  value={pin}
-                  onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                  placeholder="• • • •"
-                  required
-                  className="w-full px-3.5 py-3 border border-slate-300 rounded-xl font-mono text-center text-lg tracking-[0.65em] focus:outline-none focus:border-gold-500"
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                  className="w-4 h-4 rounded border-slate-300 text-navy-900 accent-amber-600"
                 />
-              </div>
+                <span>Remember Me (Save User ID &amp; Password)</span>
+              </label>
             )}
 
             <button
@@ -314,21 +290,18 @@ export function AuthGate({
                 ? 'Signing In...'
                 : tab === 'admin'
                 ? 'Sign In to Admin Panel →'
-                : showCredentials
-                ? 'Verify & Set New Password + PIN →'
                 : 'Sign In →'}
             </button>
 
-            {tab === 'client' && (
-              <div className="text-center">
-                <span
-                  onClick={() => setShowCredentials((v) => !v)}
-                  className="text-[11px] font-semibold text-navy-800 hover:text-gold-700 underline cursor-pointer"
+            {tab === 'client' && onOpenAppDownload && (
+              <div className="pt-2 border-t border-slate-200 text-center">
+                <button
+                  type="button"
+                  onClick={onOpenAppDownload}
+                  className="w-full py-2.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold text-xs border border-gold-500/30 transition"
                 >
-                  {showCredentials
-                    ? 'Already completed first login? Sign in with PIN only'
-                    : 'First time logging in? Enter Username & Password too'}
-                </span>
+                  📱 Download Mobile Application (Android &amp; iOS)
+                </button>
               </div>
             )}
           </form>

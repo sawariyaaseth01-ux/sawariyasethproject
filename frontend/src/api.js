@@ -57,6 +57,8 @@ export const api = {
     request('/api/auth/client/complete-first-setup', { method: 'POST', body: JSON.stringify(payload) }),
   clientPinUnlock: (pin, source = 'Web Portal') =>
     request('/api/auth/client/pin-unlock', { method: 'POST', body: JSON.stringify({ pin, source }) }),
+  clientPinLock: (source = 'Web Portal', reason = '') =>
+    request('/api/auth/client/pin-lock', { method: 'POST', body: JSON.stringify({ source, reason }) }),
   clientChangePassword: (new_password) =>
     request('/api/auth/client/change-password', { method: 'POST', body: JSON.stringify({ new_password }) }),
   clientChangePin: (payload) =>
