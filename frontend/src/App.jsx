@@ -702,6 +702,14 @@ export default function App() {
               (r) => upsertById(setBuyOrders, r.order)
             )
           }
+          onMarkBuyRead={(id) =>
+            api
+              .adminMarkBuyRead(id)
+              .then((r) => {
+                if (r?.order) upsertById(setBuyOrders, r.order);
+              })
+              .catch(() => {})
+          }
           onIssueBuyToken={(id, tok) =>
             wrapAction(
               () => api.adminIssueBuyToken(id, tok),
@@ -729,6 +737,14 @@ export default function App() {
               `✅ Notice / Reply sent for ${id}!`,
               (r) => upsertById(setSellOrders, r.order)
             )
+          }
+          onMarkSellRead={(id) =>
+            api
+              .adminMarkSellRead(id)
+              .then((r) => {
+                if (r?.order) upsertById(setSellOrders, r.order);
+              })
+              .catch(() => {})
           }
           onIssueSellToken={(id, tok) =>
             wrapAction(
@@ -897,6 +913,20 @@ export default function App() {
               () => api.adminCreateFlyer(payload),
               '📢 Notice Flyer published!',
               (r) => setFlyers((prev) => [r.flyer, ...prev])
+            )
+          }
+          onToggleFlyer={(id) =>
+            wrapAction(
+              () => api.adminToggleFlyer(id),
+              '✅ Notice Flyer status updated.',
+              (r) => upsertById(setFlyers, r.flyer)
+            )
+          }
+          onClearFlyers={() =>
+            wrapAction(
+              () => api.adminClearFlyers(),
+              '🗑️ All Notice Flyers cleared.',
+              () => setFlyers([])
             )
           }
           onDeleteFlyer={(id) =>

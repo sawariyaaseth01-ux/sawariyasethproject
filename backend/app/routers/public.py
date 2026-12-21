@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 
 from app.supabase_client import get_supabase
-from app.utils import get_platform_status_dict, get_rate_history, run_parallel, serialize_product, ttl_get, ttl_set
+from app.utils import get_flyer_placement, get_platform_status_dict, get_rate_history, run_parallel, serialize_product, ttl_get, ttl_set
 
 router = APIRouter(prefix="/api/platform", tags=["Platform"])
 
@@ -47,6 +47,8 @@ def list_active_flyers():
             "title": r["title"],
             "targetChannel": r["target_channel"],
             "targetSection": r["target_section"],
+            "placement": get_flyer_placement(r),
+            "isActive": bool(r.get("is_active", True)),
             "message": r["message"],
             "createdAt": r.get("created_at_label") or "",
         }

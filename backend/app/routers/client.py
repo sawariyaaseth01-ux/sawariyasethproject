@@ -17,6 +17,7 @@ from app.routers.public import list_active_flyers, list_products
 from app.supabase_client import get_supabase, upload_file_to_storage
 from app.utils import (
     append_dt_chat,
+    bump_order_unread,
     format_ist_label,
     format_ist_short_time,
     get_client_profile_logs,
@@ -26,6 +27,7 @@ from app.utils import (
     mark_client_online,
     record_client_profile_change,
     require_platform_live,
+    reset_order_unread,
     run_parallel,
     run_weekly_sunday_purge_if_due,
     serialize_buy_order,
@@ -272,6 +274,7 @@ def create_buy_order(body: BuyOrderCreateRequest, client: dict = Depends(get_cur
             "created_at_label": created_label,
         }
         inserted = sb.table("buy_orders").insert(row).execute().data[0]
+        bump_order_unread(order_id, reset_to=1)
         return {"order": serialize_buy_order(inserted)}
 
     # Auto-assign open token from sequential pool
@@ -302,6 +305,7 @@ def create_buy_order(body: BuyOrderCreateRequest, client: dict = Depends(get_cur
         "created_at_label": created_label,
     }
     inserted = sb.table("buy_orders").insert(row).execute().data[0]
+    bump_order_unread(order_id, reset_to=1)
     return {"order": serialize_buy_order(inserted)}
 
 
@@ -330,6 +334,7 @@ async def upload_buy_order_receipt(
     if ord_row["product_id"] == "aed" and ord_row["status"] == "Pending Sale":
         updates["status"] = "Unsettled Sale"
     updated = sb.table("buy_orders").update(updates).eq("id", order_id).execute().data[0]
+    bump_order_unread(order_id)
     return {"order": serialize_buy_order(updated)}
 
 
@@ -361,6 +366,7 @@ async def upload_buy_order_scanner(
         "scanner_embedded_address": decoded or entered,
         "unread_by_admin": True,
     }).eq("id", order_id).execute().data[0]
+    bump_order_unread(order_id)
     return {"order": serialize_buy_order(updated)}
 
 
@@ -382,6 +388,7 @@ def submit_aed_buy_city(order_id: str, body: ClientCitySubmitRequest, client: di
         updates["charges"] = "₹0 (Ex-Delhi Rate)"
         updates["client_agreed"] = True
     updated = sb.table("buy_orders").update(updates).eq("id", order_id).execute().data[0]
+    bump_order_unread(order_id)
     return {"order": serialize_buy_order(updated)}
 
 
@@ -392,6 +399,7 @@ def reply_aed_buy_order(order_id: str, body: TextMessageRequest, client: dict = 
     convo = list(ord_row.get("aed_conversation") or [])
     convo.append({"sender": "Client", "text": body.text.strip()})
     updated = sb.table("buy_orders").update({"aed_conversation": convo, "unread_by_admin": True}).eq("id", order_id).execute().data[0]
+    bump_order_unread(order_id)
     return {"order": serialize_buy_order(updated)}
 
 
@@ -406,6 +414,7 @@ def agree_aed_buy_order(order_id: str, client: dict = Depends(get_current_client
         "aed_conversation": convo,
         "unread_by_admin": True,
     }).eq("id", order_id).execute().data[0]
+    bump_order_unread(order_id)
     return {"order": serialize_buy_order(updated)}
 
 
@@ -417,6 +426,7 @@ def submit_aed_buy_destination_token(order_id: str, body: SevenFieldToken, clien
         "destination_token": body.model_dump(),
         "unread_by_admin": True,
     }).eq("id", order_id).execute().data[0]
+    bump_order_unread(order_id)
     return {"order": serialize_buy_order(updated)}
 
 
@@ -433,6 +443,7 @@ def cancel_client_buy_order(order_id: str, client: dict = Depends(get_current_cl
         "status": "Cancelled",
         "unread_by_admin": False,
     }).eq("id", order_id).execute().data[0]
+    reset_order_unread(order_id)
     if ord_row.get("token_id"):
         sb.table("tokens").update({"status": "Open", "returned_star": True}).eq("id", ord_row["token_id"]).execute()
     return {"order": serialize_buy_order(updated)}
@@ -505,6 +516,7 @@ def create_sell_order(body: SellOrderCreateRequest, client: dict = Depends(get_c
         "created_at_label": format_ist_label(),
     }
     inserted = sb.table("sell_orders").insert(row).execute().data[0]
+    bump_order_unread(sell_id, reset_to=1)
     return {"order": serialize_sell_order(inserted)}
 
 
@@ -522,6 +534,7 @@ def reply_sell_order(sell_id: str, body: TextMessageRequest, client: dict = Depe
     convo = list(row.get("aed_conversation") or [])
     convo.append({"sender": "Client", "text": body.text.strip()})
     updated = sb.table("sell_orders").update({"aed_conversation": convo, "unread_by_admin": True}).eq("id", sell_id).execute().data[0]
+    bump_order_unread(sell_id)
     return {"order": serialize_sell_order(updated)}
 
 
@@ -536,6 +549,7 @@ def agree_sell_order(sell_id: str, client: dict = Depends(get_current_client)):
         "aed_conversation": convo,
         "unread_by_admin": True,
     }).eq("id", sell_id).execute().data[0]
+    bump_order_unread(sell_id)
     return {"order": serialize_sell_order(updated)}
 
 
@@ -554,6 +568,7 @@ async def upload_sell_order_receipt(
         "payment_receipt_url": url,
         "unread_by_admin": True,
     }).eq("id", sell_id).execute().data[0]
+    bump_order_unread(sell_id)
     return {"order": serialize_sell_order(updated)}
 
 
@@ -565,6 +580,7 @@ def submit_sell_destination_token(sell_id: str, body: SevenFieldToken, client: d
         "destination_token": body.model_dump(),
         "unread_by_admin": True,
     }).eq("id", sell_id).execute().data[0]
+    bump_order_unread(sell_id)
     return {"order": serialize_sell_order(updated)}
 
 

@@ -147,6 +147,7 @@ export const api = {
 
   adminListOrders: () => request('/api/admin/orders'),
   dismissBuyAlerts: () => request('/api/admin/buy-orders/dismiss-alerts', { method: 'POST' }),
+  adminMarkBuyRead: (orderId) => request(`/api/admin/buy-orders/${orderId}/mark-read`, { method: 'POST' }),
   confirmBuyPayment: (orderId) => request(`/api/admin/buy-orders/${orderId}/confirm-payment`, { method: 'POST' }),
   completeBuyOrder: (orderId, file) => {
     const fd = new FormData();
@@ -167,6 +168,7 @@ export const api = {
 
   adminReplySellOrder: (sellId, payload) =>
     request(`/api/admin/sell-orders/${sellId}/reply`, { method: 'POST', body: JSON.stringify(payload) }),
+  adminMarkSellRead: (sellId) => request(`/api/admin/sell-orders/${sellId}/mark-read`, { method: 'POST' }),
   adminIssueSellToken: (sellId, token) =>
     request(`/api/admin/sell-orders/${sellId}/issue-token`, { method: 'POST', body: JSON.stringify(token) }),
   adminConfirmSellReceipt: (sellId) => request(`/api/admin/sell-orders/${sellId}/confirm-receipt`, { method: 'POST' }),
@@ -227,6 +229,8 @@ export const api = {
 
   adminListFlyers: () => request('/api/admin/flyers'),
   adminCreateFlyer: (payload) => request('/api/admin/flyers', { method: 'POST', body: JSON.stringify(payload) }),
+  adminToggleFlyer: (id) => request(`/api/admin/flyers/${id}/toggle`, { method: 'POST' }),
+  adminClearFlyers: () => request('/api/admin/flyers/clear', { method: 'DELETE' }),
   adminDeleteFlyer: (id) => request(`/api/admin/flyers/${id}`, { method: 'DELETE' }),
 
   adminListChats: () => request('/api/admin/chats'),

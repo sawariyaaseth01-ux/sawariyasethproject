@@ -230,6 +230,48 @@ def serialize_client(c: dict) -> dict:
     }
 
 
+_ORDER_UNREAD_LOCK = threading.Lock()
+_ORDER_UNREAD_FALLBACK: dict[str, int] = {}
+
+_FLYER_PLACEMENT_LOCK = threading.Lock()
+_FLYER_PLACEMENT_FALLBACK: dict[str, str] = {}
+
+
+def bump_order_unread(order_id: str, reset_to: int | None = None) -> int:
+    with _ORDER_UNREAD_LOCK:
+        if reset_to is not None:
+            val = max(0, int(reset_to))
+        else:
+            val = _ORDER_UNREAD_FALLBACK.get(order_id, 0) + 1
+        _ORDER_UNREAD_FALLBACK[order_id] = val
+        return val
+
+
+def reset_order_unread(order_id: str) -> None:
+    with _ORDER_UNREAD_LOCK:
+        _ORDER_UNREAD_FALLBACK[order_id] = 0
+
+
+def get_order_unread_count(row: dict) -> int:
+    oid = row.get("id") or ""
+    if not bool(row.get("unread_by_admin", False)):
+        return 0
+    with _ORDER_UNREAD_LOCK:
+        return max(1, _ORDER_UNREAD_FALLBACK.get(oid, 1))
+
+
+def set_flyer_placement_fallback(flyer_id: str, placement: str) -> None:
+    with _FLYER_PLACEMENT_LOCK:
+        _FLYER_PLACEMENT_FALLBACK[flyer_id] = placement
+
+
+def get_flyer_placement(row: dict) -> str:
+    if row.get("placement"):
+        return row["placement"]
+    with _FLYER_PLACEMENT_LOCK:
+        return _FLYER_PLACEMENT_FALLBACK.get(row.get("id") or "", "Top Banner")
+
+
 def serialize_buy_order(o: dict) -> dict:
     return {
         "id": o["id"],
@@ -248,6 +290,7 @@ def serialize_buy_order(o: dict) -> dict:
         "tokenSummary": o.get("token_summary") or "",
         "status": o["status"],
         "unreadByAdmin": bool(o.get("unread_by_admin", False)),
+        "unreadCount": get_order_unread_count(o),
         "charges": o.get("charges") or "",
         "adminNote": o.get("admin_note") or "",
         "aedConversation": o.get("aed_conversation") or [],
@@ -292,6 +335,7 @@ def serialize_sell_order(s: dict) -> dict:
         "adminNote": s.get("admin_note") or "",
         "aedConversation": s.get("aed_conversation") or [],
         "unreadByAdmin": bool(s.get("unread_by_admin", False)),
+        "unreadCount": get_order_unread_count(s),
         "clientAgreed": bool(s.get("client_agreed", False)),
         "originToken": s.get("origin_token"),
         "paymentReceiptUploaded": bool(s.get("payment_receipt_uploaded", False)),

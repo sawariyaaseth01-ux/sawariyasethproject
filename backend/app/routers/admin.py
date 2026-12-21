@@ -28,12 +28,14 @@ from app.utils import (
     format_ist_short_time,
     get_attendance_logs,
     get_client_profile_logs,
+    get_flyer_placement,
     get_live_clients,
     get_platform_status_dict,
     get_rate_history,
     mark_attendance_read,
     record_client_profile_change,
     record_rate_history,
+    reset_order_unread,
     run_parallel,
     run_weekly_sunday_purge_if_due,
     serialize_buy_order,
@@ -41,6 +43,7 @@ from app.utils import (
     serialize_domestic_transfer,
     serialize_product,
     serialize_sell_order,
+    set_flyer_placement_fallback,
     set_product_stock_sides_fallback,
     ttl_invalidate,
     update_dt_with_unread,
@@ -314,8 +317,21 @@ def admin_list_all_orders():
 @router.post("/buy-orders/dismiss-alerts")
 def dismiss_buy_alerts():
     sb = get_supabase()
+    rows = sb.table("buy_orders").select("id").eq("unread_by_admin", True).execute().data or []
+    for r in rows:
+        reset_order_unread(r["id"])
     sb.table("buy_orders").update({"unread_by_admin": False}).eq("unread_by_admin", True).execute()
     return {"ok": True}
+
+
+@router.post("/buy-orders/{order_id}/mark-read")
+def mark_buy_order_read(order_id: str):
+    sb = get_supabase()
+    res = sb.table("buy_orders").update({"unread_by_admin": False}).eq("id", order_id).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    reset_order_unread(order_id)
+    return {"order": serialize_buy_order(res.data[0])}
 
 
 @router.post("/buy-orders/{order_id}/confirm-payment")
@@ -327,6 +343,7 @@ def confirm_buy_payment(order_id: str):
     }).eq("id", order_id).execute()
     if not res.data:
         raise HTTPException(status_code=404, detail="Order not found.")
+    reset_order_unread(order_id)
     return {"order": serialize_buy_order(res.data[0])}
 
 
@@ -349,6 +366,7 @@ async def complete_buy_order(
     }).eq("id", order_id).execute()
     if not res.data:
         raise HTTPException(status_code=404, detail="Order not found.")
+    reset_order_unread(order_id)
     return {"order": serialize_buy_order(res.data[0])}
 
 
@@ -363,6 +381,7 @@ def cancel_buy_order(order_id: str):
         "status": "Cancelled",
         "unread_by_admin": False,
     }).eq("id", order_id).execute().data[0]
+    reset_order_unread(order_id)
     if ord_row.get("token_id"):
         sb.table("tokens").update({"status": "Open", "returned_star": True}).eq("id", ord_row["token_id"]).execute()
     return {"order": serialize_buy_order(updated)}
@@ -390,6 +409,7 @@ def reply_aed_buy_admin(order_id: str, body: AdminReplyOrderRequest):
         "aed_conversation": convo,
         "unread_by_admin": False,
     }).eq("id", order_id).execute().data[0]
+    reset_order_unread(order_id)
     return {"order": serialize_buy_order(updated)}
 
 
@@ -406,6 +426,7 @@ def issue_aed_buy_token(order_id: str, body: SevenFieldToken):
     }).eq("id", order_id).execute()
     if not res.data:
         raise HTTPException(status_code=404, detail="Order not found.")
+    reset_order_unread(order_id)
     return {"order": serialize_buy_order(res.data[0])}
 
 
@@ -433,6 +454,16 @@ def intimate_buy_office(order_id: str):
 
 # ---------------- SELL ORDERS ----------------
 
+@router.post("/sell-orders/{sell_id}/mark-read")
+def mark_sell_order_read(sell_id: str):
+    sb = get_supabase()
+    res = sb.table("sell_orders").update({"unread_by_admin": False}).eq("id", sell_id).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Sell order not found.")
+    reset_order_unread(sell_id)
+    return {"order": serialize_sell_order(res.data[0])}
+
+
 @router.post("/sell-orders/{sell_id}/reply")
 def reply_sell_admin(sell_id: str, body: AdminReplyOrderRequest):
     sb = get_supabase()
@@ -450,6 +481,7 @@ def reply_sell_admin(sell_id: str, body: AdminReplyOrderRequest):
         "aed_conversation": convo,
         "unread_by_admin": False,
     }).eq("id", sell_id).execute().data[0]
+    reset_order_unread(sell_id)
     return {"order": serialize_sell_order(updated)}
 
 
@@ -465,6 +497,7 @@ def issue_sell_token(sell_id: str, body: SevenFieldToken):
     }).eq("id", sell_id).execute()
     if not res.data:
         raise HTTPException(status_code=404, detail="Sell order not found.")
+    reset_order_unread(sell_id)
     return {"order": serialize_sell_order(res.data[0])}
 
 
@@ -936,6 +969,8 @@ def admin_list_flyers():
                 "title": f["title"],
                 "targetChannel": f["target_channel"],
                 "targetSection": f["target_section"],
+                "placement": get_flyer_placement(f),
+                "isActive": bool(f.get("is_active", True)),
                 "message": f["message"],
                 "createdAt": f.get("created_at_label") or "",
             }
@@ -948,16 +983,20 @@ def admin_list_flyers():
 def admin_create_flyer(body: FlyerCreateRequest):
     sb = get_supabase()
     fly_id = f"FLY-{uuid.uuid4().hex[:8].upper()}"
+    set_flyer_placement_fallback(fly_id, body.placement)
     row = {
         "id": fly_id,
         "title": body.title.strip(),
         "target_channel": body.target_channel,
         "target_section": body.target_section,
         "message": body.message.strip(),
-        "is_active": True,
+        "is_active": bool(body.is_active),
         "created_at_label": format_ist_label(),
     }
-    inserted = sb.table("notice_flyers").insert(row).execute().data[0]
+    try:
+        inserted = sb.table("notice_flyers").insert({**row, "placement": body.placement}).execute().data[0]
+    except Exception:
+        inserted = sb.table("notice_flyers").insert(row).execute().data[0]
     ttl_invalidate("flyers_active")
     return {
         "flyer": {
@@ -965,10 +1004,43 @@ def admin_create_flyer(body: FlyerCreateRequest):
             "title": inserted["title"],
             "targetChannel": inserted["target_channel"],
             "targetSection": inserted["target_section"],
+            "placement": get_flyer_placement(inserted),
+            "isActive": bool(inserted.get("is_active", True)),
             "message": inserted["message"],
             "createdAt": inserted.get("created_at_label") or "",
         }
     }
+
+
+@router.post("/flyers/{flyer_id}/toggle")
+def admin_toggle_flyer(flyer_id: str):
+    sb = get_supabase()
+    cur = sb.table("notice_flyers").select("*").eq("id", flyer_id).limit(1).execute().data
+    if not cur:
+        raise HTTPException(status_code=404, detail="Notice flyer not found.")
+    next_active = not bool(cur[0].get("is_active", True))
+    updated = sb.table("notice_flyers").update({"is_active": next_active}).eq("id", flyer_id).execute().data[0]
+    ttl_invalidate("flyers_active")
+    return {
+        "flyer": {
+            "id": updated["id"],
+            "title": updated["title"],
+            "targetChannel": updated["target_channel"],
+            "targetSection": updated["target_section"],
+            "placement": get_flyer_placement(updated),
+            "isActive": bool(updated.get("is_active", True)),
+            "message": updated["message"],
+            "createdAt": updated.get("created_at_label") or "",
+        }
+    }
+
+
+@router.delete("/flyers/clear")
+def admin_clear_all_flyers():
+    sb = get_supabase()
+    sb.table("notice_flyers").delete().neq("id", "").execute()
+    ttl_invalidate("flyers_active")
+    return {"ok": True}
 
 
 @router.delete("/flyers/{flyer_id}")

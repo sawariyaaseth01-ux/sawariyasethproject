@@ -39,10 +39,12 @@ export function AdminPanel({
   onCompleteBuyOrder,
   onCancelBuyOrder,
   onReplyBuyOrder,
+  onMarkBuyRead,
   onIssueBuyToken,
   onUploadBuyReceivedPhoto,
   onIntimateBuyOffice,
   onReplySellOrder,
+  onMarkSellRead,
   onIssueSellToken,
   onConfirmSellReceipt,
   onUploadSellReceivedPhoto,
@@ -67,6 +69,8 @@ export function AdminPanel({
   onMarkTokenUsed,
   onRestoreToken,
   onCreateFlyer,
+  onToggleFlyer,
+  onClearFlyers,
   onDeleteFlyer,
   onReplyChat,
   onMarkChatRead,
@@ -77,8 +81,9 @@ export function AdminPanel({
   showToast,
 }) {
   const [activeModule, setActiveModule] = useState('update-rates');
-  const [usdtSaleFilter, setUsdtSaleFilter] = useState('All');
-  const [aedSaleFilter, setAedSaleFilter] = useState('All');
+  const [dtFilter, setDtFilter] = useState('Pending');
+  const [usdtSaleFilter, setUsdtSaleFilter] = useState('Pending Sale');
+  const [aedSaleFilter, setAedSaleFilter] = useState('Pending Sale');
   const [usdtPurchaseFilter, setUsdtPurchaseFilter] = useState('Pending Purchase');
   const [aedPurchaseFilter, setAedPurchaseFilter] = useState('Pending Purchase');
   const [clientTab, setClientTab] = useState('Active Clients');
@@ -127,6 +132,9 @@ export function AdminPanel({
   // Flyers form
   const [flyTitle, setFlyTitle] = useState('');
   const [flyMessage, setFlyMessage] = useState('');
+  const [flyPlacement, setFlyPlacement] = useState('Top Banner');
+  const [flySection, setFlySection] = useState('All Sections');
+  const [flyChannel, setFlyChannel] = useState('Both');
 
   // Chat state
   const [selectedChatClientCode, setSelectedChatClientCode] = useState(clients[0]?.id || '');
@@ -146,6 +154,10 @@ export function AdminPanel({
   const [tokenPoolModal, setTokenPoolModal] = useState(null); // { mode: 'view'|'edit', token }
   const [stockPromptProduct, setStockPromptProduct] = useState(null);
   const [selectedDtId, setSelectedDtId] = useState(null);
+  const [selectedUsdtSaleId, setSelectedUsdtSaleId] = useState(null);
+  const [selectedUsdtPurchaseId, setSelectedUsdtPurchaseId] = useState(null);
+  const [selectedAedSaleId, setSelectedAedSaleId] = useState(null);
+  const [selectedAedPurchaseId, setSelectedAedPurchaseId] = useState(null);
 
   useEffect(() => {
     if (clientModal?.mode !== 'view' || !clientModal?.client?.id) {
@@ -174,21 +186,22 @@ export function AdminPanel({
   const [termsDraft, setTermsDraft] = useState([]);
   const [safetyDraft, setSafetyDraft] = useState([]);
 
-  const unreadDtCount = domesticTransfers.reduce(
-    (sum, d) => sum + (Number(d.unreadCount) > 0 ? Number(d.unreadCount) : d.unreadByAdmin ? 1 : 0),
-    0
-  );
+  const itemUnreadCount = (item) =>
+    Number(item?.unreadCount) > 0 ? Number(item.unreadCount) : item?.unreadByAdmin ? 1 : 0;
+
+  const sumUnread = (arr) => arr.reduce((sum, x) => sum + itemUnreadCount(x), 0);
+
+  const unreadDtCount = sumUnread(domesticTransfers);
   const usdtBuyOrders = buyOrders.filter((o) => o.productId !== 'aed');
   const aedBuyOrders = buyOrders.filter((o) => o.productId === 'aed');
   const usdtSellOrders = sellOrders.filter((s) => s.productId !== 'aed');
   const aedSellOrders = sellOrders.filter((s) => s.productId === 'aed');
 
-  const unreadUsdtSaleCount = usdtBuyOrders.filter((o) => o.unreadByAdmin).length;
-  const unreadAedSaleCount = aedBuyOrders.filter((o) => o.unreadByAdmin).length;
-  const unreadUsdtPurchaseCount = usdtSellOrders.filter((s) => s.unreadByAdmin).length;
-  const unreadAedPurchaseCount = aedSellOrders.filter((s) => s.unreadByAdmin).length;
-  const unreadSaleOrders = buyOrders.filter((o) => o.unreadByAdmin);
-  const unreadSaleCount = unreadSaleOrders.length;
+  const unreadUsdtSaleCount = sumUnread(usdtBuyOrders);
+  const unreadAedSaleCount = sumUnread(aedBuyOrders);
+  const unreadUsdtPurchaseCount = sumUnread(usdtSellOrders);
+  const unreadAedPurchaseCount = sumUnread(aedSellOrders);
+  const unreadSaleCount = sumUnread(buyOrders);
   const unreadChatCount = chatMessages.filter((m) => m.sender === 'user' && m.unreadByAdmin).length;
   const unreadAttendanceCount = attendanceLogs.filter((a) => a.unreadByAdmin).length;
   const liveClientCount = liveClients.length;
@@ -267,7 +280,112 @@ export function AdminPanel({
     { id: 'policies', icon: '📜', label: '14. TERMS & WALLET SAFETY', badge: 0 },
     { id: 'working-hours', icon: '🕒', label: '15. WORKING HOURS & GO LIVE', badge: 0 },
     { id: 'rate-history', icon: '📈', label: '16. RATE HISTORY', badge: 0 },
+    { id: 'notification-sound', icon: '🔊', label: '17. NOTIFICATION SOUND', badge: 0 },
   ];
+
+  const resetSelectedRowViews = () => {
+    setSelectedDtId(null);
+    setSelectedUsdtSaleId(null);
+    setSelectedUsdtPurchaseId(null);
+    setSelectedAedSaleId(null);
+    setSelectedAedPurchaseId(null);
+  };
+
+  const renderFilterTabs = (tabs, activeTab, onSelectTab, getUnreadForTab) => (
+    <div className="flex flex-wrap gap-2">
+      {tabs.map((tab) => {
+        const tabUnread = getUnreadForTab ? getUnreadForTab(tab) : 0;
+        const isActive = activeTab === tab;
+        return (
+          <button
+            key={tab}
+            type="button"
+            onClick={() => onSelectTab(tab)}
+            className={`px-4 py-1.5 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 transition ${
+              isActive
+                ? 'bg-navy-900 text-gold-300 border-gold-500 shadow-sm'
+                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+            }`}
+          >
+            <span>{tab}</span>
+            {tabUnread > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold inline-flex items-center gap-0.5 bg-rose-600 text-white animate-pulse">
+                <span>🔔</span>
+                <span>{tabUnread}</span>
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  const renderCompactRowList = (items, emptyText, getMeta, onViewItem) => {
+    if (items.length === 0) {
+      return (
+        <div className="p-6 bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
+          {emptyText}
+        </div>
+      );
+    }
+    return (
+      <div className="space-y-2 max-w-4xl">
+        {items.map((item, idx) => {
+          const rowUnread = itemUnreadCount(item);
+          const meta = getMeta(item);
+          return (
+            <div
+              key={item.id}
+              className={`bg-white rounded-xl border px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs transition ${
+                rowUnread > 0 ? 'border-rose-300 bg-rose-50/20' : 'border-slate-200'
+              }`}
+            >
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <span className="text-xs font-extrabold text-slate-400 w-5 shrink-0">{idx + 1}.</span>
+                <span className="font-mono font-bold px-2 py-0.5 rounded-lg bg-navy-900 text-gold-300 shrink-0">
+                  {item.id}
+                </span>
+                <span className="font-bold text-navy-900 text-sm truncate">{item.clientName}</span>
+                {meta.subtitle && <span className="text-slate-600 font-semibold shrink-0">{meta.subtitle}</span>}
+                {meta.amount && (
+                  <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 font-bold border border-emerald-200 shrink-0">
+                    {meta.amount}
+                  </span>
+                )}
+                {meta.extra && (
+                  <span className="px-2 py-0.5 rounded-lg bg-amber-50 text-amber-900 font-bold border border-amber-200 shrink-0">
+                    {meta.extra}
+                  </span>
+                )}
+                <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-navy-900 font-bold border border-slate-200 shrink-0">
+                  {item.status}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0 ml-auto">
+                {rowUnread > 0 && (
+                  <span
+                    title={`${rowUnread} unread notification${rowUnread === 1 ? '' : 's'}`}
+                    className="px-2.5 py-1 rounded-full bg-rose-600 text-white font-extrabold text-[11px] inline-flex items-center gap-1 shadow-sm animate-pulse"
+                  >
+                    <span>🔔</span>
+                    <span>{rowUnread}</span>
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onViewItem(item, rowUnread)}
+                  className="px-4 py-1.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold border border-gold-500/30 transition"
+                >
+                  View →
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
 
   const getTokenDraft = (key, item, isBuy) => {
     if (tokenIssueDrafts[key]) return tokenIssueDrafts[key];
@@ -776,12 +894,12 @@ export function AdminPanel({
         <div className="px-2.5 py-2 mb-2 border-b border-gold-500/20 flex items-center justify-between gap-2">
           <div>
             <div className="text-xs font-bold text-gold-400 uppercase tracking-wider">S$TT Admin Control</div>
-            <div className="text-[11px] text-slate-400">All 16 Management Modules</div>
+            <div className="text-[11px] text-slate-400">All 17 Management Modules</div>
           </div>
           <button
             onClick={() => {
               setActiveModule('home');
-              setSelectedDtId(null);
+              resetSelectedRowViews();
             }}
             className={`px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition flex items-center gap-1 border shrink-0 ${
               activeModule === 'home'
@@ -799,9 +917,7 @@ export function AdminPanel({
               key={m.id}
               onClick={() => {
                 setActiveModule(m.id);
-                if (m.id === 'domestic-transfers') {
-                  setSelectedDtId(null);
-                }
+                resetSelectedRowViews();
                 if (m.id === 'chatbot-logs' && selectedChatClientCode) {
                   onMarkChatRead(selectedChatClientCode);
                 }
@@ -866,75 +982,6 @@ export function AdminPanel({
       <section className="flex-1 p-4 sm:p-6 overflow-y-auto">
         {activeModule !== 'home' && (
           <div className="max-w-5xl mx-auto space-y-4">
-          {/* Section 7.1: Notification Sound Preference Bar */}
-          <div className="bg-white rounded-2xl border border-slate-200 px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 font-bold text-navy-900">
-              <span>🔔 Notification Sound:</span>
-              <span className="text-[11px] font-normal text-slate-500">
-                Plays automatically on new orders, inquiries &amp; messages
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <select
-                value={alertSound}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  setAlertSound(next);
-                  localStorage.setItem('sstt_admin_alert_sound', next);
-                  playNotificationSound(next);
-                }}
-                className="px-3 py-1.5 border border-slate-300 rounded-xl bg-slate-50 font-bold text-navy-900"
-              >
-                {NOTIFICATION_SOUNDS.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={() => playNotificationSound(alertSound)}
-                className="px-3 py-1.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold"
-              >
-                🔊 Test
-              </button>
-            </div>
-          </div>
-
-          {unreadSaleCount > 0 && (
-            <div className="bg-amber-50 border-2 border-gold-500 rounded-2xl p-3.5 shadow-lg flex flex-wrap items-center justify-between gap-3 golden-blink">
-              <div className="flex items-center gap-3">
-                <span className="w-10 h-10 rounded-xl bg-rose-600 text-white flex items-center justify-center text-lg shadow animate-bounce shrink-0">
-                  🔔
-                </span>
-                <div>
-                  <div className="text-xs font-extrabold uppercase tracking-wider text-rose-700">
-                    Immediate Sale Notification ({unreadSaleCount} New {unreadSaleCount === 1 ? 'Sale' : 'Sales'})
-                  </div>
-                  <div className="text-xs text-navy-950 font-semibold mt-0.5">
-                    Latest: <strong>{unreadSaleOrders[0].clientName}</strong> placed{' '}
-                    <strong>{unreadSaleOrders[0].id}</strong> ({unreadSaleOrders[0].productName} •{' '}
-                    {formatINR(unreadSaleOrders[0].totalAmount)})
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setActiveModule(unreadSaleOrders[0].productId === 'aed' ? 'aed-sale' : 'usdt-sale')}
-                  className="px-4 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold text-xs shadow"
-                >
-                  Open {unreadSaleOrders[0].productId === 'aed' ? 'AED Sale' : 'USDT Sale'} ({unreadSaleCount}) →
-                </button>
-                <button
-                  onClick={onDismissBuyAlerts}
-                  className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold text-xs"
-                >
-                  ✔ Dismiss Alert
-                </button>
-              </div>
-            </div>
-          )}
-
           {/* 1. UPDATE RATES */}
           {activeModule === 'update-rates' && (
             <div className="space-y-4">
@@ -1826,87 +1873,43 @@ export function AdminPanel({
           {/* 3. DOMESTIC TRANSFERS */}
           {activeModule === 'domestic-transfers' && (() => {
             const selectedDt = selectedDtId ? domesticTransfers.find((d) => d.id === selectedDtId) : null;
+            const dtBuckets = {
+              Pending: (d) => ['Requested', 'Quoted', 'Agreed'].includes(d.status),
+              Unsettled: (d) => d.status === 'Token Issued',
+              Completed: (d) => d.status === 'Completed',
+              All: () => true,
+            };
+            const dtFiltered = domesticTransfers.filter(dtBuckets[dtFilter] || dtBuckets.All);
 
             if (!selectedDt) {
               return (
-                <div className="space-y-4 max-w-3xl">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 max-w-4xl">
                     <h2 className="text-xl font-bold text-navy-900 uppercase">
                       3. DOMESTIC TRANSFERS ({domesticTransfers.length} INQUIRIES)
                     </h2>
-                    {unreadDtCount > 0 && (
-                      <span className="px-3 py-1 rounded-full bg-rose-600 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm">
-                        <span>🔔</span>
-                        <span>{unreadDtCount} Unread</span>
-                      </span>
-                    )}
                   </div>
-                  {domesticTransfers.length === 0 ? (
-                    <div className="bg-white rounded-2xl border border-slate-200 p-6 text-xs text-slate-500">
-                      No domestic transfer inquiries yet. Client requests will appear here as compact rows so you can open each client&apos;s chat &amp; tokens individually.
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      {domesticTransfers.map((item, idx) => {
-                        const rowUnread = Number(item.unreadCount) > 0 ? Number(item.unreadCount) : item.unreadByAdmin ? 1 : 0;
-                        return (
-                          <div
-                            key={item.id}
-                            className={`bg-white rounded-xl border px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs transition ${
-                              rowUnread > 0 ? 'border-rose-300 bg-rose-50/20' : 'border-slate-200'
-                            }`}
-                          >
-                            <div className="flex flex-wrap items-center gap-2 min-w-0">
-                              <span className="text-xs font-extrabold text-slate-400 w-5 shrink-0">{idx + 1}.</span>
-                              <span className="font-mono font-bold px-2 py-0.5 rounded-lg bg-navy-900 text-gold-300 shrink-0">
-                                {item.id}
-                              </span>
-                              <span className="font-bold text-navy-900 text-sm truncate">{item.clientName}</span>
-                              <span className="text-slate-600 font-semibold shrink-0">
-                                ({item.fromCity} → {item.toCity})
-                              </span>
-                              {item.amountInr > 0 && (
-                                <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 font-bold border border-emerald-200 shrink-0">
-                                  {formatINR(item.amountInr)}
-                                </span>
-                              )}
-                              {item.weightKg && (
-                                <span className="px-2 py-0.5 rounded-lg bg-amber-50 text-amber-900 font-bold border border-amber-200 shrink-0">
-                                  {item.weightKg}
-                                </span>
-                              )}
-                              <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-navy-900 font-bold border border-slate-200 shrink-0">
-                                {item.status}
-                              </span>
-                            </div>
-
-                            <div className="flex items-center gap-2 shrink-0 ml-auto">
-                              {rowUnread > 0 && (
-                                <span
-                                  title={`${rowUnread} unread notification${rowUnread === 1 ? '' : 's'}`}
-                                  className="px-2.5 py-1 rounded-full bg-rose-600 text-white font-extrabold text-[11px] inline-flex items-center gap-1 shadow-sm animate-pulse"
-                                >
-                                  <span>🔔</span>
-                                  <span>{rowUnread}</span>
-                                </span>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedDtId(item.id);
-                                  if (rowUnread > 0 && onMarkDomesticRead) {
-                                    onMarkDomesticRead(item.id);
-                                  }
-                                }}
-                                className="px-4 py-1.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold border border-gold-500/30 transition"
-                              >
-                                View →
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                  {renderFilterTabs(
+                    ['Pending', 'Unsettled', 'Completed', 'All'],
+                    dtFilter,
+                    setDtFilter,
+                    (tab) =>
+                      tab === 'Pending' || tab === 'Unsettled'
+                        ? sumUnread(domesticTransfers.filter(dtBuckets[tab]))
+                        : 0
+                  )}
+                  {renderCompactRowList(
+                    dtFiltered,
+                    `No domestic transfer inquiries in "${dtFilter}".`,
+                    (item) => ({
+                      subtitle: `(${item.fromCity} → ${item.toCity})`,
+                      amount: item.amountInr > 0 ? formatINR(item.amountInr) : '',
+                      extra: item.weightKg || '',
+                    }),
+                    (item, rowUnread) => {
+                      setSelectedDtId(item.id);
+                      if (rowUnread > 0 && onMarkDomesticRead) onMarkDomesticRead(item.id);
+                    }
                   )}
                 </div>
               );
@@ -2378,252 +2381,267 @@ export function AdminPanel({
 
           {/* 4. USDT SALE */}
           {activeModule === 'usdt-sale' && (() => {
-            const filters = ['All', 'Pending Sale', 'Unsettled Sale', 'Completed Sale'];
+            const filters = ['Pending Sale', 'Unsettled Sale', 'Completed Sale', 'All'];
             const filteredOrders =
               usdtSaleFilter === 'All' ? usdtBuyOrders : usdtBuyOrders.filter((o) => o.status === usdtSaleFilter);
+            const selectedOrd = selectedUsdtSaleId ? usdtBuyOrders.find((o) => o.id === selectedUsdtSaleId) : null;
+
+            if (!selectedOrd) {
+              return (
+                <div className="space-y-4">
+                  <h2 className="text-xl font-bold text-navy-900 uppercase">4. USDT SALE (Client USDT BUY Orders)</h2>
+                  {renderFilterTabs(filters, usdtSaleFilter, setUsdtSaleFilter, (tab) =>
+                    tab === 'Pending Sale' || tab === 'Unsettled Sale'
+                      ? sumUnread(usdtBuyOrders.filter((o) => o.status === tab))
+                      : 0
+                  )}
+                  {renderCompactRowList(
+                    filteredOrders,
+                    `No USDT Sale orders in "${usdtSaleFilter}".`,
+                    (ord) => ({
+                      subtitle: `${ord.productName} (${Number(ord.quantity).toLocaleString('en-IN')})`,
+                      amount: formatINR(ord.totalAmount),
+                    }),
+                    (ord, rowUnread) => {
+                      setSelectedUsdtSaleId(ord.id);
+                      if (rowUnread > 0 && onMarkBuyRead) onMarkBuyRead(ord.id);
+                    }
+                  )}
+                </div>
+              );
+            }
+
+            const ord = selectedOrd;
             return (
               <div className="space-y-4">
-                <h2 className="text-xl font-bold text-navy-900 uppercase">4. USDT SALE (Client USDT BUY Orders)</h2>
-                <div className="flex flex-wrap gap-2">
-                  {filters.map((f) => (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
                     <button
-                      key={f}
-                      onClick={() => setUsdtSaleFilter(f)}
-                      className={`px-4 py-1.5 rounded-xl text-xs font-bold border ${
-                        usdtSaleFilter === f
-                          ? 'bg-navy-900 text-gold-300 border-gold-500'
-                          : 'bg-white text-slate-700 border-slate-300'
-                      }`}
+                      type="button"
+                      onClick={() => setSelectedUsdtSaleId(null)}
+                      className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-navy-900 font-bold text-xs border border-slate-300 shadow-sm transition"
                     >
-                      {f}
+                      ← Back
                     </button>
-                  ))}
+                    <h2 className="text-lg sm:text-xl font-bold text-navy-900 uppercase">
+                      {ord.id} • {ord.clientName} ({ord.productName})
+                    </h2>
+                  </div>
+                  <span className="px-3 py-1 rounded-full bg-navy-900 text-gold-300 text-xs font-bold">
+                    {ord.status}
+                  </span>
                 </div>
-                <div className="space-y-3">
-                  {filteredOrders.length === 0 && (
-                    <div className="p-6 bg-white rounded-2xl border text-xs text-slate-500">
-                      No USDT Sale orders in &quot;{usdtSaleFilter}&quot;.
+                <div className="bg-white rounded-2xl border border-gold-500/40 p-4 shadow-sm space-y-2.5 text-xs">
+                  <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-2">
+                    <div>
+                      <span className="font-mono font-bold px-2 py-0.5 rounded bg-navy-900 text-gold-300">
+                        {ord.id}
+                      </span>
+                      <strong className="text-sm text-navy-900 ml-1">{ord.clientName}</strong> —{' '}
+                      <span>
+                        {ord.productName} ({Number(ord.quantity).toLocaleString('en-IN')})
+                      </span>
                     </div>
-                  )}
-                  {filteredOrders.map((ord) => (
-                    <div
-                      key={ord.id}
-                      className={`bg-white rounded-2xl border ${
-                        ord.unreadByAdmin ? 'border-rose-400' : 'border-slate-200'
-                      } p-4 shadow-sm space-y-2.5 text-xs`}
-                    >
-                      <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-2">
-                        <div>
-                          <span className="font-mono font-bold px-2 py-0.5 rounded bg-navy-900 text-gold-300">
-                            {ord.id}
-                          </span>
-                          <strong className="text-sm text-navy-900 ml-1">{ord.clientName}</strong> —{' '}
-                          <span>
-                            {ord.productName} ({Number(ord.quantity).toLocaleString('en-IN')})
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-emerald-700 text-sm">{formatINR(ord.totalAmount)}</span>
-                          <span className="px-2.5 py-0.5 rounded-full bg-slate-100 font-bold">{ord.status}</span>
-                        </div>
-                      </div>
-                      <div className="space-y-1.5">
-                        <div>
-                          <strong>Issued Token:</strong> <span className="font-mono">{ord.tokenSummary}</span>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <strong>Client Paid Token Receipt:</strong>
-                          {ord.paymentReceiptUploaded ? (
-                            <>
-                              <span className="text-emerald-700 font-bold">
-                                ✔ Uploaded ({ord.paymentReceiptFileName || 'receipt.jpg'})
-                              </span>
-                              <button
-                                onClick={() =>
-                                  onOpenPhotoModal({
-                                    title: `Client Paid Token Receipt (${ord.id})`,
-                                    subtitle: `Uploaded by ${ord.clientName}`,
-                                    fileName: ord.paymentReceiptFileName || 'receipt.jpg',
-                                    previewUrl: ord.paymentReceiptPreviewUrl,
-                                  })
-                                }
-                                className="px-2.5 py-0.5 rounded bg-navy-900 text-gold-300 font-bold text-[11px]"
-                              >
-                                🔍 View
-                              </button>
-                              <button
-                                onClick={() =>
-                                  downloadTokenOrProofImage(
-                                    ord.paymentReceiptFileName || `Receipt_${ord.id}.png`,
-                                    ord.paymentReceiptPreviewUrl,
-                                    `Client Paid Token (${ord.id})`,
-                                    `Uploaded by ${ord.clientName}`,
-                                    showToast
-                                  )
-                                }
-                                className="px-2.5 py-0.5 rounded gold-gradient text-navy-950 font-bold text-[11px]"
-                              >
-                                ⬇️ Download
-                              </button>
-                              <button
-                                onClick={() =>
-                                  shareTokenOrProofViaWhatsApp(
-                                    `Client Paid Token (${ord.id})`,
-                                    `Uploaded by ${ord.clientName}`,
-                                    ord.paymentReceiptFileName || `Receipt_${ord.id}.png`,
-                                    ord.paymentReceiptPreviewUrl,
-                                    showToast
-                                  )
-                                }
-                                className="px-2.5 py-0.5 rounded bg-emerald-600 text-white font-bold text-[11px]"
-                              >
-                                📲 Share via WhatsApp
-                              </button>
-                            </>
-                          ) : (
-                            <span className="text-slate-500">⏳ Awaiting client upload</span>
-                          )}
-                        </div>
-                        <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                              <strong>Client QR Scanner &amp; Wallet:</strong>{' '}
-                              {ord.scannerUploaded ? (
-                                <>
-                                  ✅ Verified (<code className="font-mono font-bold text-navy-900">{ord.enteredWalletAddress}</code>)
-                                </>
-                              ) : (
-                                <span className="text-slate-500">⏳ Awaiting Client Scanner</span>
-                              )}
-                            </div>
-                            {ord.scannerUploaded && (
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <button
-                                  onClick={() =>
-                                    onOpenPhotoModal({
-                                      title: `Client USDT QR Scanner (${ord.id})`,
-                                      subtitle: `Wallet: ${ord.enteredWalletAddress}`,
-                                      fileName: ord.scannerFileName || 'wallet_qr.png',
-                                      previewUrl: ord.scannerPreviewUrl,
-                                    })
-                                  }
-                                  className="px-2.5 py-1 rounded-lg bg-navy-900 text-gold-300 font-bold text-[11px]"
-                                >
-                                  🔍 View QR Scanner
-                                </button>
-                                <button
-                                  onClick={() =>
-                                    copyTextToClipboard(ord.enteredWalletAddress, 'Wallet Address', showToast)
-                                  }
-                                  className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-navy-900 font-bold text-[11px]"
-                                >
-                                  📋 Copy Address
-                                </button>
-                                <button
-                                  onClick={() =>
-                                    shareTokenOrProofViaWhatsApp(
-                                      `USDT QR Scanner - ${ord.id}`,
-                                      `Client: ${ord.clientName} • Wallet: ${ord.enteredWalletAddress}`,
-                                      ord.scannerFileName || 'usdt_qr_scanner.png',
-                                      ord.scannerPreviewUrl,
-                                      showToast
-                                    )
-                                  }
-                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px]"
-                                >
-                                  📲 Share QR &amp; Address on WhatsApp
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                          {ord.scannerUploaded && ord.scannerPreviewUrl && (
-                            <div className="flex items-center gap-3 pt-1">
-                              <img
-                                src={ord.scannerPreviewUrl}
-                                alt="Client Wallet QR Scanner"
-                                onClick={() =>
-                                  onOpenPhotoModal({
-                                    title: `Client USDT QR Scanner (${ord.id})`,
-                                    subtitle: `Wallet: ${ord.enteredWalletAddress}`,
-                                    fileName: ord.scannerFileName || 'wallet_qr.png',
-                                    previewUrl: ord.scannerPreviewUrl,
-                                  })
-                                }
-                                className="w-16 h-16 rounded-xl object-cover border-2 border-emerald-500 bg-white cursor-pointer shadow-sm"
-                              />
-                              <div className="text-[11px] text-slate-700">
-                                <div className="font-semibold text-navy-900">Scanner File: {ord.scannerFileName}</div>
-                                <div>Click thumbnail to enlarge or share directly to WhatsApp.</div>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {ord.status !== 'Completed Sale' && ord.status !== 'Cancelled' ? (
-                        <div className="flex flex-wrap items-center gap-2 pt-1">
-                          {!ord.paymentConfirmedByAdmin && (
-                            <button
-                              onClick={() => onConfirmBuyPayment(ord.id)}
-                              className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs"
-                            >
-                              ✔ Confirm Token Payment (Unlock Client Scanner)
-                            </button>
-                          )}
-                          <label className="px-3.5 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold text-xs shadow cursor-pointer inline-flex items-center gap-1">
-                            <span>📤 Upload Delivery Screenshot &amp; Complete</span>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              onChange={(e) => {
-                                const f = e.target.files?.[0];
-                                if (f) onCompleteBuyOrder(ord.id, f);
-                              }}
-                              className="hidden"
-                            />
-                          </label>
-                          <button
-                            onClick={() => onCancelBuyOrder(ord.id)}
-                            className="px-3.5 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold text-xs"
-                          >
-                            ✖ Cancel Order (Return Token ★)
-                          </button>
-                        </div>
-                      ) : ord.status === 'Completed Sale' ? (
-                        <div className="flex items-center gap-2 pt-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-emerald-700 text-sm">{formatINR(ord.totalAmount)}</span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-slate-100 font-bold">{ord.status}</span>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div>
+                      <strong>Issued Token:</strong> <span className="font-mono">{ord.tokenSummary}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <strong>Client Paid Token Receipt:</strong>
+                      {ord.paymentReceiptUploaded ? (
+                        <>
                           <span className="text-emerald-700 font-bold">
-                            🎉 Delivery Proof Uploaded ({ord.deliveryScreenshotFileName || 'Proof Attached'})
+                            ✔ Uploaded ({ord.paymentReceiptFileName || 'receipt.jpg'})
                           </span>
                           <button
                             onClick={() =>
                               onOpenPhotoModal({
-                                title: `Admin Delivery Screenshot (${ord.id})`,
-                                subtitle: `Goods Delivered to ${ord.enteredWalletAddress}`,
-                                fileName: ord.deliveryScreenshotFileName || `delivery_proof_${ord.id}.png`,
-                                previewUrl: ord.deliveryScreenshotPreviewUrl,
+                                title: `Client Paid Token Receipt (${ord.id})`,
+                                subtitle: `Uploaded by ${ord.clientName}`,
+                                fileName: ord.paymentReceiptFileName || 'receipt.jpg',
+                                previewUrl: ord.paymentReceiptPreviewUrl,
                               })
                             }
-                            className="px-2.5 py-1 rounded-lg bg-navy-900 text-gold-300 font-bold text-[11px]"
+                            className="px-2.5 py-0.5 rounded bg-navy-900 text-gold-300 font-bold text-[11px]"
                           >
-                            🔍 View Screenshot
+                            🔍 View
                           </button>
-                        </div>
-                      ) : null}
-
-                      <OrderChatBox
-                        title="💬 Chat with Client (Order Support)"
-                        messages={ord.aedConversation || []}
-                        placeholder="Reply to client's token question..."
-                        buttonLabel="Send to Client"
-                        minimized={Boolean(minimizedPanels[`usdt-chat-${ord.id}`])}
-                        onMinimize={() => setPanelMinimized(`usdt-chat-${ord.id}`, true)}
-                        onMaximize={() => setPanelMinimized(`usdt-chat-${ord.id}`, false)}
-                        onSend={(txt) =>
-                          onReplyBuyOrder(ord.id, { charges: '', admin_note: txt, quick_ask_city: false })
-                        }
-                      />
+                          <button
+                            onClick={() =>
+                              downloadTokenOrProofImage(
+                                ord.paymentReceiptFileName || `Receipt_${ord.id}.png`,
+                                ord.paymentReceiptPreviewUrl,
+                                `Client Paid Token (${ord.id})`,
+                                `Uploaded by ${ord.clientName}`,
+                                showToast
+                              )
+                            }
+                            className="px-2.5 py-0.5 rounded gold-gradient text-navy-950 font-bold text-[11px]"
+                          >
+                            ⬇️ Download
+                          </button>
+                          <button
+                            onClick={() =>
+                              shareTokenOrProofViaWhatsApp(
+                                `Client Paid Token (${ord.id})`,
+                                `Uploaded by ${ord.clientName}`,
+                                ord.paymentReceiptFileName || `Receipt_${ord.id}.png`,
+                                ord.paymentReceiptPreviewUrl,
+                                showToast
+                              )
+                            }
+                            className="px-2.5 py-0.5 rounded bg-emerald-600 text-white font-bold text-[11px]"
+                          >
+                            📲 Share via WhatsApp
+                          </button>
+                        </>
+                      ) : (
+                        <span className="text-slate-500">⏳ Awaiting client upload</span>
+                      )}
                     </div>
-                  ))}
+                    <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <strong>Client QR Scanner &amp; Wallet:</strong>{' '}
+                          {ord.scannerUploaded ? (
+                            <>
+                              ✅ Verified (<code className="font-mono font-bold text-navy-900">{ord.enteredWalletAddress}</code>)
+                            </>
+                          ) : (
+                            <span className="text-slate-500">⏳ Awaiting Client Scanner</span>
+                          )}
+                        </div>
+                        {ord.scannerUploaded && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              onClick={() =>
+                                onOpenPhotoModal({
+                                  title: `Client USDT QR Scanner (${ord.id})`,
+                                  subtitle: `Wallet: ${ord.enteredWalletAddress}`,
+                                  fileName: ord.scannerFileName || 'wallet_qr.png',
+                                  previewUrl: ord.scannerPreviewUrl,
+                                })
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-navy-900 text-gold-300 font-bold text-[11px]"
+                            >
+                              🔍 View QR Scanner
+                            </button>
+                            <button
+                              onClick={() =>
+                                copyTextToClipboard(ord.enteredWalletAddress, 'Wallet Address', showToast)
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-navy-900 font-bold text-[11px]"
+                            >
+                              📋 Copy Address
+                            </button>
+                            <button
+                              onClick={() =>
+                                shareTokenOrProofViaWhatsApp(
+                                  `USDT QR Scanner - ${ord.id}`,
+                                  `Client: ${ord.clientName} • Wallet: ${ord.enteredWalletAddress}`,
+                                  ord.scannerFileName || 'usdt_qr_scanner.png',
+                                  ord.scannerPreviewUrl,
+                                  showToast
+                                )
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px]"
+                            >
+                              📲 Share QR &amp; Address on WhatsApp
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      {ord.scannerUploaded && ord.scannerPreviewUrl && (
+                        <div className="flex items-center gap-3 pt-1">
+                          <img
+                            src={ord.scannerPreviewUrl}
+                            alt="Client Wallet QR Scanner"
+                            onClick={() =>
+                              onOpenPhotoModal({
+                                title: `Client USDT QR Scanner (${ord.id})`,
+                                subtitle: `Wallet: ${ord.enteredWalletAddress}`,
+                                fileName: ord.scannerFileName || 'wallet_qr.png',
+                                previewUrl: ord.scannerPreviewUrl,
+                              })
+                            }
+                            className="w-16 h-16 rounded-xl object-cover border-2 border-emerald-500 bg-white cursor-pointer shadow-sm"
+                          />
+                          <div className="text-[11px] text-slate-700">
+                            <div className="font-semibold text-navy-900">Scanner File: {ord.scannerFileName}</div>
+                            <div>Click thumbnail to enlarge or share directly to WhatsApp.</div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {ord.status !== 'Completed Sale' && ord.status !== 'Cancelled' ? (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {!ord.paymentConfirmedByAdmin && (
+                        <button
+                          onClick={() => onConfirmBuyPayment(ord.id)}
+                          className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs"
+                        >
+                          ✔ Confirm Token Payment (Unlock Client Scanner)
+                        </button>
+                      )}
+                      <label className="px-3.5 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold text-xs shadow cursor-pointer inline-flex items-center gap-1">
+                        <span>📤 Upload Delivery Screenshot &amp; Complete</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) onCompleteBuyOrder(ord.id, f);
+                          }}
+                          className="hidden"
+                        />
+                      </label>
+                      <button
+                        onClick={() => onCancelBuyOrder(ord.id)}
+                        className="px-3.5 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold text-xs"
+                      >
+                        ✖ Cancel Order (Return Token ★)
+                      </button>
+                    </div>
+                  ) : ord.status === 'Completed Sale' ? (
+                    <div className="flex items-center gap-2 pt-1">
+                      <span className="text-emerald-700 font-bold">
+                        🎉 Delivery Proof Uploaded ({ord.deliveryScreenshotFileName || 'Proof Attached'})
+                      </span>
+                      <button
+                        onClick={() =>
+                          onOpenPhotoModal({
+                            title: `Admin Delivery Screenshot (${ord.id})`,
+                            subtitle: `Goods Delivered to ${ord.enteredWalletAddress}`,
+                            fileName: ord.deliveryScreenshotFileName || `delivery_proof_${ord.id}.png`,
+                            previewUrl: ord.deliveryScreenshotPreviewUrl,
+                          })
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-navy-900 text-gold-300 font-bold text-[11px]"
+                      >
+                        🔍 View Screenshot
+                      </button>
+                    </div>
+                  ) : null}
+
+                  <OrderChatBox
+                    title="💬 Chat with Client (Order Support)"
+                    messages={ord.aedConversation || []}
+                    placeholder="Reply to client's token question..."
+                    buttonLabel="Send to Client"
+                    minimized={Boolean(minimizedPanels[`usdt-chat-${ord.id}`])}
+                    onMinimize={() => setPanelMinimized(`usdt-chat-${ord.id}`, true)}
+                    onMaximize={() => setPanelMinimized(`usdt-chat-${ord.id}`, false)}
+                    onSend={(txt) =>
+                      onReplyBuyOrder(ord.id, { charges: '', admin_note: txt, quick_ask_city: false })
+                    }
+                  />
                 </div>
               </div>
             );
@@ -2631,46 +2649,82 @@ export function AdminPanel({
 
           {/* 5. USDT PURCHASE */}
           {activeModule === 'usdt-purchase' && (() => {
-            const filtered = usdtSellOrders.filter((s) => s.status === usdtPurchaseFilter);
+            const sellBuckets = {
+              'Pending Purchase': (s) => s.status === 'Pending Purchase' && !s.paymentReceiptUploaded,
+              'Unsettled Purchase': (s) => s.status === 'Pending Purchase' && s.paymentReceiptUploaded,
+              'Completed Purchase': (s) => s.status === 'Completed Purchase',
+              All: () => true,
+            };
+            const filtered = usdtSellOrders.filter(sellBuckets[usdtPurchaseFilter] || sellBuckets.All);
+            const selectedItem = selectedUsdtPurchaseId
+              ? usdtSellOrders.find((s) => s.id === selectedUsdtPurchaseId)
+              : null;
+
+            if (!selectedItem) {
+              return (
+                <div className="space-y-4">
+                  <h2 className="text-xl font-bold text-navy-900 uppercase">
+                    5. USDT PURCHASE (Client USDT SELL Orders)
+                  </h2>
+                  {renderFilterTabs(
+                    ['Pending Purchase', 'Unsettled Purchase', 'Completed Purchase', 'All'],
+                    usdtPurchaseFilter,
+                    setUsdtPurchaseFilter,
+                    (tab) =>
+                      tab === 'Pending Purchase' || tab === 'Unsettled Purchase'
+                        ? sumUnread(usdtSellOrders.filter(sellBuckets[tab]))
+                        : 0
+                  )}
+                  {renderCompactRowList(
+                    filtered,
+                    `No USDT Purchase orders in "${usdtPurchaseFilter}".`,
+                    (item) => ({
+                      subtitle: item.type,
+                      amount: formatINR(item.totalInr),
+                    }),
+                    (item, rowUnread) => {
+                      setSelectedUsdtPurchaseId(item.id);
+                      if (rowUnread > 0 && onMarkSellRead) onMarkSellRead(item.id);
+                    }
+                  )}
+                </div>
+              );
+            }
+
+            const item = selectedItem;
             return (
               <div className="space-y-4">
-                <h2 className="text-xl font-bold text-navy-900 uppercase">
-                  5. USDT PURCHASE (Client USDT SELL Orders)
-                </h2>
-                <div className="flex gap-2">
-                  {['Pending Purchase', 'Completed Purchase'].map((tab) => (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
                     <button
-                      key={tab}
-                      onClick={() => setUsdtPurchaseFilter(tab)}
-                      className={`px-4 py-1.5 rounded-xl text-xs font-bold border ${
-                        usdtPurchaseFilter === tab
-                          ? 'bg-navy-900 text-gold-300 border-gold-500'
-                          : 'bg-white text-slate-700 border-slate-300'
-                      }`}
+                      type="button"
+                      onClick={() => setSelectedUsdtPurchaseId(null)}
+                      className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-navy-900 font-bold text-xs border border-slate-300 shadow-sm transition"
                     >
-                      {tab}
+                      ← Back
                     </button>
-                  ))}
+                    <h2 className="text-lg sm:text-xl font-bold text-navy-900 uppercase">
+                      {item.id} • {item.clientName} ({item.type})
+                    </h2>
+                  </div>
+                  <span className="px-3 py-1 rounded-full bg-navy-900 text-gold-300 text-xs font-bold">
+                    {item.status}
+                  </span>
                 </div>
-                <div className="space-y-3">
-                  {filtered.length === 0 && (
-                    <div className="p-6 bg-white rounded-2xl border text-xs text-slate-500">
-                      No USDT Purchase orders in &quot;{usdtPurchaseFilter}&quot;.
+                <div className="bg-white rounded-2xl border border-gold-500/40 p-4 shadow-sm space-y-3 text-xs">
+                  <div className="flex justify-between items-center border-b pb-2">
+                    <div>
+                      <span className="font-mono font-bold px-2 py-0.5 rounded bg-navy-900 text-gold-300">
+                        {item.id}
+                      </span>{' '}
+                      <strong className="ml-1">{item.clientName}</strong> — <span>{item.type}</span>
                     </div>
-                  )}
-                  {filtered.map((item) => (
-                    <div key={item.id} className="bg-white rounded-2xl border p-4 shadow-sm space-y-2 text-xs">
-                      <div className="flex justify-between items-center border-b pb-2">
-                        <div>
-                          <span className="font-mono font-bold px-2 py-0.5 rounded bg-navy-900 text-gold-300">
-                            {item.id}
-                          </span>{' '}
-                          <strong className="ml-1">{item.clientName}</strong>
-                        </div>
-                        <span className="font-bold text-emerald-700">{formatINR(item.totalInr)}</span>
-                      </div>
-                    </div>
-                  ))}
+                    <span className="font-bold text-emerald-700">{formatINR(item.totalInr)}</span>
+                  </div>
+                  <div>
+                    <strong>Settlement:</strong> {item.settlementMode} ({item.city}) • {item.inrTokenDetails}
+                  </div>
+                  {renderAdminAedTwoWayTokenSection('sell', item)}
                 </div>
               </div>
             );
@@ -2678,60 +2732,75 @@ export function AdminPanel({
 
           {/* 6. AED SALE */}
           {activeModule === 'aed-sale' && (() => {
-            const filters = ['All', 'Pending Sale', 'Unsettled Sale', 'Completed Sale'];
+            const filters = ['Pending Sale', 'Unsettled Sale', 'Completed Sale', 'All'];
             const filtered =
               aedSaleFilter === 'All' ? aedBuyOrders : aedBuyOrders.filter((o) => o.status === aedSaleFilter);
+            const selectedOrd = selectedAedSaleId ? aedBuyOrders.find((o) => o.id === selectedAedSaleId) : null;
+
+            if (!selectedOrd) {
+              return (
+                <div className="space-y-4">
+                  <h2 className="text-xl font-bold text-navy-900 uppercase">
+                    6. AED SALE (Client AED BUY Orders — Ex-Delhi &amp; Two-Way Token)
+                  </h2>
+                  {renderFilterTabs(filters, aedSaleFilter, setAedSaleFilter, (tab) =>
+                    tab === 'Pending Sale' || tab === 'Unsettled Sale'
+                      ? sumUnread(aedBuyOrders.filter((o) => o.status === tab))
+                      : 0
+                  )}
+                  {renderCompactRowList(
+                    filtered,
+                    `No AED Sale orders in "${aedSaleFilter}".`,
+                    (ord) => ({
+                      subtitle: `${ord.productName} (${Number(ord.quantity).toLocaleString('en-IN')} AED)`,
+                      amount: formatINR(ord.totalAmount),
+                    }),
+                    (ord, rowUnread) => {
+                      setSelectedAedSaleId(ord.id);
+                      if (rowUnread > 0 && onMarkBuyRead) onMarkBuyRead(ord.id);
+                    }
+                  )}
+                </div>
+              );
+            }
+
+            const ord = selectedOrd;
             return (
               <div className="space-y-4">
-                <h2 className="text-xl font-bold text-navy-900 uppercase">
-                  6. AED SALE (Client AED BUY Orders — Ex-Delhi &amp; Two-Way Token)
-                </h2>
-                <div className="flex flex-wrap gap-2">
-                  {filters.map((f) => (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
                     <button
-                      key={f}
-                      onClick={() => setAedSaleFilter(f)}
-                      className={`px-4 py-1.5 rounded-xl text-xs font-bold border ${
-                        aedSaleFilter === f
-                          ? 'bg-navy-900 text-gold-300 border-gold-500'
-                          : 'bg-white text-slate-700 border-slate-300'
-                      }`}
+                      type="button"
+                      onClick={() => setSelectedAedSaleId(null)}
+                      className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-navy-900 font-bold text-xs border border-slate-300 shadow-sm transition"
                     >
-                      {f}
+                      ← Back
                     </button>
-                  ))}
+                    <h2 className="text-lg sm:text-xl font-bold text-navy-900 uppercase">
+                      {ord.id} • {ord.clientName} ({ord.productName})
+                    </h2>
+                  </div>
+                  <span className="px-3 py-1 rounded-full bg-navy-900 text-gold-300 text-xs font-bold">
+                    {ord.status}
+                  </span>
                 </div>
-                <div className="space-y-3">
-                  {filtered.length === 0 && (
-                    <div className="p-6 bg-white rounded-2xl border text-xs text-slate-500">
-                      No AED Sale orders in &quot;{aedSaleFilter}&quot;.
+                <div className="bg-white rounded-2xl border border-gold-500/40 p-4 shadow-sm space-y-2.5 text-xs">
+                  <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-2">
+                    <div>
+                      <span className="font-mono font-bold px-2 py-0.5 rounded bg-navy-900 text-gold-300">
+                        {ord.id}
+                      </span>
+                      <strong className="text-sm text-navy-900 ml-1">{ord.clientName}</strong> —{' '}
+                      <span>
+                        {ord.productName} ({Number(ord.quantity).toLocaleString('en-IN')} AED)
+                      </span>
                     </div>
-                  )}
-                  {filtered.map((ord) => (
-                    <div
-                      key={ord.id}
-                      className={`bg-white rounded-2xl border ${
-                        ord.unreadByAdmin ? 'border-rose-400' : 'border-slate-200'
-                      } p-4 shadow-sm space-y-2.5 text-xs`}
-                    >
-                      <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-2">
-                        <div>
-                          <span className="font-mono font-bold px-2 py-0.5 rounded bg-navy-900 text-gold-300">
-                            {ord.id}
-                          </span>
-                          <strong className="text-sm text-navy-900 ml-1">{ord.clientName}</strong> —{' '}
-                          <span>
-                            {ord.productName} ({Number(ord.quantity).toLocaleString('en-IN')} AED)
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-emerald-700 text-sm">{formatINR(ord.totalAmount)}</span>
-                          <span className="px-2.5 py-0.5 rounded-full bg-slate-100 font-bold">{ord.status}</span>
-                        </div>
-                      </div>
-                      {renderAdminAedTwoWayTokenSection('buy', ord)}
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-emerald-700 text-sm">{formatINR(ord.totalAmount)}</span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-slate-100 font-bold">{ord.status}</span>
                     </div>
-                  ))}
+                  </div>
+                  {renderAdminAedTwoWayTokenSection('buy', ord)}
                 </div>
               </div>
             );
@@ -2739,54 +2808,81 @@ export function AdminPanel({
 
           {/* 7. AED PURCHASE */}
           {activeModule === 'aed-purchase' && (() => {
-            const filtered = aedSellOrders.filter((s) => s.status === aedPurchaseFilter);
+            const sellBuckets = {
+              'Pending Purchase': (s) => s.status === 'Pending Purchase' && !s.paymentReceiptUploaded,
+              'Unsettled Purchase': (s) => s.status === 'Pending Purchase' && s.paymentReceiptUploaded,
+              'Completed Purchase': (s) => s.status === 'Completed Purchase',
+              All: () => true,
+            };
+            const filtered = aedSellOrders.filter(sellBuckets[aedPurchaseFilter] || sellBuckets.All);
+            const selectedItem = selectedAedPurchaseId
+              ? aedSellOrders.find((s) => s.id === selectedAedPurchaseId)
+              : null;
+
+            if (!selectedItem) {
+              return (
+                <div className="space-y-4">
+                  <h2 className="text-xl font-bold text-navy-900 uppercase">7. AED PURCHASE (Client AED SELL Orders)</h2>
+                  {renderFilterTabs(
+                    ['Pending Purchase', 'Unsettled Purchase', 'Completed Purchase', 'All'],
+                    aedPurchaseFilter,
+                    setAedPurchaseFilter,
+                    (tab) =>
+                      tab === 'Pending Purchase' || tab === 'Unsettled Purchase'
+                        ? sumUnread(aedSellOrders.filter(sellBuckets[tab]))
+                        : 0
+                  )}
+                  {renderCompactRowList(
+                    filtered,
+                    `No AED Purchase orders in "${aedPurchaseFilter}".`,
+                    (item) => ({
+                      subtitle: item.type,
+                      amount: formatINR(item.totalInr),
+                    }),
+                    (item, rowUnread) => {
+                      setSelectedAedPurchaseId(item.id);
+                      if (rowUnread > 0 && onMarkSellRead) onMarkSellRead(item.id);
+                    }
+                  )}
+                </div>
+              );
+            }
+
+            const item = selectedItem;
             return (
               <div className="space-y-4">
-                <h2 className="text-xl font-bold text-navy-900 uppercase">7. AED PURCHASE (Client AED SELL Orders)</h2>
-                <div className="flex gap-2">
-                  {['Pending Purchase', 'Completed Purchase'].map((tab) => (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
                     <button
-                      key={tab}
-                      onClick={() => setAedPurchaseFilter(tab)}
-                      className={`px-4 py-1.5 rounded-xl text-xs font-bold border ${
-                        aedPurchaseFilter === tab
-                          ? 'bg-navy-900 text-gold-300 border-gold-500'
-                          : 'bg-white text-slate-700 border-slate-300'
-                      }`}
+                      type="button"
+                      onClick={() => setSelectedAedPurchaseId(null)}
+                      className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-navy-900 font-bold text-xs border border-slate-300 shadow-sm transition"
                     >
-                      {tab}
+                      ← Back
                     </button>
-                  ))}
+                    <h2 className="text-lg sm:text-xl font-bold text-navy-900 uppercase">
+                      {item.id} • {item.clientName} ({item.type})
+                    </h2>
+                  </div>
+                  <span className="px-3 py-1 rounded-full bg-navy-900 text-gold-300 text-xs font-bold">
+                    {item.status}
+                  </span>
                 </div>
-                <div className="space-y-3">
-                  {filtered.length === 0 && (
-                    <div className="p-6 bg-white rounded-2xl border text-xs text-slate-500">
-                      No AED Purchase orders in &quot;{aedPurchaseFilter}&quot;.
+                <div className="bg-white rounded-2xl border border-gold-500/40 p-4 shadow-sm space-y-3 text-xs">
+                  <div className="flex justify-between items-center border-b pb-2">
+                    <div>
+                      <span className="font-mono font-bold px-2 py-0.5 rounded bg-navy-900 text-gold-300">
+                        {item.id}
+                      </span>
+                      <strong className="text-sm text-navy-900 ml-1.5">{item.clientName}</strong> —{' '}
+                      <span>{item.type}</span>
                     </div>
-                  )}
-                  {filtered.map((item) => (
-                    <div
-                      key={item.id}
-                      className={`bg-white rounded-2xl border ${
-                        item.unreadByAdmin ? 'border-rose-400' : 'border-slate-200'
-                      } p-4 shadow-sm space-y-3 text-xs`}
-                    >
-                      <div className="flex justify-between items-center border-b pb-2">
-                        <div>
-                          <span className="font-mono font-bold px-2 py-0.5 rounded bg-navy-900 text-gold-300">
-                            {item.id}
-                          </span>
-                          <strong className="text-sm text-navy-900 ml-1.5">{item.clientName}</strong> —{' '}
-                          <span>{item.type}</span>
-                        </div>
-                        <span className="font-bold text-emerald-700 text-sm">{formatINR(item.totalInr)}</span>
-                      </div>
-                      <div>
-                        <strong>Settlement:</strong> {item.settlementMode} ({item.city}) • {item.inrTokenDetails}
-                      </div>
-                      {renderAdminAedTwoWayTokenSection('sell', item)}
-                    </div>
-                  ))}
+                    <span className="font-bold text-emerald-700 text-sm">{formatINR(item.totalInr)}</span>
+                  </div>
+                  <div>
+                    <strong>Settlement:</strong> {item.settlementMode} ({item.city}) • {item.inrTokenDetails}
+                  </div>
+                  {renderAdminAedTwoWayTokenSection('sell', item)}
                 </div>
               </div>
             );
@@ -3298,9 +3394,20 @@ export function AdminPanel({
           {/* 11. NOTICE FLYERS */}
           {activeModule === 'notice-flyers' && (
             <div className="space-y-5">
-              <h2 className="text-xl font-bold text-navy-900 uppercase">
-                11. NOTICE FLYERS
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-xl font-bold text-navy-900 uppercase">
+                  11. NOTICE FLYERS ({flyers.length})
+                </h2>
+                {flyers.length > 0 && onClearFlyers && (
+                  <button
+                    type="button"
+                    onClick={onClearFlyers}
+                    className="px-3.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs"
+                  >
+                    🗑️ Clear All Flyers
+                  </button>
+                )}
+              </div>
               <div className="bg-white rounded-2xl border border-gold-500/40 p-5 shadow-sm space-y-3 text-xs">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -3322,6 +3429,54 @@ export function AdminPanel({
                     />
                   </div>
                 </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block font-bold text-navy-900 mb-1">Client Portal Placement</label>
+                    <select
+                      value={flyPlacement}
+                      onChange={(e) => setFlyPlacement(e.target.value)}
+                      className="w-full px-3.5 py-2 border border-slate-200 rounded-xl bg-slate-50 font-semibold text-navy-900 focus:outline-none focus:border-gold-500"
+                    >
+                      <option value="Top Banner">Top Banner</option>
+                      <option value="Bottom Banner">Bottom Banner</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-bold text-navy-900 mb-1">Target Product / Segment</label>
+                    <select
+                      value={flySection}
+                      onChange={(e) => setFlySection(e.target.value)}
+                      className="w-full px-3.5 py-2 border border-slate-200 rounded-xl bg-slate-50 font-semibold text-navy-900 focus:outline-none focus:border-gold-500"
+                    >
+                      <option value="All Sections">All Sections</option>
+                      <option value="All Products">All Products</option>
+                      {products.map((p) => (
+                        <option key={p.id} value={p.name}>
+                          {p.name}
+                        </option>
+                      ))}
+                      <option value="Domestic Transfers">Domestic Transfers</option>
+                      <option value="Rate History">Rate History</option>
+                      <option value="Pending">Pending Transactions</option>
+                      <option value="Unsettled">Unsettled Transactions</option>
+                      <option value="Settled">Settled Transactions</option>
+                      <option value="Policies & Safety">Policies &amp; Safety</option>
+                      <option value="Working Hours">Working Hours</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-bold text-navy-900 mb-1">Channel</label>
+                    <select
+                      value={flyChannel}
+                      onChange={(e) => setFlyChannel(e.target.value)}
+                      className="w-full px-3.5 py-2 border border-slate-200 rounded-xl bg-slate-50 font-semibold text-navy-900 focus:outline-none focus:border-gold-500"
+                    >
+                      <option value="Both">Both (Website &amp; Mobile)</option>
+                      <option value="Website">Website Only</option>
+                      <option value="Mobile App">Mobile App Only</option>
+                    </select>
+                  </div>
+                </div>
                 <button
                   onClick={async () => {
                     if (!flyTitle.trim() || !flyMessage.trim()) {
@@ -3330,9 +3485,11 @@ export function AdminPanel({
                     }
                     const ok = await onCreateFlyer({
                       title: flyTitle.trim(),
-                      target_channel: 'Both',
-                      target_section: 'All Sections',
+                      target_channel: flyChannel,
+                      target_section: flySection,
+                      placement: flyPlacement,
                       message: flyMessage.trim(),
+                      is_active: true,
                     });
                     if (ok) {
                       setFlyTitle('');
@@ -3345,25 +3502,63 @@ export function AdminPanel({
                 </button>
               </div>
               <div className="space-y-2">
-                {flyers.map((f) => (
-                  <div
-                    key={f.id}
-                    className="bg-navy-900 text-white rounded-xl p-3.5 border border-gold-500/30 text-xs flex items-start justify-between gap-3"
-                  >
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2 text-gold-300 font-bold">
-                        <span>📢 {f.title}</span>
-                      </div>
-                      <p className="text-slate-200 mt-1">{f.message}</p>
-                    </div>
-                    <button
-                      onClick={() => onDeleteFlyer(f.id)}
-                      className="px-2.5 py-1 rounded-lg bg-rose-900/80 hover:bg-rose-800 text-rose-200 font-bold text-[11px] shrink-0"
+                {flyers.map((f, idx) => {
+                  const active = f.isActive !== false;
+                  return (
+                    <div
+                      key={f.id}
+                      className={`rounded-xl px-4 py-3 border text-xs flex flex-wrap items-center justify-between gap-3 shadow-sm ${
+                        active
+                          ? 'bg-navy-900 text-white border-gold-500/40'
+                          : 'bg-slate-100 text-slate-600 border-slate-300'
+                      }`}
                     >
-                      Delete
-                    </button>
-                  </div>
-                ))}
+                      <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+                        <span className="font-bold opacity-60">{idx + 1}.</span>
+                        <span className={`font-bold ${active ? 'text-gold-300' : 'text-slate-800'}`}>
+                          📢 {f.title}
+                        </span>
+                        <span className="truncate opacity-85">— {f.message}</span>
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-gold-300 border border-gold-500/30 text-[10px] font-bold">
+                          {f.placement || 'Top Banner'}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 border border-sky-400/30 text-[10px] font-bold">
+                          {f.targetSection || 'All Sections'}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            active
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                              : 'bg-rose-500/20 text-rose-700 border border-rose-300'
+                          }`}
+                        >
+                          {active ? 'Active' : 'Inactive'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {onToggleFlyer && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleFlyer(f.id)}
+                            className={`px-2.5 py-1 rounded-lg font-bold text-[11px] ${
+                              active
+                                ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                                : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                            }`}
+                          >
+                            {active ? 'Pause' : 'Activate'}
+                          </button>
+                        )}
+                        <button
+                          onClick={() => onDeleteFlyer(f.id)}
+                          className="px-2.5 py-1 rounded-lg bg-rose-900/80 hover:bg-rose-800 text-rose-200 font-bold text-[11px] shrink-0"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -3981,6 +4176,69 @@ export function AdminPanel({
             <div className="space-y-4">
               <h2 className="text-xl font-bold text-navy-900 uppercase">16. RATE HISTORY</h2>
               <RateHistoryTable rateHistory={rateHistory} />
+            </div>
+          )}
+
+          {/* 17. NOTIFICATION SOUND */}
+          {activeModule === 'notification-sound' && (
+            <div className="space-y-4 max-w-2xl">
+              <h2 className="text-xl font-bold text-navy-900 uppercase">17. NOTIFICATION SOUND</h2>
+              <div className="bg-white rounded-2xl border border-gold-500/40 p-5 shadow-sm space-y-4 text-xs">
+                <div>
+                  <div className="font-bold text-navy-900 text-sm">Alert Sound Preference</div>
+                  <p className="text-slate-500 mt-0.5">
+                    Plays automatically whenever a client sends a new order, domestic inquiry, or support message.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <select
+                    value={alertSound}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setAlertSound(next);
+                      localStorage.setItem('sstt_admin_alert_sound', next);
+                      playNotificationSound(next);
+                    }}
+                    className="flex-1 min-w-[220px] px-3.5 py-2.5 border border-slate-300 rounded-xl bg-slate-50 font-bold text-navy-900"
+                  >
+                    {NOTIFICATION_SOUNDS.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.label} — {s.desc}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => playNotificationSound(alertSound)}
+                    className="px-4 py-2.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold shadow"
+                  >
+                    🔊 Test Sound
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                  {NOTIFICATION_SOUNDS.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => {
+                        setAlertSound(s.id);
+                        localStorage.setItem('sstt_admin_alert_sound', s.id);
+                        playNotificationSound(s.id);
+                      }}
+                      className={`text-left p-3 rounded-xl border transition ${
+                        alertSound === s.id
+                          ? 'bg-navy-900 text-gold-300 border-gold-500 font-bold shadow'
+                          : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200'
+                      }`}
+                    >
+                      <div className="font-bold">{s.label}</div>
+                      <div className={`text-[11px] mt-0.5 ${alertSound === s.id ? 'text-slate-300' : 'text-slate-500'}`}>
+                        {s.desc}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
           </div>

@@ -263,6 +263,7 @@ CREATE TABLE IF NOT EXISTS public.notice_flyers (
     title TEXT NOT NULL,
     target_channel TEXT NOT NULL DEFAULT 'Both' CHECK (target_channel IN ('Both', 'Website', 'Mobile App')),
     target_section TEXT NOT NULL DEFAULT 'All Sections',
+    placement TEXT NOT NULL DEFAULT 'Top Banner' CHECK (placement IN ('Top Banner', 'Bottom Banner')),
     message TEXT NOT NULL,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at_label TEXT NOT NULL DEFAULT '',

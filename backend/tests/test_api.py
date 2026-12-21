@@ -548,6 +548,42 @@ class TestSSTWBackend(unittest.TestCase):
                 json={"product_id": "aed", "slab_id": "ass1", "quantity": 5000, "settlement_mode": "Cash in India", "city": "Jaipur"},
             )
             self.assertEqual(sell_res.status_code, 200)
+            sell_id = sell_res.json()["order"]["id"]
+            self.assertEqual(sell_res.json()["order"]["unreadCount"], 1)
+
+            # Client reply bumps sell order unread count -> 2, Admin mark-read resets -> 0
+            sell_rep = self.client.post(
+                f"/api/client/sell-orders/{sell_id}/reply",
+                headers=ch,
+                json={"text": "Ready in DXB"},
+            ).json()["order"]
+            self.assertEqual(sell_rep["unreadCount"], 2)
+            sell_read = self.client.post(f"/api/admin/sell-orders/{sell_id}/mark-read", headers=ah).json()["order"]
+            self.assertEqual(sell_read["unreadCount"], 0)
+            self.assertFalse(sell_read["unreadByAdmin"])
+
+            # Flyers: publish Bottom Banner targeting AED (DHIRAM), toggle Inactive -> Active, clear all
+            fly_res = self.client.post(
+                "/api/admin/flyers",
+                headers=ah,
+                json={
+                    "title": "AED Desk Alert",
+                    "target_channel": "Both",
+                    "target_section": "AED (DHIRAM)",
+                    "placement": "Bottom Banner",
+                    "message": "Special DXB pickup open",
+                },
+            )
+            self.assertEqual(fly_res.status_code, 200)
+            fly = fly_res.json()["flyer"]
+            self.assertEqual(fly["placement"], "Bottom Banner")
+            self.assertEqual(fly["targetSection"], "AED (DHIRAM)")
+            self.assertTrue(fly["isActive"])
+
+            tog = self.client.post(f"/api/admin/flyers/{fly['id']}/toggle", headers=ah).json()["flyer"]
+            self.assertFalse(tog["isActive"])
+            self.assertEqual(self.client.delete("/api/admin/flyers/clear", headers=ah).status_code, 200)
+            self.assertEqual(self.client.get("/api/admin/flyers", headers=ah).json()["flyers"], [])
 
 
 if __name__ == "__main__":

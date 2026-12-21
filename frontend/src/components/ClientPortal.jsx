@@ -246,9 +246,40 @@ export function ClientPortal({
   const settledCount = settledBuys.length + settledSells.length;
 
   const activeChannelFlyers = flyers.filter((f) => {
+    if (f.isActive === false) return false;
     const ch = f.targetChannel || 'Both';
-    return ch === 'Both' || (isMobile ? ch === 'Mobile App' : ch === 'Website');
+    if (!(ch === 'Both' || (isMobile ? ch === 'Mobile App' : ch === 'Website'))) return false;
+
+    const sec = (f.targetSection || 'All Sections').trim();
+    if (!sec || sec === 'All Sections') return true;
+    if (sec === 'All Products') return activeView === 'all-products';
+    if (sec === 'Domestic Transfer' || sec === 'Domestic Transfers') {
+      return activeView === 'domestic-transfers';
+    }
+    if (sec === 'Rate History') return activeView === 'rate-history';
+    if (sec === 'Pending') return activeView === 'pending';
+    if (sec === 'Unsettled') return activeView === 'unsettled';
+    if (sec === 'Settled') return activeView === 'settled';
+    if (sec === 'Policies & Safety') return activeView === 'policies';
+    if (sec === 'Working Hours') return activeView === 'working-hours';
+
+    // Match specific product by id or name strictly when viewing that product
+    const matchingProd = products.find(
+      (p) =>
+        p.id.toLowerCase() === sec.toLowerCase() ||
+        p.name.toLowerCase() === sec.toLowerCase() ||
+        (p.shortName && p.shortName.toLowerCase() === sec.toLowerCase()) ||
+        (sec.toLowerCase() === 'aed' && p.id === 'aed') ||
+        (sec.toLowerCase() === 'usdt' && p.id === 'usdt')
+    );
+    if (matchingProd) {
+      return activeView === 'product' && selectedProduct?.id === matchingProd.id;
+    }
+    return false;
   });
+
+  const topChannelFlyers = activeChannelFlyers.filter((f) => (f.placement || 'Top Banner') !== 'Bottom Banner');
+  const bottomChannelFlyers = activeChannelFlyers.filter((f) => f.placement === 'Bottom Banner');
 
   const handleProceedBuy = async (prod) => {
     if (!platformStatus.isEffectivelyLive) {
@@ -1387,7 +1418,7 @@ export function ClientPortal({
           )}
         </div>
 
-        {activeChannelFlyers.length > 0 && (
+        {topChannelFlyers.length > 0 && (
           <div className={`mt-2 pt-2 border-t border-gold-500/20 flex ${isMobile ? 'flex-col items-stretch' : 'justify-end'}`}>
             <div
               className={`${
@@ -1395,7 +1426,7 @@ export function ClientPortal({
               } flyer-marquee-wrap overflow-hidden bg-navy-950/95 border border-gold-400/70 rounded-xl px-3 py-2 text-xs text-gold-200 shadow-lg golden-blink`}
             >
               <div className="flyer-marquee-track">
-                {activeChannelFlyers.map((f, idx) => (
+                {topChannelFlyers.map((f, idx) => (
                   <React.Fragment key={f.id}>
                     {idx > 0 && <span className="text-gold-400">✦</span>}
                     <span className="inline-flex items-center gap-1.5">
@@ -2763,6 +2794,25 @@ export function ClientPortal({
             )}
           </div>
         </div>
+
+        {bottomChannelFlyers.length > 0 && (
+          <div className="bg-navy-950 border-t border-gold-400/70 px-3 py-2 shrink-0">
+            <div className="flyer-marquee-wrap overflow-hidden text-xs text-gold-200 golden-blink rounded-xl px-3 py-1.5 border border-gold-400/40">
+              <div className="flyer-marquee-track">
+                {bottomChannelFlyers.map((f, idx) => (
+                  <React.Fragment key={f.id}>
+                    {idx > 0 && <span className="text-gold-400">✦</span>}
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>📢</span>
+                      <strong className="text-gold-300">{f.title}:</strong>
+                      <span className="text-slate-100">{f.message}</span>
+                    </span>
+                  </React.Fragment>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
 
         {isMobile && (
           <div className="bg-navy-900 text-white px-2.5 py-2 border-t border-gold-500/30 shrink-0 z-20">

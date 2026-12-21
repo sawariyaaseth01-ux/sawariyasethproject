@@ -188,7 +188,9 @@ class FlyerCreateRequest(BaseModel):
     title: str = Field(..., min_length=1)
     target_channel: Literal["Both", "Website", "Mobile App"] = "Both"
     target_section: str = "All Sections"
+    placement: Literal["Top Banner", "Bottom Banner"] = "Top Banner"
     message: str = Field(..., min_length=1)
+    is_active: bool = True
 
 
 class PolicyItem(BaseModel):
