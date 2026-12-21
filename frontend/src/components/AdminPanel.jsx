@@ -38,6 +38,7 @@ export function AdminPanel({
   onMarkNotificationsRead,
   onToggleAfterHoursOverride,
   onToggleSystemOffline,
+  onTogglePlatformLive,
   onUpdateBusinessHours,
   onUpdatePolicies,
   onUpdateProductRates,
@@ -1881,24 +1882,19 @@ export function AdminPanel({
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
-                    onClick={onToggleAfterHoursOverride}
+                    onClick={onTogglePlatformLive}
+                    title={
+                      platformStatus.isEffectivelyLive
+                        ? 'Stop all trading right now'
+                        : 'Open the system right now, whatever the schedule says'
+                    }
                     className={`px-4 py-2 rounded-xl font-extrabold text-xs shadow transition ${
-                      platformStatus.adminAfterHoursOverride
-                        ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                      platformStatus.isEffectivelyLive
+                        ? 'bg-rose-600 hover:bg-rose-700 text-white'
                         : 'bg-emerald-600 hover:bg-emerald-700 text-white'
                     }`}
                   >
-                    {platformStatus.adminAfterHoursOverride ? '⛔ Turn Off Go Live' : '🚀 Go Live Now'}
-                  </button>
-                  <button
-                    onClick={onToggleSystemOffline}
-                    className={`px-4 py-2 rounded-xl font-extrabold text-xs shadow transition ${
-                      platformStatus.systemOffline
-                        ? 'bg-rose-700 hover:bg-rose-800 text-white ring-2 ring-rose-300'
-                        : 'bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300'
-                    }`}
-                  >
-                    {platformStatus.systemOffline ? '✅ Go Online (Exit Offline)' : '⛔ Go Offline'}
+                    {platformStatus.isEffectivelyLive ? '⛔ Go Offline' : '🚀 Go Live'}
                   </button>
                 </div>
               </div>
@@ -4911,6 +4907,7 @@ export function AdminPanel({
             const isOffline = Boolean(platformStatus.systemOffline);
             const isLive = Boolean(platformStatus.isEffectivelyLive);
             const isRegularOpen = Boolean(platformStatus.isWorkingHours);
+            const isLiveNow = Boolean(platformStatus.isEffectivelyLive);
             const dayDefs = [
               { idx: 0, short: 'Mon', full: 'Monday' },
               { idx: 1, short: 'Tue', full: 'Tuesday' },
@@ -4970,31 +4967,24 @@ export function AdminPanel({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <div className="flex flex-col items-stretch gap-1.5 shrink-0">
                     <button
-                      onClick={onToggleAfterHoursOverride}
-                      className={`px-5 py-3 rounded-xl font-extrabold text-xs sm:text-sm shadow-lg transition ${
-                        isOverride
-                          ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                      onClick={onTogglePlatformLive}
+                      className={`px-6 py-4 rounded-2xl font-extrabold text-sm sm:text-base shadow-lg transition ${
+                        isLiveNow
+                          ? 'bg-rose-600 hover:bg-rose-700 text-white'
                           : 'bg-emerald-600 hover:bg-emerald-700 text-white'
                       }`}
                     >
-                      {isOverride
-                        ? '⛔ Turn Off Go Live'
-                        : '🚀 Go Live Now (Open After Hours / Sunday)'}
+                      {isLiveNow
+                        ? '⛔ GO OFFLINE — Stop Everything Now'
+                        : '🚀 GO LIVE — Open Everything Now'}
                     </button>
-                    <button
-                      onClick={onToggleSystemOffline}
-                      className={`px-5 py-3 rounded-xl font-extrabold text-xs sm:text-sm shadow-lg transition ${
-                        isOffline
-                          ? 'bg-navy-900 hover:bg-navy-800 text-gold-300 border border-gold-500/40'
-                          : 'bg-rose-600 hover:bg-rose-700 text-white'
-                      }`}
-                    >
-                      {isOffline
-                        ? '✅ Go Online (Resume Schedule)'
-                        : '⛔ Go Offline (Stop All During Working Hours)'}
-                    </button>
+                    <span className="text-[11px] text-slate-600 text-center max-w-[18rem] leading-relaxed">
+                      {isLiveNow
+                        ? 'One switch. Stops all trading immediately, even inside business hours.'
+                        : 'One switch. Opens trading immediately, even on a Sunday or after hours.'}
+                    </span>
                   </div>
                 </div>
 

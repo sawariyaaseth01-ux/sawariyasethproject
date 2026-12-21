@@ -438,45 +438,130 @@ class TestSSTWBackend(unittest.TestCase):
             att_after_logout = self.client.get("/api/admin/attendance", headers=ah).json()
             self.assertEqual(len(att_after_logout["liveClients"]), 0)
 
-    def test_weekly_sunday_purge_deletes_prior_week_transactions(self):
+    def test_weekly_purge_runs_at_sunday_2355_not_sunday_midnight(self):
+        """Client data survives all of Sunday and is flushed at Sunday 11:55 PM IST."""
         from datetime import datetime
         from zoneinfo import ZoneInfo
-        from app.utils import run_weekly_sunday_purge_if_due
+        from app.utils import get_weekly_purge_cutoff, run_weekly_sunday_purge_if_due
 
         ist = ZoneInfo("Asia/Kolkata")
-        self.store["buy_orders"] = [
-            {"id": "ORD-MON", "created_at": "2026-12-14T12:00:00+05:30"},
-            {"id": "ORD-SAT", "created_at": "2026-12-19T18:30:00+05:30"},
-            {"id": "ORD-NEW-MON", "created_at": "2026-12-21T09:00:00+05:30"},
-        ]
-        self.store["sell_orders"] = [
-            {"id": "SELL-FRI", "created_at": "2026-12-18T14:00:00+05:30"},
-            {"id": "SELL-NEW-MON", "created_at": "2026-12-21T09:10:00+05:30"},
-        ]
-        self.store["domestic_transfers"] = [
-            {"id": "DT-TUE", "created_at": "2026-12-15T15:00:00+05:30"},
-        ]
+        # 2026-12-20 is a Sunday; 2026-12-21 is the following Monday.
+        def seed():
+            self.store["buy_orders"] = [
+                {"id": "ORD-LAST-WEEK", "created_at": "2026-12-09T12:00:00+05:30"},
+                {"id": "ORD-MON", "created_at": "2026-12-14T12:00:00+05:30"},
+                {"id": "ORD-SAT", "created_at": "2026-12-19T18:30:00+05:30"},
+                {"id": "ORD-SUN-EVE", "created_at": "2026-12-20T21:00:00+05:30"},
+                {"id": "ORD-NEW-MON", "created_at": "2026-12-21T09:00:00+05:30"},
+            ]
+            self.store["sell_orders"] = [
+                {"id": "SELL-FRI", "created_at": "2026-12-18T14:00:00+05:30"},
+                {"id": "SELL-NEW-MON", "created_at": "2026-12-21T09:10:00+05:30"},
+            ]
+            self.store["domestic_transfers"] = [
+                {"id": "DT-TUE", "created_at": "2026-12-15T15:00:00+05:30"},
+            ]
 
-        # On Sunday, all Mon-Sat transactions from the ending week are purged
-        res_sun = run_weekly_sunday_purge_if_due(
-            self.fake_sb,
-            current_dt=datetime(2026, 12, 20, 0, 5, tzinfo=ist),
-            force=True,
+        # The cutoff is always the most recent Sunday 23:55 that has passed.
+        self.assertEqual(
+            get_weekly_purge_cutoff(datetime(2026, 12, 20, 10, 0, tzinfo=ist)),
+            datetime(2026, 12, 13, 23, 55, tzinfo=ist),
         )
-        self.assertTrue(res_sun["ran"])
+        self.assertEqual(
+            get_weekly_purge_cutoff(datetime(2026, 12, 20, 23, 56, tzinfo=ist)),
+            datetime(2026, 12, 20, 23, 55, tzinfo=ist),
+        )
+        self.assertEqual(
+            get_weekly_purge_cutoff(datetime(2026, 12, 21, 9, 30, tzinfo=ist)),
+            datetime(2026, 12, 20, 23, 55, tzinfo=ist),
+        )
+
+        # Sunday daytime: this week is still fully visible to the client.
+        seed()
+        res_sun_day = run_weekly_sunday_purge_if_due(
+            self.fake_sb, current_dt=datetime(2026, 12, 20, 10, 0, tzinfo=ist), force=True
+        )
+        self.assertTrue(res_sun_day["ran"])
+        self.assertEqual(
+            [r["id"] for r in self.store["buy_orders"]],
+            ["ORD-MON", "ORD-SAT", "ORD-SUN-EVE", "ORD-NEW-MON"],
+        )
+        self.assertEqual([r["id"] for r in self.store["sell_orders"]], ["SELL-FRI", "SELL-NEW-MON"])
+        self.assertEqual([r["id"] for r in self.store["domestic_transfers"]], ["DT-TUE"])
+
+        # Sunday 23:56: the whole week, Sunday evening included, is flushed.
+        seed()
+        res_flush = run_weekly_sunday_purge_if_due(
+            self.fake_sb, current_dt=datetime(2026, 12, 20, 23, 56, tzinfo=ist), force=True
+        )
+        self.assertTrue(res_flush["ran"])
         self.assertEqual([r["id"] for r in self.store["buy_orders"]], ["ORD-NEW-MON"])
         self.assertEqual([r["id"] for r in self.store["sell_orders"]], ["SELL-NEW-MON"])
         self.assertEqual(self.store["domestic_transfers"], [])
 
-        # On Monday, current week orders are retained
+        # Monday: the new week's orders are kept.
         res_mon = run_weekly_sunday_purge_if_due(
-            self.fake_sb,
-            current_dt=datetime(2026, 12, 21, 9, 30, tzinfo=ist),
-            force=True,
+            self.fake_sb, current_dt=datetime(2026, 12, 21, 9, 30, tzinfo=ist), force=True
         )
         self.assertTrue(res_mon["ran"])
         self.assertEqual([r["id"] for r in self.store["buy_orders"]], ["ORD-NEW-MON"])
         self.assertEqual([r["id"] for r in self.store["sell_orders"]], ["SELL-NEW-MON"])
+
+    def test_single_button_toggles_system_live_and_offline(self):
+        """One master switch: live -> offline -> live, whatever the schedule says."""
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from app.utils import ttl_invalidate
+        ttl_invalidate()
+
+        self.store["platform_settings"] = [
+            {
+                "id": 1,
+                "working_hours_start": "11:30",
+                "working_hours_end": "19:00",
+                "working_days": [0, 1, 2, 3, 4, 5],
+                "admin_after_hours_override": False,
+                "system_offline": False,
+                "supported_indian_cities": ["Delhi"],
+            }
+        ]
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+            # Sunday 09:00 IST: outside business hours, so the system starts closed.
+            patch("app.utils.now_ist", return_value=datetime(2026, 12, 20, 9, 0, tzinfo=ZoneInfo("Asia/Kolkata"))),
+        ):
+            adm = self.client.post("/api/auth/admin/login", json={"username": "admin", "password": "Admin@123"}).json()
+            ah = {"Authorization": f"Bearer {adm['access_token']}"}
+
+            closed = self.client.get("/api/platform/status").json()
+            self.assertFalse(closed["isEffectivelyLive"])
+
+            # One press opens everything, even on a Sunday
+            live = self.client.post("/api/admin/platform/toggle-live", headers=ah)
+            self.assertEqual(live.status_code, 200)
+            live_body = live.json()
+            self.assertTrue(live_body["isEffectivelyLive"])
+            self.assertTrue(live_body["adminAfterHoursOverride"])
+            self.assertFalse(live_body["systemOffline"])
+
+            # The next press stops everything
+            ttl_invalidate()
+            off = self.client.post("/api/admin/platform/toggle-live", headers=ah)
+            self.assertEqual(off.status_code, 200)
+            off_body = off.json()
+            self.assertFalse(off_body["isEffectivelyLive"])
+            self.assertTrue(off_body["systemOffline"])
+            self.assertFalse(off_body["adminAfterHoursOverride"])
+
+            # And a third press brings it back live
+            ttl_invalidate()
+            again = self.client.post("/api/admin/platform/toggle-live", headers=ah).json()
+            self.assertTrue(again["isEffectivelyLive"])
+            self.assertFalse(again["systemOffline"])
 
     def test_partial_out_of_stock_selling_vs_purchasing(self):
         from datetime import datetime

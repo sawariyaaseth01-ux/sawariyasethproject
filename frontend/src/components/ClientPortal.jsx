@@ -2194,7 +2194,7 @@ export function ClientPortal({
                     }}
                     className="w-full text-left px-4 py-2 hover:bg-slate-100"
                   >
-                    ✅ Settled ({settledCount})
+                    🧾 Purchase History ({settledCount})
                   </button>
                   <button
                     onClick={() => {
@@ -2555,7 +2555,7 @@ export function ClientPortal({
                     activeView === 'settled' ? 'gold-gradient text-navy-950 font-bold' : 'text-slate-200 hover:bg-navy-800'
                   }`}
                 >
-                  <span>✅ Settled / Completed</span>
+                  <span>🧾 Purchase History</span>
                   <span
                     className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
                       activeView === 'settled' ? 'bg-navy-950 text-gold-300' : 'bg-emerald-500/20 text-emerald-300'
@@ -3226,7 +3226,14 @@ export function ClientPortal({
             {activeView === 'settled' && (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-lg font-bold text-navy-900">✅ Settled / Completed Transactions ({settledCount})</h2>
+                  <h2 className="text-lg font-bold text-navy-900">
+                    🧾 Purchase History — Settled Deals ({settledCount})
+                  </h2>
+                </div>
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs font-semibold leading-relaxed">
+                  ⏳ Your portal is cleared every <strong>Sunday at 11:55 PM IST</strong>, so each week
+                  starts fresh. Please download or screenshot any token image or receipt you want to keep
+                  before then.
                 </div>
                 {renderTxSubTabs(settledBuys.length, settledSells.length)}
                 <div className={`grid ${gridCols} gap-4`}>
@@ -3249,9 +3256,16 @@ export function ClientPortal({
                         return (
                         <div key={ord.id} className="rounded-xl border border-emerald-200 bg-slate-50/60 p-3 space-y-2.5 text-xs">
                           <div className={`flex flex-wrap justify-between items-center gap-2 ${isTxOpen ? 'border-b pb-2' : ''}`}>
-                            <div className="min-w-0">
-                              <span className="font-mono font-bold text-navy-900">{ord.id}</span> —{' '}
-                              <strong>{ord.productName}</strong> ({Number(ord.quantity).toLocaleString('en-IN')})
+                            <div className="min-w-0 space-y-0.5">
+                              <div>
+                                <span className="font-mono font-bold text-navy-900">{ord.id}</span> —{' '}
+                                <strong>{ord.productName}</strong> ({Number(ord.quantity).toLocaleString('en-IN')})
+                              </div>
+                              <div className="text-[11px] text-slate-600 font-semibold">
+                                {ord.createdAt && <span>{ord.createdAt} • </span>}
+                                {ord.rate ? <span>Rate ₹{Number(ord.rate).toFixed(2)} • </span> : null}
+                                <span className="text-emerald-700 font-bold">{formatINR(ord.totalAmount)}</span>
+                              </div>
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
                               <button
@@ -4158,7 +4172,7 @@ export function ClientPortal({
                     : 'bg-navy-800 text-slate-200 border border-slate-700'
                 }`}
               >
-                ✅ Settled ({settledCount})
+                🧾 Purchase History ({settledCount})
               </button>
             </div>
           </div>

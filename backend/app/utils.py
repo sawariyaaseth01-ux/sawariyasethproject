@@ -863,17 +863,27 @@ _WEEKLY_PURGE_LOCK = threading.Lock()
 _LAST_WEEKLY_PURGE_KEY = ""
 
 
-def get_weekly_purge_cutoff(current_dt: datetime | None = None) -> datetime:
-    """Return the IST week boundary before which client transactions must not be retained.
+WEEKLY_PURGE_HOUR = 23
+WEEKLY_PURGE_MINUTE = 55
 
-    On Sunday (weekday == 6): Sunday 00:00 IST, deleting all Monday-Saturday transactions.
-    On Mon-Sat (weekday 0-5): Monday 00:00 IST of the current week as a catch-up safety net.
+
+def get_weekly_purge_cutoff(current_dt: datetime | None = None) -> datetime:
+    """Return the most recent Sunday 23:55 IST that has already passed.
+
+    Every client transaction created before that moment is cleared, so each
+    client starts Monday with a completely clean portal. A client keeps seeing
+    the current week (Monday through Sunday evening) right up to the flush.
     """
     dt = current_dt or now_ist()
-    if dt.weekday() == 6:
-        return dt.replace(hour=0, minute=0, second=0, microsecond=0)
-    monday = dt - timedelta(days=dt.weekday())
-    return monday.replace(hour=0, minute=0, second=0, microsecond=0)
+    # Sunday is weekday 6; this is how many days back the latest Sunday was.
+    days_since_sunday = (dt.weekday() - 6) % 7
+    cutoff = (dt - timedelta(days=days_since_sunday)).replace(
+        hour=WEEKLY_PURGE_HOUR, minute=WEEKLY_PURGE_MINUTE, second=0, microsecond=0
+    )
+    if cutoff > dt:
+        # Sunday, but 23:55 has not struck yet: this week's data still stands.
+        cutoff -= timedelta(days=7)
+    return cutoff
 
 
 def run_weekly_sunday_purge_if_due(

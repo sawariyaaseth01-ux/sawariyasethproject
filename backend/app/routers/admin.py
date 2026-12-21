@@ -149,6 +149,29 @@ def toggle_system_offline():
     return get_platform_status_dict()
 
 
+@router.post("/platform/toggle-live")
+def toggle_platform_live():
+    """Single master switch: one button that puts the whole system live or offline.
+
+    Live  -> system_offline = False, after-hours override ON  (open regardless of schedule)
+    Offline -> system_offline = True, after-hours override OFF (closed regardless of schedule)
+    """
+    sb = get_supabase()
+    status_info = get_platform_status_dict()
+    going_offline = bool(status_info["isEffectivelyLive"])
+
+    set_system_offline_fallback(going_offline)
+    updates = {"admin_after_hours_override": not going_offline}
+    try:
+        sb.table("platform_settings").update(
+            {**updates, "system_offline": going_offline}
+        ).eq("id", 1).execute()
+    except Exception:
+        sb.table("platform_settings").update(updates).eq("id", 1).execute()
+    ttl_invalidate("platform_settings")
+    return get_platform_status_dict()
+
+
 @router.put("/platform/business-hours")
 def update_business_hours(body: BusinessHoursUpdateRequest):
     sb = get_supabase()

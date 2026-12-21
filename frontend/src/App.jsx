@@ -923,6 +923,21 @@ export default function App() {
               (r) => setPlatformStatus(r)
             )
           }
+          onTogglePlatformLive={() =>
+            wrapAction(
+              () => api.togglePlatformLive(),
+              null,
+              (r) => {
+                setPlatformStatus(r);
+                showToast(
+                  r.isEffectivelyLive
+                    ? '🟢 System is now LIVE — clients can trade.'
+                    : '⛔ System is now OFFLINE — all trading stopped.',
+                  r.isEffectivelyLive ? 'success' : 'warning'
+                );
+              }
+            )
+          }
           onUpdateBusinessHours={(payload) =>
             wrapAction(
               () => api.updateBusinessHours(payload),
