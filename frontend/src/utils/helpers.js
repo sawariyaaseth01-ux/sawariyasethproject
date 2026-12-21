@@ -54,7 +54,7 @@ export function createProofCanvasBlob(title, subtitle, fileName) {
     ctx.strokeRect(18, 18, 684, 384);
     ctx.fillStyle = '#F8E39B';
     ctx.font = 'bold 26px sans-serif';
-    ctx.fillText('S$TT — SANWARIYA SETH TRADE TRUST', 40, 76);
+    ctx.fillText('S$TT — SANWARIYA SETH TRUST TRADE', 40, 76);
     ctx.fillStyle = '#FFFFFF';
     ctx.font = 'bold 21px sans-serif';
     ctx.fillText(title, 40, 150);

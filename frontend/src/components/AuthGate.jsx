@@ -239,7 +239,7 @@ export function AuthGate({
             <BrandLogo />
           </div>
           <div className="text-xs uppercase tracking-widest text-gold-300 font-semibold">
-            Sanwariya Seth Trade Trust
+            Sanwariya Seth Trust Trade
           </div>
         </div>
 

@@ -36,7 +36,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="S$TT — Sanwariya Seth Trade Trust API",
+    title="S$TT — Sanwariya Seth Trust Trade API",
     version="1.0.0",
     description="Python FastAPI + Supabase backend for S$TT Client Portal, Mobile App & Web Admin Panel.",
     lifespan=lifespan,

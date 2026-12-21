@@ -1,5 +1,5 @@
 -- ============================================================================
--- S$TT — Sanwariya Seth Trade Trust
+-- S$TT — Sanwariya Seth Trust Trade
 -- Complete Supabase PostgreSQL Schema & Initial Production Setup
 -- Instructions: Copy & paste this entire file into Supabase SQL Editor and Run.
 -- ============================================================================

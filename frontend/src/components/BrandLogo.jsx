@@ -5,7 +5,7 @@ export function BrandLogo({ compact = false }) {
   return (
     <img
       src={ssttLogo}
-      alt="S$TT — Sanwariya Seth Trade Trust"
+      alt="S$TT — Sanwariya Seth Trust Trade"
       className={
         compact
           ? 'h-9 w-auto rounded-xl border border-gold-500/40 object-contain'

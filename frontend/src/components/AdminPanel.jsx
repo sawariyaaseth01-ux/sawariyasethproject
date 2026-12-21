@@ -1076,7 +1076,7 @@ export function AdminPanel({
       <div className="px-2.5 py-2 mb-2 border-b border-gold-500/20 flex items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="text-xs font-bold text-gold-400 uppercase tracking-wider truncate">S$TT Admin Control</div>
-          <div className="text-[11px] text-slate-400 truncate">Sanwariya Seth Trade Trust</div>
+          <div className="text-[11px] text-slate-400 truncate">Sanwariya Seth Trust Trade</div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           <button
@@ -1181,7 +1181,7 @@ export function AdminPanel({
             <div className="text-xs font-bold text-gold-300 truncate">
               {activeModule === 'home' ? 'S$TT Admin Control' : activeModuleMeta?.label || 'Admin Panel'}
             </div>
-            <div className="text-[10px] text-slate-400 truncate">Sanwariya Seth Trade Trust</div>
+            <div className="text-[10px] text-slate-400 truncate">Sanwariya Seth Trust Trade</div>
           </div>
         </div>
         <button
