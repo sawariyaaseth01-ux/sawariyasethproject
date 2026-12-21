@@ -18,24 +18,32 @@ export function splitConversationStages(messages = []) {
   };
 }
 
-export function parseChargeAmount(charges) {
+export function parseChargeAmount(charges, weightKg = '') {
   const raw = String(charges || '').trim();
-  if (!raw || /per\s*(kg|unit|gram)|delhi\s*=|\/|\bor\b/i.test(raw)) return null;
+  if (!raw || /delhi\s*=|\/|\bor\b/i.test(raw)) return null;
   const cleaned = raw.replace(/,/g, '');
   const matches = cleaned.match(/\d+(?:\.\d+)?/g);
   if (!matches || matches.length !== 1) return null;
   const val = Number(matches[0]);
-  return Number.isFinite(val) && val > 0 ? val : null;
+  if (!Number.isFinite(val) || val <= 0) return null;
+  if (/per\s*(?:kg|kilogram)/i.test(raw)) {
+    const wMatches = String(weightKg || '').replace(/,/g, '').match(/\d+(?:\.\d+)?/);
+    if (!wMatches) return null;
+    const wVal = Number(wMatches[0]);
+    return Number.isFinite(wVal) && wVal > 0 ? Number((val * wVal).toFixed(2)) : null;
+  }
+  if (/per\s*(?:unit|gram)/i.test(raw)) return null;
+  return Number(val.toFixed(2));
 }
 
-export function getChargesTotalBreakdown(charges, baseAmount) {
+export function getChargesTotalBreakdown(charges, baseAmount, weightKg = '') {
   const realAmt = Number(baseAmount || 0);
-  const extraCharge = parseChargeAmount(charges);
+  const extraCharge = parseChargeAmount(charges, weightKg);
   if (extraCharge === null || realAmt <= 0) return null;
   return {
     chargesAmount: extraCharge,
     realAmount: realAmt,
-    totalAmount: realAmt + extraCharge,
+    totalAmount: Number((realAmt + extraCharge).toFixed(2)),
   };
 }
 

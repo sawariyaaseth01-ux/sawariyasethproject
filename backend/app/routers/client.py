@@ -18,6 +18,8 @@ from app.supabase_client import get_supabase, upload_file_to_storage
 from app.utils import (
     append_dt_chat,
     bump_order_unread,
+    compute_charge_breakdown,
+    format_inr_amount,
     format_ist_label,
     format_ist_short_time,
     get_activity_notifications,
@@ -524,8 +526,23 @@ def reply_aed_buy_order(order_id: str, body: TextMessageRequest, client: dict = 
 def agree_aed_buy_order(order_id: str, client: dict = Depends(get_current_client)):
     sb = get_supabase()
     ord_row = _get_client_buy_order(sb, order_id, client["id"])
+    breakdown = compute_charge_breakdown(ord_row.get("charges") or "", ord_row.get("total_amount"))
     convo = list(ord_row.get("aed_conversation") or [])
-    convo.append({"sender": "Client", "text": "Agreed to pay charges & conditions. Ready for 7-field token."})
+    if breakdown:
+        charge_val, base_val, total_val = breakdown
+        convo_text = (
+            f"Agreed for Payment. Total Payable Amount: {format_inr_amount(total_val)} "
+            f"(Purchase: {format_inr_amount(base_val)} + Service Charge: {format_inr_amount(charge_val)}). "
+            f"Ready for 7-field token."
+        )
+        notif_msg = (
+            f"{client['username']} confirmed payment — Total Payable: {format_inr_amount(total_val)} "
+            f"(+{format_inr_amount(charge_val)} charge) on {order_id}. Ready for token."
+        )
+    else:
+        convo_text = "Agreed for Payment. Ready for 7-field token."
+        notif_msg = f"{client['username']} accepted charges & terms on {order_id}. Ready for 7-field token."
+    convo.append({"sender": "Client", "text": convo_text})
     updated = sb.table("buy_orders").update({
         "client_agreed": True,
         "aed_conversation": convo,
@@ -541,8 +558,8 @@ def agree_aed_buy_order(order_id: str, client: dict = Depends(get_current_client
         category="buy",
         ref_id=order_id,
         target_view="aed-sale" if ord_row["product_id"] == "aed" else "usdt-sale",
-        title=f"✅ Client Accepted Terms ({order_id})",
-        message=f"{client['username']} accepted charges & terms on {order_id}. Ready for 7-field token.",
+        title=f"✅ Client Confirmed Payment ({order_id})",
+        message=notif_msg,
     )
     return {"order": serialize_buy_order(updated)}
 
@@ -725,8 +742,17 @@ def reply_sell_order(sell_id: str, body: TextMessageRequest, client: dict = Depe
 def agree_sell_order(sell_id: str, client: dict = Depends(get_current_client)):
     sb = get_supabase()
     row = _get_client_sell_order(sb, sell_id, client["id"])
+    breakdown = compute_charge_breakdown(row.get("charges") or "", row.get("total_inr"))
     convo = list(row.get("aed_conversation") or [])
-    convo.append({"sender": "Client", "text": "Agreed to pay charges & conditions. Ready for 7-field token."})
+    if breakdown:
+        charge_val, base_val, total_val = breakdown
+        convo_text = (
+            f"Agreed for Payment. Total Amount with Service Charge: {format_inr_amount(total_val)} "
+            f"(Base: {format_inr_amount(base_val)} + Service Charge: {format_inr_amount(charge_val)}). Ready for 7-field token."
+        )
+    else:
+        convo_text = "Agreed for Payment & conditions. Ready for 7-field token."
+    convo.append({"sender": "Client", "text": convo_text})
     updated = sb.table("sell_orders").update({
         "client_agreed": True,
         "aed_conversation": convo,
@@ -742,7 +768,7 @@ def agree_sell_order(sell_id: str, client: dict = Depends(get_current_client)):
         category="sell",
         ref_id=sell_id,
         target_view="aed-purchase" if row.get("product_id") == "aed" else "usdt-purchase",
-        title=f"✅ Client Accepted Terms ({sell_id})",
+        title=f"✅ Client Confirmed Payment ({sell_id})",
         message=f"{client['username']} accepted terms on {sell_id}. Ready for 7-field token.",
     )
     return {"order": serialize_sell_order(updated)}
@@ -893,11 +919,26 @@ def _get_client_dt(sb, dt_id: str, client_id: str) -> dict:
 def agree_domestic_transfer(dt_id: str, client: dict = Depends(get_current_client)):
     sb = get_supabase()
     row = _get_client_dt(sb, dt_id, client["id"])
+    breakdown = compute_charge_breakdown(row.get("charges") or "", row.get("amount_inr"), row.get("weight_kg") or "")
+    if breakdown:
+        charge_val, base_val, total_val = breakdown
+        convo_text = (
+            f"Agreed for Payment. Total Payable Amount: {format_inr_amount(total_val)} "
+            f"(Transfer: {format_inr_amount(base_val)} + Service Charge: {format_inr_amount(charge_val)}). "
+            f"Ready for Origin City Token."
+        )
+        notif_msg = (
+            f"{client['username']} confirmed payment — Total Payable: {format_inr_amount(total_val)} "
+            f"({row['from_city']} -> {row['to_city']})."
+        )
+    else:
+        convo_text = "Agreed for Payment & conditions. Ready for Origin City Token."
+        notif_msg = f"{client['username']} accepted charges ({row.get('charges') or 'Quoted'}) for {row['from_city']} -> {row['to_city']}."
     updated = append_dt_chat(
         sb,
         row,
         "Client",
-        "Agreed to charges & conditions. Ready for Origin City Token.",
+        convo_text,
         extra_updates={"client_agreed": True, "status": "Agreed", "unread_by_admin": True},
     )
     record_activity_notification(
@@ -909,8 +950,8 @@ def agree_domestic_transfer(dt_id: str, client: dict = Depends(get_current_clien
         category="domestic",
         ref_id=dt_id,
         target_view="domestic-transfers",
-        title=f"✅ Client Accepted Quote ({dt_id})",
-        message=f"{client['username']} accepted charges ({row.get('charges') or 'Quoted'}) for {row['from_city']} -> {row['to_city']}.",
+        title=f"✅ Client Confirmed Payment ({dt_id})",
+        message=notif_msg,
     )
     return {"transfer": serialize_domestic_transfer(updated)}
 

@@ -488,6 +488,20 @@ export function AdminPanel({
     );
   };
 
+  const getComputedOrderTokenAmount = (item, isBuy) => {
+    if (!item) return '';
+    if (typeof item.amountInr === 'number') {
+      const dtCalc = getChargesTotalBreakdown(item.charges, item.amountInr, item.weightKg);
+      if (dtCalc) return formatINR(dtCalc.totalAmount);
+      return item.amountInr > 0 ? formatINR(item.amountInr) : '';
+    }
+    if (isBuy) {
+      const buyCalc = getChargesTotalBreakdown(item.charges, item.totalAmount);
+      return buyCalc ? formatINR(buyCalc.totalAmount) : formatINR(item.totalAmount);
+    }
+    return item.amountForeign ? `${item.amountForeign} AED` : '';
+  };
+
   const getTokenDraft = (key, item, isBuy) => {
     if (tokenIssueDrafts[key]) return tokenIssueDrafts[key];
     if (item.originToken) return item.originToken;
@@ -497,7 +511,7 @@ export function AdminPanel({
       name: '',
       mobile: '',
       city: isBuy ? item.indiaPaymentCity || 'Delhi' : item.fromCity || 'Dubai (DXB)',
-      amount: isBuy ? formatINR(item.totalAmount) : item.amountForeign ? `${item.amountForeign} AED` : '',
+      amount: getComputedOrderTokenAmount(item, isBuy),
       remark: '',
     };
   };
@@ -516,6 +530,7 @@ export function AdminPanel({
       showToast('No Open Tokens left in pool—enter token fields manually.', 'warning');
       return;
     }
+    const orderTotalAmt = getComputedOrderTokenAmount(item, isBuy);
     setTokenIssueDrafts((prev) => ({
       ...prev,
       [key]: {
@@ -524,7 +539,7 @@ export function AdminPanel({
         name: openTok.name,
         mobile: openTok.mobile,
         city: openTok.city,
-        amount: openTok.amount,
+        amount: orderTotalAmt || openTok.amount,
         remark: openTok.remarks,
       },
     }));
@@ -658,11 +673,21 @@ export function AdminPanel({
               </button>
             )}
             <button
-              onClick={() =>
-                isBuy
-                  ? onReplyBuyOrder(item.id, { charges: replyState.charges, admin_note: replyState.note, quick_ask_city: false })
-                  : onReplySellOrder(item.id, { charges: replyState.charges, admin_note: replyState.note, quick_ask_city: false })
-              }
+              onClick={async () => {
+                const ok = isBuy
+                  ? await onReplyBuyOrder(item.id, { charges: replyState.charges, admin_note: replyState.note, quick_ask_city: false })
+                  : await onReplySellOrder(item.id, { charges: replyState.charges, admin_note: replyState.note, quick_ask_city: false });
+                if (ok && !item.originToken) {
+                  setTokenIssueDrafts((prev) => {
+                    if (!prev[key]) return prev;
+                    const updatedItem = { ...item, charges: replyState.charges };
+                    return {
+                      ...prev,
+                      [key]: { ...prev[key], amount: getComputedOrderTokenAmount(updatedItem, isBuy) },
+                    };
+                  });
+                }
+              }}
               className="flex-1 px-4 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold"
             >
               Send Admin Reply
@@ -720,6 +745,13 @@ export function AdminPanel({
                       Pre-fill from Open Token Pool
                     </button>
                   </div>
+                  {isBuy && chargeCalc && (
+                    <div className="px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-950 font-bold text-[11px]">
+                      💰 Token Amount includes Service Charge: {formatINR(chargeCalc.realAmount)} +{' '}
+                      {formatINR(chargeCalc.chargesAmount)} ={' '}
+                      <strong className="text-navy-900">{formatINR(chargeCalc.totalAmount)}</strong>
+                    </div>
+                  )}
                   <div className="space-y-1.5 max-w-md">
                     <input
                       value={tokDraft.denomination}
@@ -2399,7 +2431,7 @@ export function AdminPanel({
                             </div>
                           </div>
                           {!minimizedPanels[`notice-${dtKey}`] && (() => {
-                            const dtChargeCalc = getChargesTotalBreakdown(item.charges, item.amountInr);
+                            const dtChargeCalc = getChargesTotalBreakdown(item.charges, item.amountInr, item.weightKg);
                             return (
                             <div className="space-y-1.5 text-slate-700">
                               <div>
@@ -2407,9 +2439,9 @@ export function AdminPanel({
                               </div>
                               {dtChargeCalc && (
                                 <div className="px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-950 font-bold text-[11px]">
-                                  💰 {formatINR(dtChargeCalc.chargesAmount)} (Charges) +{' '}
-                                  {formatINR(dtChargeCalc.realAmount)} (Real Amount) ={' '}
-                                  <strong className="text-navy-900">{formatINR(dtChargeCalc.totalAmount)} Total</strong>
+                                  💰 {formatINR(dtChargeCalc.realAmount)} (Transfer Amount) +{' '}
+                                  {formatINR(dtChargeCalc.chargesAmount)} (Service Charge) ={' '}
+                                  <strong className="text-navy-900">{formatINR(dtChargeCalc.totalAmount)} Total Payable</strong>
                                 </div>
                               )}
                             </div>
@@ -2455,12 +2487,22 @@ export function AdminPanel({
                           />
                         </div>
                         <button
-                          onClick={() =>
-                            onReplyDomesticTransfer(item.id, {
+                          onClick={async () => {
+                            const ok = await onReplyDomesticTransfer(item.id, {
                               charges: dtReply.charges,
                               admin_note: dtReply.note,
-                            })
-                          }
+                            });
+                            if (ok && !item.originToken) {
+                              setTokenIssueDrafts((prev) => {
+                                if (!prev[dtKey]) return prev;
+                                const updatedItem = { ...item, charges: dtReply.charges };
+                                return {
+                                  ...prev,
+                                  [dtKey]: { ...prev[dtKey], amount: getComputedOrderTokenAmount(updatedItem, false) },
+                                };
+                              });
+                            }
+                          }}
                           className="px-4 py-2 rounded-xl gold-gradient text-navy-950 font-extrabold shadow-sm hover:opacity-95"
                         >
                           Send Quote Reply
@@ -2524,6 +2566,17 @@ export function AdminPanel({
                                     Pre-fill from Open Token Pool
                                   </button>
                                 </div>
+                                {(() => {
+                                  const dtTokCalc = getChargesTotalBreakdown(item.charges, item.amountInr, item.weightKg);
+                                  if (!dtTokCalc) return null;
+                                  return (
+                                    <div className="px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-950 font-bold text-[11px]">
+                                      💰 Token Amount includes Service Charge: {formatINR(dtTokCalc.realAmount)} +{' '}
+                                      {formatINR(dtTokCalc.chargesAmount)} ={' '}
+                                      <strong className="text-navy-900">{formatINR(dtTokCalc.totalAmount)}</strong>
+                                    </div>
+                                  );
+                                })()}
                                 <div className="space-y-1.5 max-w-md">
                                   <input
                                     value={dtTok.denomination}

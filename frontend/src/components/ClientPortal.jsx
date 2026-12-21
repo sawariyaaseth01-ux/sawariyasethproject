@@ -1130,15 +1130,44 @@ export function ClientPortal({
                 <div className="p-2 rounded-lg bg-amber-50 text-navy-950 font-semibold border border-amber-200">
                   {item.adminNote}
                 </div>
-                {chargeCalc && (
-                  <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-950 font-bold flex flex-wrap items-center gap-1.5">
-                    <span>💰 Calculation:</span>
-                    <span>
-                      {formatINR(chargeCalc.chargesAmount)} (Charges) + {formatINR(chargeCalc.realAmount)} (Real Amount) ={' '}
-                      <strong className="text-navy-900">{formatINR(chargeCalc.totalAmount)} Total</strong>
-                    </span>
-                  </div>
-                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {(item.charges || chargeCalc) && (
+          <div className="p-3 rounded-xl bg-gradient-to-r from-navy-950 via-navy-900 to-navy-950 text-white border border-gold-500/45 shadow-sm space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold-500/25 pb-1.5">
+              <span className="font-extrabold text-gold-300 text-[11px] uppercase tracking-wider">
+                💳 Total Payable Amount
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                  item.clientAgreed
+                    ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40'
+                    : 'bg-amber-500/20 text-gold-200 border border-gold-400/40'
+                }`}
+              >
+                {item.clientAgreed ? '✔ Payment Confirmed' : '⏳ Awaiting Confirmation'}
+              </span>
+            </div>
+            {chargeCalc ? (
+              <div className="text-xs font-mono leading-relaxed">
+                <span>
+                  {isBuy ? 'AED Purchase Amount' : 'AED Amount'} ({formatINR(chargeCalc.realAmount)})
+                </span>{' '}
+                + <span>Service Charge ({formatINR(chargeCalc.chargesAmount)})</span> ={' '}
+                <strong className="text-emerald-300 text-sm font-extrabold">
+                  Total Payable Amount: {formatINR(chargeCalc.totalAmount)}
+                </strong>
+              </div>
+            ) : (
+              <div className="text-xs leading-relaxed">
+                <span>
+                  {isBuy ? 'AED Purchase Amount' : 'AED Amount'}:{' '}
+                  <strong className="font-mono">{totalDisplay}</strong>
+                </span>{' '}
+                + <span>Service Charge: <strong className="text-gold-300">{item.charges}</strong></span>
               </div>
             )}
           </div>
@@ -1221,17 +1250,18 @@ export function ClientPortal({
                 , then you will receive your funds/AED at the destination. Do you agree to proceed?
               </p>
               {chargeCalc && (
-                <div className="p-2 rounded-lg bg-white border border-emerald-300 text-emerald-950 font-bold">
-                  💰 {formatINR(chargeCalc.chargesAmount)} (Charges) + {formatINR(chargeCalc.realAmount)} (Real Amount) ={' '}
-                  <strong className="text-navy-900">{formatINR(chargeCalc.totalAmount)} Total</strong>
+                <div className="p-2.5 rounded-lg bg-white border border-emerald-300 text-emerald-950 font-bold">
+                  💰 {isBuy ? 'AED Purchase Amount' : 'AED Amount'} ({formatINR(chargeCalc.realAmount)}) + Service Charge ({formatINR(chargeCalc.chargesAmount)}) ={' '}
+                  <strong className="text-navy-900">Total Payable: {formatINR(chargeCalc.totalAmount)}</strong>
                 </div>
               )}
               <div className="flex flex-wrap gap-2">
                 <button
                   onClick={() => (isBuy ? onAgreeAedBuy(item.id) : onAgreeSellOrder(item.id))}
-                  className="px-4 py-2 rounded-xl gold-gradient text-navy-950 font-bold"
+                  className="px-4 py-2 rounded-xl gold-gradient text-navy-950 font-bold shadow-sm"
                 >
-                  Yes, I Agree — Proceed for Token
+                  ✅ Yes, I Agree for the Payment
+                  {chargeCalc ? ` (${formatINR(chargeCalc.totalAmount)})` : ''}
                 </button>
                 {!item.paymentReceiptUploaded && (
                   <button
@@ -3114,28 +3144,56 @@ export function ClientPortal({
                                   </button>
                                 </div>
                               </div>
-                              {!minimizedPanels[`notice-${key}`] && (() => {
-                                const dtChargeCalc = getChargesTotalBreakdown(dt.charges, dt.amountInr);
-                                return (
+                              {!minimizedPanels[`notice-${key}`] && (
                                 <div className="space-y-1.5 pt-0.5">
                                   <div>
                                     <strong>Charges:</strong>{' '}
                                     <span className="text-emerald-700 font-bold">{dt.charges}</span>
                                   </div>
-                                  {dtChargeCalc && (
-                                    <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-950 font-bold">
-                                      💰 Calculation: {formatINR(dtChargeCalc.chargesAmount)} (Charges) +{' '}
-                                      {formatINR(dtChargeCalc.realAmount)} (Real Amount) ={' '}
-                                      <strong className="text-navy-900">{formatINR(dtChargeCalc.totalAmount)} Total</strong>
-                                    </div>
-                                  )}
                                   <div>
                                     <strong>Note from Admin:</strong> {dt.adminNote}
                                   </div>
                                 </div>
-                                );
-                              })()}
+                              )}
                             </div>
+
+                            {(() => {
+                              const dtChargeCalc = getChargesTotalBreakdown(dt.charges, dt.amountInr, dt.weightKg);
+                              return (
+                                <div className="p-3 rounded-xl bg-gradient-to-r from-navy-950 via-navy-900 to-navy-950 text-white border border-gold-500/45 shadow-sm space-y-1.5">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold-500/25 pb-1.5">
+                                    <span className="font-extrabold text-gold-300 text-[11px] uppercase tracking-wider">
+                                      💳 Total Payable Amount
+                                    </span>
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                        dt.clientAgreed
+                                          ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40'
+                                          : 'bg-amber-500/20 text-gold-200 border border-gold-400/40'
+                                      }`}
+                                    >
+                                      {dt.clientAgreed ? '✔ Payment Confirmed' : '⏳ Awaiting Confirmation'}
+                                    </span>
+                                  </div>
+                                  {dtChargeCalc ? (
+                                    <div className="text-xs font-mono leading-relaxed">
+                                      <span>Transfer Amount ({formatINR(dtChargeCalc.realAmount)})</span> +{' '}
+                                      <span>Service Charge ({formatINR(dtChargeCalc.chargesAmount)})</span> ={' '}
+                                      <strong className="text-emerald-300 text-sm font-extrabold">
+                                        Total Payable Amount: {formatINR(dtChargeCalc.totalAmount)}
+                                      </strong>
+                                    </div>
+                                  ) : (
+                                    <div className="text-xs leading-relaxed">
+                                      <span>
+                                        Transfer Amount: <strong className="font-mono">{formatINR(dt.amountInr)}</strong>
+                                      </span>{' '}
+                                      + <span>Service Charge: <strong className="text-gold-300">{dt.charges}</strong></span>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
 
                             {(() => {
                               const { preToken: dtPreConvo, postToken: dtPostConvo } = splitConversationStages(dt.conversation);
@@ -3157,7 +3215,7 @@ export function ClientPortal({
                                 ❌ Domestic transfer was declined / cancelled.
                               </div>
                             ) : !dt.clientAgreed ? (() => {
-                              const dtChargeCalc = getChargesTotalBreakdown(dt.charges, dt.amountInr);
+                              const dtChargeCalc = getChargesTotalBreakdown(dt.charges, dt.amountInr, dt.weightKg);
                               return (
                               <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
                                 <div className="font-bold text-navy-900">Proceed for Payment — Fund Disclaimer:</div>
@@ -3165,18 +3223,18 @@ export function ClientPortal({
                                   First you have to pay the funds &amp; charges to us at <strong>{dt.fromCity}</strong>, then you will receive the desired amount in <strong>{dt.toCity}</strong>. Do you agree on this condition?
                                 </p>
                                 {dtChargeCalc && (
-                                  <div className="p-2 rounded-lg bg-white border border-emerald-300 text-emerald-950 font-bold">
-                                    💰 {formatINR(dtChargeCalc.chargesAmount)} (Charges) +{' '}
-                                    {formatINR(dtChargeCalc.realAmount)} (Real Amount) ={' '}
-                                    <strong className="text-navy-900">{formatINR(dtChargeCalc.totalAmount)} Total</strong>
+                                  <div className="p-2.5 rounded-lg bg-white border border-emerald-300 text-emerald-950 font-bold">
+                                    💰 Transfer Amount ({formatINR(dtChargeCalc.realAmount)}) + Service Charge ({formatINR(dtChargeCalc.chargesAmount)}) ={' '}
+                                    <strong className="text-navy-900">Total Payable: {formatINR(dtChargeCalc.totalAmount)}</strong>
                                   </div>
                                 )}
                                 <div className="flex flex-wrap gap-2">
                                   <button
                                     onClick={() => onAgreeDomesticTransfer(dt.id)}
-                                    className="px-4 py-2 rounded-xl gold-gradient text-navy-950 font-bold"
+                                    className="px-4 py-2 rounded-xl gold-gradient text-navy-950 font-bold shadow-sm"
                                   >
-                                    Yes, I Agree — Proceed for Payment
+                                    ✅ Yes, I Agree for the Payment
+                                    {dtChargeCalc ? ` (${formatINR(dtChargeCalc.totalAmount)})` : ''}
                                   </button>
                                   {!dt.paymentReceiptUploaded && onCancelDomesticTransfer && (
                                     <button

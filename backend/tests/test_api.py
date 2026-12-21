@@ -623,6 +623,107 @@ class TestSSTWBackend(unittest.TestCase):
             on_again = self.client.post("/api/admin/platform/go-offline", headers=ah)
             self.assertFalse(on_again.json()["systemOffline"])
 
+    def test_service_charge_confirmation_and_token_amount_inclusion(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from app.utils import compute_charge_breakdown, format_inr_amount, ttl_invalidate
+
+        ttl_invalidate()
+        self.assertEqual(format_inr_amount(124400), "₹ 1,24,400.00")
+        self.assertEqual(compute_charge_breakdown("₹1,000", 123400), (1000.0, 123400.0, 124400.0))
+
+        self.store["platform_settings"] = [
+            {
+                "id": 1,
+                "working_hours_start": "11:30",
+                "working_hours_end": "19:00",
+                "working_days": [0, 1, 2, 3, 4, 5],
+                "admin_after_hours_override": True,
+                "supported_indian_cities": ["Jaipur", "Delhi", "Nagpur"],
+            }
+        ]
+
+        self.store["products"] = [
+            {
+                "id": "aed",
+                "name": "AED (DHIRAM)",
+                "short_name": "AED (DHIRAM)",
+                "is_live": True,
+                "buy_enabled": True,
+                "sell_enabled": True,
+                "buy_suspended": False,
+                "sell_suspended": False,
+                "selling_out_of_stock": False,
+                "purchasing_out_of_stock": False,
+                "base_buy_rate": 25.00,
+                "base_sell_rate": 24.50,
+                "buy_robot_mode": True,
+                "sell_robot_mode": True,
+                "direct_sell_open": True,
+                "sort_order": 1,
+            }
+        ]
+        self.store["product_slabs"] = [
+            {"id": "as1", "product_id": "aed", "side": "buy", "label": "SLAB 1", "min_qty": 1000, "max_qty": 50000, "range_text": "1,000 - 50,000", "offset_value": 0.0, "sort_order": 1},
+        ]
+        self.store["clients"][0]["first_login_completed"] = True
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.now_ist", return_value=datetime(2026, 12, 21, 14, 0, tzinfo=ZoneInfo("Asia/Kolkata"))),
+        ):
+            adm = self.client.post("/api/auth/admin/login", json={"username": "admin", "password": "Admin@123"}).json()
+            ah = {"Authorization": f"Bearer {adm['access_token']}"}
+            cli = self.client.post("/api/auth/client/pin-login", json={"pin": "2580"}).json()
+            ch = {"Authorization": f"Bearer {cli['access_token']}"}
+
+            # Create AED BUY order (10,000 * 25.00 = ₹2,50,000.00)
+            buy_res = self.client.post(
+                "/api/client/buy-orders",
+                headers=ch,
+                json={"product_id": "aed", "slab_id": "as1", "quantity": 10000, "pickup_city": "Dubai (DXB)"},
+            )
+            self.assertEqual(buy_res.status_code, 200)
+            order_id = buy_res.json()["order"]["id"]
+
+            # Admin quotes ₹1,500 service charge -> Total Payable = ₹2,51,500.00
+            rep = self.client.post(
+                f"/api/admin/buy-orders/{order_id}/reply",
+                headers=ah,
+                json={"charges": "1500", "admin_note": "Nagpur handover charge", "quick_ask_city": False},
+            )
+            self.assertEqual(rep.status_code, 200)
+
+            # Client clicks "Yes, I Agree for the Payment" -> confirmation + total payable recorded
+            agree = self.client.post(f"/api/client/buy-orders/{order_id}/agree", headers=ch)
+            self.assertEqual(agree.status_code, 200)
+            last_msg = agree.json()["order"]["aedConversation"][-1]["text"]
+            self.assertIn("Total Payable Amount: ₹ 2,51,500.00", last_msg)
+
+            # Even if issued with base amount only, backend auto-includes the service charge in token amount
+            iss = self.client.post(
+                f"/api/admin/buy-orders/{order_id}/issue-token",
+                headers=ah,
+                json={
+                    "denomination": "₹10",
+                    "serial": "77C 9911",
+                    "name": "Desk",
+                    "mobile": "9999999999",
+                    "city": "Nagpur",
+                    "amount": "₹ 2,50,000.00",
+                    "remark": "Include charge",
+                },
+            )
+            self.assertEqual(iss.status_code, 200)
+            issued_ord = iss.json()["order"]
+            self.assertEqual(issued_ord["originToken"]["amount"], "₹ 2,51,500.00")
+            self.assertIn("6. Amount: ₹ 2,51,500.00", issued_ord["tokenSummary"])
+
 
 if __name__ == "__main__":
     unittest.main()

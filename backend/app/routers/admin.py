@@ -25,6 +25,8 @@ from app.routers.public import list_products
 from app.supabase_client import get_supabase, upload_file_to_storage
 from app.utils import (
     append_dt_chat,
+    compute_charge_breakdown,
+    format_inr_amount,
     format_ist_label,
     format_ist_short_time,
     get_activity_notifications,
@@ -560,16 +562,37 @@ def reply_aed_buy_admin(order_id: str, body: AdminReplyOrderRequest):
 @router.post("/buy-orders/{order_id}/issue-token")
 def issue_aed_buy_token(order_id: str, body: SevenFieldToken):
     sb = get_supabase()
+    existing = sb.table("buy_orders").select("*").eq("id", order_id).limit(1).execute()
+    if not existing.data:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    existing_row = existing.data[0]
     tok = body.model_dump()
-    summary = f"Serial: {tok['serial']} | {tok['denomination']} | {tok['name']} ({tok['mobile']}) | {tok['city']}"
+    breakdown = compute_charge_breakdown(existing_row.get("charges") or "", existing_row.get("total_amount"))
+    if breakdown:
+        _, base_val, total_val = breakdown
+        raw_amt = str(tok.get("amount") or "").strip()
+        amt_digits = re.sub(r"[^0-9.]", "", raw_amt)
+        try:
+            entered_num = float(amt_digits) if amt_digits else 0.0
+        except ValueError:
+            entered_num = 0.0
+        if not raw_amt or abs(entered_num - base_val) < 0.01 or raw_amt.lower().startswith("open"):
+            tok["amount"] = format_inr_amount(total_val)
+    summary = (
+        f"1. Denomination: {tok.get('denomination') or '-'}\n"
+        f"2. Serial: {tok.get('serial') or '-'}\n"
+        f"3. Name: {tok.get('name') or '-'}\n"
+        f"4. Mobile number: {tok.get('mobile') or '-'}\n"
+        f"5. City: {tok.get('city') or '-'}\n"
+        f"6. Amount: {tok.get('amount') or '-'}\n"
+        f"7. Remark: {tok.get('remark') or '-'}"
+    )
     res = sb.table("buy_orders").update({
         "origin_token": tok,
         "client_agreed": True,
         "unread_by_admin": False,
         "token_summary": summary,
     }).eq("id", order_id).execute()
-    if not res.data:
-        raise HTTPException(status_code=404, detail="Order not found.")
     reset_order_unread(order_id)
     ord_row = res.data[0]
     record_activity_notification(
@@ -929,11 +952,23 @@ def issue_domestic_token(dt_id: str, body: SevenFieldToken):
     if not existing.data:
         raise HTTPException(status_code=404, detail="Domestic transfer not found.")
     row = existing.data[0]
+    tok = body.model_dump()
+    breakdown = compute_charge_breakdown(row.get("charges") or "", row.get("amount_inr"), row.get("weight_kg") or "")
+    if breakdown:
+        _, base_val, total_val = breakdown
+        raw_amt = str(tok.get("amount") or "").strip()
+        amt_digits = re.sub(r"[^0-9.]", "", raw_amt)
+        try:
+            entered_num = float(amt_digits) if amt_digits else 0.0
+        except ValueError:
+            entered_num = 0.0
+        if not raw_amt or abs(entered_num - base_val) < 0.01 or raw_amt.lower().startswith("open"):
+            tok["amount"] = format_inr_amount(total_val)
     updated = update_dt_with_unread(
         sb,
         row,
         {
-            "origin_token": body.model_dump(),
+            "origin_token": tok,
             "status": "Token Issued",
             "unread_by_admin": False,
         },

@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, time, timedelta
+import re
 import threading
 import time as pytime
 import uuid
@@ -91,6 +92,56 @@ def format_ist_short_time(dt: datetime | None = None) -> str:
 def parse_hhmm(hhmm: str) -> time:
     parts = (hhmm or "11:30").split(":")
     return time(int(parts[0]), int(parts[1]))
+
+
+def format_inr_amount(val: float) -> str:
+    """Format a number in Indian numbering format matching frontend formatINR (e.g., ₹ 1,24,400.00)."""
+    num = float(val or 0.0)
+    sign = "-" if num < 0 else ""
+    num = abs(num)
+    whole_str, dec_str = f"{num:.2f}".split(".")
+    if len(whole_str) > 3:
+        last3 = whole_str[-3:]
+        rest = whole_str[:-3]
+        groups = []
+        while len(rest) > 2:
+            groups.insert(0, rest[-2:])
+            rest = rest[:-2]
+        if rest:
+            groups.insert(0, rest)
+        whole_fmt = ",".join(groups) + "," + last3
+    else:
+        whole_fmt = whole_str
+    return f"{sign}₹ {whole_fmt}.{dec_str}"
+
+
+def parse_charge_amount(charges: str, weight_kg: str = "") -> float | None:
+    raw = str(charges or "").strip()
+    if not raw or re.search(r"delhi\s*=|/|\bor\b", raw, re.I):
+        return None
+    cleaned = raw.replace(",", "")
+    matches = re.findall(r"\d+(?:\.\d+)?", cleaned)
+    if len(matches) != 1:
+        return None
+    val = float(matches[0])
+    if val <= 0:
+        return None
+    if re.search(r"per\s*(?:kg|kilogram)", raw, re.I):
+        w_matches = re.findall(r"\d+(?:\.\d+)?", str(weight_kg or "").replace(",", ""))
+        if not w_matches:
+            return None
+        return round(val * float(w_matches[0]), 2)
+    if re.search(r"per\s*(?:unit|gram)", raw, re.I):
+        return None
+    return round(val, 2)
+
+
+def compute_charge_breakdown(charges: str, base_amount: float | int | None, weight_kg: str = ""):
+    real_amt = float(base_amount or 0)
+    charge_val = parse_charge_amount(charges, weight_kg)
+    if charge_val is None or real_amt <= 0:
+        return None
+    return (charge_val, real_amt, round(real_amt + charge_val, 2))
 
 
 _SYSTEM_OFFLINE_LOCK = threading.Lock()
