@@ -3708,6 +3708,9 @@ export function ClientPortal({
                     ❌ Cancel Purchase
                   </button>
                 )}
+                <div className="w-full p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-[11px] font-semibold leading-relaxed">
+                  If you have copied the details of the token or shared on WhatsApp, and if you are willing to make the payment on the above token, then move this purchase to Pending Purchase and upload your token image in Pending Purchase. To move to your pending purchase, click the tab below.
+                </div>
                 <button
                   onClick={() => {
                     setIssuedTokenModal(null);
@@ -3715,7 +3718,7 @@ export function ClientPortal({
                   }}
                   className="w-full py-2.5 rounded-xl gold-gradient text-navy-950 font-bold text-xs"
                 >
-                  Move This Purchase to Pending Purchase →
+                  Pending
                 </button>
               </div>
             </div>
