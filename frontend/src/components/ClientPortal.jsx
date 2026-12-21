@@ -2591,12 +2591,24 @@ export function ClientPortal({
                                   onClick={() => handleVerifyScanner(ord.id)}
                                   className="px-4 py-2 rounded-xl gold-gradient text-navy-950 font-bold"
                                 >
-                                  Verify Scanner & Submit for 30-Min Delivery
+                                  Send Scanner Details to Admin
                                 </button>
                               </div>
                             ) : (
-                              <div className="p-3 rounded-xl bg-emerald-100 border border-emerald-400 text-emerald-950 font-semibold">
-                                ✅ Scanner uploaded successfully! Please be patient for your goods; goods will be successfully delivered in maximum time of 30 minutes.
+                              <div className="p-3 rounded-xl bg-emerald-100 border border-emerald-400 text-emerald-950 space-y-1.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-700 text-white font-bold text-[11px]">
+                                    ✔ Scanner Details Sent to Admin
+                                  </span>
+                                  {ord.scannerFileName && (
+                                    <span className="text-[11px] font-mono text-emerald-900">
+                                      File: {ord.scannerFileName}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="font-semibold text-xs leading-relaxed">
+                                  Scanner uploaded successfully! Please be patient for your goods; goods will be successfully delivered in maximum time of 30 minutes. Please see complete purchase section to view your goods uploaded image details.
+                                </div>
                               </div>
                             )}
                               </>

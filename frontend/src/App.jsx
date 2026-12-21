@@ -679,7 +679,7 @@ export default function App() {
           onUploadBuyScanner={(orderId, file, walletAddr, embeddedAddr) =>
             wrapAction(
               () => api.uploadBuyScanner(orderId, file, walletAddr, embeddedAddr),
-              '✅ Scanner uploaded & wallet address verified! Goods will be successfully delivered in maximum time of 30 minutes.',
+              '✅ Scanner details sent to Admin! Goods will be delivered in maximum time of 30 minutes.',
               (r) => upsertById(setBuyOrders, r.order)
             )
           }
