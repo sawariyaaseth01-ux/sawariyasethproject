@@ -148,10 +148,12 @@ export function ClientPortal({
   const [aedReplyInputs, setAedReplyInputs] = useState({});
   const [destTokenForms, setDestTokenForms] = useState({});
 
-  const liveProducts = [...products.filter((p) => p.isLive)].sort((a, b) => {
+  const productOrderIndex = new Map(products.map((p, idx) => [p.id, idx]));
+  const liveProducts = [...products].sort((a, b) => {
     const aStar = starredProductIds.includes(a.id) ? 0 : 1;
     const bStar = starredProductIds.includes(b.id) ? 0 : 1;
-    return aStar - bStar;
+    if (aStar !== bStar) return aStar - bStar;
+    return (productOrderIndex.get(a.id) ?? 0) - (productOrderIndex.get(b.id) ?? 0);
   });
 
   const selectedProduct = liveProducts.find((p) => p.id === selectedProductId) || liveProducts[0];
@@ -1683,14 +1685,13 @@ export function ClientPortal({
           <div className="max-w-4xl mx-auto w-full space-y-4">
             {activeView === 'all-products' && (
               <div className="space-y-4">
-                {pinnedCenterHtml}
                 <div className="bg-navy-900 text-white rounded-2xl border border-gold-500/40 p-4 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="text-base sm:text-lg font-bold text-gold-300">
                       All Live Products & Rates ({liveProducts.length})
                     </h2>
                     <p className="text-xs text-slate-300">
-                      Tap the <strong>★ Star</strong> icon on any product to keep its rates visible on your center screen.
+                      Tap the <strong>★ Star</strong> icon on any product to pin it to the top. Unmark to restore normal order.
                     </p>
                   </div>
                   {platformStatus.isEffectivelyLive ? (
