@@ -155,13 +155,6 @@ class TestSSTWBackend(unittest.TestCase):
             res_early_pin = self.client.post("/api/auth/client/pin-login", json={"pin": "2580"})
             self.assertEqual(res_early_pin.status_code, 403)
 
-            # Missing PIN on first login -> 400
-            res_missing = self.client.post(
-                "/api/auth/client/login",
-                json={"username": "Rameshwar Sharma", "password": "Password@123"},
-            )
-            self.assertEqual(res_missing.status_code, 400)
-
             # Wrong PIN -> 401
             res_wrong_pin = self.client.post(
                 "/api/auth/client/login",
@@ -169,10 +162,10 @@ class TestSSTWBackend(unittest.TestCase):
             )
             self.assertEqual(res_wrong_pin.status_code, 401)
 
-            # Correct username + password + 4-digit PIN -> 200, prompts first setup
+            # PDF Section 1: First-time login using Client ID (CL-101) + Password -> 200, prompts first setup
             res_ok = self.client.post(
                 "/api/auth/client/login",
-                json={"username": "Rameshwar Sharma", "password": "Password@123", "pin": "2580"},
+                json={"username": "CL-101", "password": "Password@123"},
             )
             self.assertEqual(res_ok.status_code, 200)
             body = res_ok.json()
@@ -214,10 +207,19 @@ class TestSSTWBackend(unittest.TestCase):
             self.assertTrue(res_setup.json()["client"]["firstLoginCompleted"])
             self.assertFalse(res_setup.json()["client"]["mustChangePassword"])
 
-            # Subsequent login needs ONLY the new 4-digit PIN
-            res_pin_only = self.client.post("/api/auth/client/pin-login", json={"pin": "7744"})
-            self.assertEqual(res_pin_only.status_code, 200)
-            self.assertEqual(res_pin_only.json()["client"]["username"], "Rameshwar Sharma")
+            # PDF Section 2 & 4: Re-login via User ID/Username + New Password -> verify App Lock PIN
+            res_relogin = self.client.post(
+                "/api/auth/client/login",
+                json={"username": "CL-101", "password": "NewPass@2026"},
+            )
+            self.assertEqual(res_relogin.status_code, 200)
+            self.assertTrue(res_relogin.json()["client"]["firstLoginCompleted"])
+            re_headers = {"Authorization": f"Bearer {res_relogin.json()['access_token']}"}
+            res_unlock = self.client.post("/api/auth/client/pin-unlock", headers=re_headers, json={"pin": "7744"})
+            self.assertEqual(res_unlock.status_code, 200)
+            self.assertTrue(res_unlock.json()["unlocked"])
+            res_lock = self.client.post("/api/auth/client/pin-lock", headers=re_headers, json={"source": "Web Portal", "reason": "1 Hr Inactivity"})
+            self.assertEqual(res_lock.status_code, 200)
 
     def test_admin_create_client_rejects_duplicate_and_invalid_pin(self):
         with (
@@ -390,7 +392,8 @@ class TestSSTWBackend(unittest.TestCase):
             self.assertEqual(self.client.post("/api/auth/client/pin-unlock", headers=ch, json={"pin": "3344"}).status_code, 200)
             att = self.client.get("/api/admin/attendance", headers=ah).json()
             self.assertEqual(len(att["liveClients"]), 1)
-            self.assertTrue(any("PIN Re-entry" in row["event"] for row in att["logs"]))
+            self.assertTrue(any("Entered through PIN" in row["event"] for row in att["logs"]))
+            self.assertTrue(any("Entered through User ID and Password" in row["event"] for row in att["logs"]))
 
             # Sec 7.4: USDT Buy + Client Cancel Purchase returning token to Open pool with star
             bo = self.client.post(
@@ -478,9 +481,18 @@ class TestSSTWBackend(unittest.TestCase):
     def test_partial_out_of_stock_selling_vs_purchasing(self):
         from datetime import datetime
         from zoneinfo import ZoneInfo
+        from app.utils import ttl_invalidate
+        ttl_invalidate()
 
         self.store["platform_settings"] = [
-            {"id": 1, "working_hours_start": "11:30", "working_hours_end": "19:00", "working_days": [0, 1, 2, 3, 4, 5], "admin_after_hours_override": True}
+            {
+                "id": 1,
+                "working_hours_start": "11:30",
+                "working_hours_end": "19:00",
+                "working_days": [0, 1, 2, 3, 4, 5],
+                "admin_after_hours_override": True,
+                "supported_indian_cities": ["Jaipur", "Delhi"],
+            }
         ]
         self.store["products"] = [
             {
