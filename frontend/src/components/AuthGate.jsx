@@ -239,10 +239,7 @@ export function AuthGate({
             <BrandLogo />
           </div>
           <div className="text-xs uppercase tracking-widest text-gold-300 font-semibold">
-            Sanwariya Seth Trust Wallets
-          </div>
-          <div className="text-[11px] text-slate-300">
-            Referral-Only Secure Bullion & Currency Portal
+            Sanwariya Seth Trade Trust
           </div>
         </div>
 

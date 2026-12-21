@@ -54,7 +54,7 @@ export function createProofCanvasBlob(title, subtitle, fileName) {
     ctx.strokeRect(18, 18, 684, 384);
     ctx.fillStyle = '#F8E39B';
     ctx.font = 'bold 26px sans-serif';
-    ctx.fillText('S$TT — SANWARIYA SETH TRUST WALLETS', 40, 76);
+    ctx.fillText('S$TT — SANWARIYA SETH TRADE TRUST', 40, 76);
     ctx.fillStyle = '#FFFFFF';
     ctx.font = 'bold 21px sans-serif';
     ctx.fillText(title, 40, 150);
@@ -70,7 +70,7 @@ export function createProofCanvasBlob(title, subtitle, fileName) {
 
 export async function downloadTokenOrProofImage(fileName, previewUrl, title = 'S$TT Token Proof', subtitle = 'Verified Document', showToast) {
   const link = document.createElement('a');
-  link.download = fileName || 'SSTW_Token.png';
+  link.download = fileName || 'SSTT_Token.png';
   if (previewUrl) {
     try {
       const res = await fetch(previewUrl);
@@ -118,10 +118,10 @@ export async function shareTokenOrProofViaWhatsApp(title, subtitle, fileName, pr
       const res = await fetch(previewUrl);
       blob = await res.blob();
     } else {
-      blob = await createProofCanvasBlob(title, subtitle, fileName || 'SSTW_Token.png');
+      blob = await createProofCanvasBlob(title, subtitle, fileName || 'SSTT_Token.png');
     }
     if (blob && navigator.canShare && navigator.share) {
-      const file = new File([blob], fileName || 'SSTW_Token.png', { type: blob.type || 'image/png' });
+      const file = new File([blob], fileName || 'SSTT_Token.png', { type: blob.type || 'image/png' });
       if (navigator.canShare({ files: [file] })) {
         await navigator.share({ title, text: shareText, files: [file] });
         showToast && showToast('📲 Shared image via WhatsApp!', 'success');

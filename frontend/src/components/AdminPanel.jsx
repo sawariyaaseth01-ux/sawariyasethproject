@@ -904,7 +904,7 @@ export function AdminPanel({
         <div className="px-2.5 py-2 mb-2 border-b border-gold-500/20 flex items-center justify-between gap-2">
           <div>
             <div className="text-xs font-bold text-gold-400 uppercase tracking-wider">S$TT Admin Control</div>
-            <div className="text-[11px] text-slate-400">All 17 Management Modules</div>
+            <div className="text-[11px] text-slate-400">Sanwariya Seth Trade Trust</div>
           </div>
           <button
             onClick={() => {

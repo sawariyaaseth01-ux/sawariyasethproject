@@ -1,4 +1,4 @@
-# S$TT — Sanwariya Seth Trust Wallets
+# S$TT — Sanwariya Seth Trade Trust
 
 Full-stack deployable web application with **React + Vite + Tailwind CSS** frontend, **Python FastAPI** backend, and **Supabase (PostgreSQL + Storage)**.
 

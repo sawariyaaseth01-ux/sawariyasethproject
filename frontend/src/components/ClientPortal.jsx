@@ -1297,7 +1297,9 @@ export function ClientPortal({
               <span>🏠</span>
               <span>Home</span>
             </button>
-            <span className="font-display font-bold text-gold-300 text-sm hidden sm:inline">S$TT Client Portal</span>
+            <span className="font-display font-bold text-gold-300 text-sm hidden sm:inline">
+              S$TT — Sanwariya Seth Trade Trust
+            </span>
           </div>
 
           {isMobile && (
