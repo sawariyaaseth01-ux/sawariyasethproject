@@ -64,6 +64,7 @@ export function ClientPortal({
   );
   const setActiveView = (view) => {
     sessionStorage.setItem('sstt_client_view', view);
+    setOpenSlabActionByProduct({});
     setActiveViewState(view);
   };
   const navigateTo = (view, productId = null) => {
@@ -73,7 +74,7 @@ export function ClientPortal({
   };
   const [txSubTab, setTxSubTab] = useState('all');
   const [selectedProductId, setSelectedProductId] = useState('usdt');
-  const [openSlabProductIds, setOpenSlabProductIds] = useState([]);
+  const [openSlabActionByProduct, setOpenSlabActionByProduct] = useState({});
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [pinUnlockInput, setPinUnlockInput] = useState('');
@@ -247,13 +248,6 @@ export function ClientPortal({
     return ch === 'Both' || (isMobile ? ch === 'Mobile App' : ch === 'Website');
   });
 
-  const toggleProductSlabs = (productId, e) => {
-    if (e) e.stopPropagation();
-    setOpenSlabProductIds((prev) =>
-      prev.includes(productId) ? prev.filter((id) => id !== productId) : [...prev, productId]
-    );
-  };
-
   const handleProceedBuy = async (prod) => {
     if (!platformStatus.isEffectivelyLive) {
       showToast('⛔ Purchases cannot be made outside operating hours (Mon–Sat 11:30 AM to 7:00 PM IST).', 'error');
@@ -349,8 +343,10 @@ export function ClientPortal({
     const outOfStock = !prod.isLive;
     const productRatesSuspended = Boolean(prod.buySuspended || prod.sellSuspended);
     const ratesSuspended = !siteLive || outOfStock || productRatesSuspended;
-    const slabsOpen = !ratesSuspended && openSlabProductIds.includes(prod.id);
-    const hasSlabs = (prod.buySlabs && prod.buySlabs.length > 0) || (prod.sellSlabs && prod.sellSlabs.length > 0);
+    const activeSlabAction = !ratesSuspended ? openSlabActionByProduct[prod.id] || null : null;
+    const slabsOpen = activeSlabAction === 'buy' || activeSlabAction === 'sell';
+    const hasBuySlabs = Boolean(prod.buySlabs && prod.buySlabs.length > 0);
+    const hasSellSlabs = Boolean(prod.sellSlabs && prod.sellSlabs.length > 0);
     const isStarred = starredProductIds.includes(prod.id);
 
     const activeBuySlab = prod.buySlabs?.find((s) => s.id === buySlabId) || prod.buySlabs?.[0];
@@ -409,15 +405,17 @@ export function ClientPortal({
                 </span>
               ) : (
                 <>
-                  {hasSlabs && (
+                  {slabsOpen && (
                     <button
-                      onClick={(e) => toggleProductSlabs(prod.id, e)}
-                      className={`px-4 py-2 rounded-xl font-bold shadow transition flex items-center gap-1.5 ${
-                        slabsOpen ? 'bg-slate-800 text-gold-300 border border-gold-400/50' : 'gold-gradient text-navy-950'
-                      }`}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setOpenSlabActionByProduct({});
+                      }}
+                      className="px-4 py-2 rounded-xl font-bold shadow transition flex items-center gap-1.5 bg-slate-800 text-gold-300 border border-gold-400/50"
                     >
                       <span>📊</span>
-                      <span>{slabsOpen ? 'Hide Slabs Rates to Purchase ▲' : 'Open Slabs Rates to Purchase ▼'}</span>
+                      <span>Hide {activeSlabAction === 'buy' ? 'BUY' : 'SELL'} Slabs ▲</span>
                     </button>
                   )}
                   {compactBoard && (
@@ -443,13 +441,11 @@ export function ClientPortal({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    if (hasSlabs) {
+                    if (hasBuySlabs) {
                       if (compactBoard) {
                         navigateTo('product', prod.id);
                       }
-                      setOpenSlabProductIds((prev) =>
-                        prev.includes(prod.id) ? prev : [...prev, prod.id]
-                      );
+                      setOpenSlabActionByProduct({ [prod.id]: 'buy' });
                     } else {
                       setChatOpen(true);
                       onOpenChat();
@@ -462,7 +458,9 @@ export function ClientPortal({
                       );
                     }
                   }}
-                  className="px-4 py-2.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-gold-300 font-extrabold shadow-md uppercase cursor-pointer transition hover:scale-[1.02]"
+                  className={`px-4 py-2.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-gold-300 font-extrabold shadow-md uppercase cursor-pointer transition hover:scale-[1.02] ${
+                    activeSlabAction === 'buy' ? 'ring-2 ring-gold-400' : ''
+                  }`}
                 >
                   BUY:{' '}
                   <span className="rate-blink text-2xl sm:text-3xl font-black text-amber-300 font-mono">
@@ -473,13 +471,11 @@ export function ClientPortal({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    if (hasSlabs) {
+                    if (hasSellSlabs) {
                       if (compactBoard) {
                         navigateTo('product', prod.id);
                       }
-                      setOpenSlabProductIds((prev) =>
-                        prev.includes(prod.id) ? prev : [...prev, prod.id]
-                      );
+                      setOpenSlabActionByProduct({ [prod.id]: 'sell' });
                     } else {
                       setChatOpen(true);
                       onOpenChat();
@@ -492,7 +488,9 @@ export function ClientPortal({
                       );
                     }
                   }}
-                  className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-navy-900 font-extrabold border-2 border-slate-300 shadow uppercase cursor-pointer transition hover:scale-[1.02]"
+                  className={`px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-navy-900 font-extrabold border-2 shadow uppercase cursor-pointer transition hover:scale-[1.02] ${
+                    activeSlabAction === 'sell' ? 'border-emerald-500 ring-2 ring-emerald-400/60' : 'border-slate-300'
+                  }`}
                 >
                   SELL:{' '}
                   <span className="rate-blink text-2xl sm:text-3xl font-black text-emerald-700 font-mono">
@@ -531,7 +529,7 @@ export function ClientPortal({
           </div>
         </div>
 
-        {slabsOpen && prod.buySlabs?.length > 0 && (
+        {activeSlabAction === 'buy' && hasBuySlabs && (
           <>
             <div>
               <h3 className="text-xs font-bold uppercase tracking-wider text-navy-800 mb-2">
@@ -633,7 +631,7 @@ export function ClientPortal({
           </>
         )}
 
-        {slabsOpen && prod.sellSlabs?.length > 0 && (
+        {activeSlabAction === 'sell' && hasSellSlabs && (
           <div className="pt-2 border-t space-y-2 text-xs">
             <h3 className="text-xs font-bold uppercase tracking-wider text-navy-800">
               PURCHASE / CLIENT SELL RATES (DISPLAY ONLY)
@@ -673,7 +671,7 @@ export function ClientPortal({
           </div>
         )}
 
-        {slabsOpen && !compactBoard && prod.id === 'aed' && (
+        {activeSlabAction === 'sell' && !compactBoard && prod.id === 'aed' && (
           <div className="p-4 rounded-2xl bg-navy-900 text-white border border-gold-500/40 space-y-3 text-xs">
             <div className="font-bold text-gold-300 text-sm">Selling in DXB & Payment in India — Yes</div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -752,7 +750,7 @@ export function ClientPortal({
           </div>
         )}
 
-        {(prod.id !== 'aed' || !slabsOpen) && prod.disclaimer && (
+        {(prod.id !== 'aed' || activeSlabAction !== 'sell') && prod.disclaimer && (
           <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs font-semibold">
             ⚠️ {prod.disclaimer}
           </div>
