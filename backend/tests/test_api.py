@@ -405,22 +405,32 @@ class TestSSTWBackend(unittest.TestCase):
             self.assertEqual(tok_after["status"], "Open")
             self.assertTrue(tok_after["returnedStar"])
 
-            # Sec 7.2 & 7.3 & 4.1: Domestic Transfer quote + client reply + Sign Out clears live
+            # Sec 7.2 & 7.3 & 4.1: Domestic Transfer quote + per-client unread count + Sign Out clears live
             dt = self.client.post(
                 "/api/client/domestic-transfers",
                 headers=ch,
                 json={"from_city": "Jaipur", "to_city": "Delhi", "amount_inr": 50000},
             ).json()["transfer"]
+            self.assertEqual(dt["unreadCount"], 1)
             self.assertEqual(
                 self.client.post(f"/api/admin/domestic-transfers/{dt['id']}/reply", headers=ah, json={"charges": "500"}).status_code,
                 200,
             )
-            dt_rep = self.client.post(
+            dt_rep1 = self.client.post(
                 f"/api/client/domestic-transfers/{dt['id']}/reply",
                 headers=ch,
                 json={"text": "Pickup timing?"},
             ).json()["transfer"]
-            self.assertEqual(len(dt_rep["conversation"]), 2)
+            dt_rep2 = self.client.post(
+                f"/api/client/domestic-transfers/{dt['id']}/reply",
+                headers=ch,
+                json={"text": "Please confirm"},
+            ).json()["transfer"]
+            self.assertEqual(len(dt_rep2["conversation"]), 3)
+            self.assertEqual(dt_rep2["unreadCount"], 2)
+            dt_read = self.client.post(f"/api/admin/domestic-transfers/{dt['id']}/mark-read", headers=ah).json()["transfer"]
+            self.assertEqual(dt_read["unreadCount"], 0)
+            self.assertFalse(dt_read["unreadByAdmin"])
             self.assertEqual(self.client.post("/api/auth/client/logout", headers=ch).status_code, 200)
             att_after_logout = self.client.get("/api/admin/attendance", headers=ah).json()
             self.assertEqual(len(att_after_logout["liveClients"]), 0)

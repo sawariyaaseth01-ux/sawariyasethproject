@@ -772,6 +772,14 @@ export default function App() {
               (r) => upsertById(setDomesticTransfers, r.transfer)
             )
           }
+          onMarkDomesticRead={(id) =>
+            api
+              .adminMarkDomesticRead(id)
+              .then((r) => {
+                if (r?.transfer) upsertById(setDomesticTransfers, r.transfer);
+              })
+              .catch(() => {})
+          }
           onChatDomesticTransfer={(id, text) =>
             wrapAction(
               () => api.adminChatDomesticTransfer(id, text),

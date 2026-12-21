@@ -32,7 +32,9 @@ from app.utils import (
     serialize_client,
     serialize_domestic_transfer,
     serialize_sell_order,
+    set_dt_unread_fallback,
     ttl_invalidate,
+    update_dt_with_unread,
 )
 
 router = APIRouter(prefix="/api/client", tags=["Client Portal"])
@@ -587,7 +589,11 @@ def create_domestic_transfer(body: DomesticTransferCreateRequest, client: dict =
         "unread_by_admin": True,
         "created_at_label": format_ist_label(),
     }
-    inserted = sb.table("domestic_transfers").insert(row).execute().data[0]
+    set_dt_unread_fallback(dt_id, 1)
+    try:
+        inserted = sb.table("domestic_transfers").insert({**row, "unread_admin_count": 1}).execute().data[0]
+    except Exception:
+        inserted = sb.table("domestic_transfers").insert(row).execute().data[0]
     return {"transfer": serialize_domestic_transfer(inserted)}
 
 
@@ -633,25 +639,35 @@ async def upload_domestic_receipt(
     client: dict = Depends(get_current_client),
 ):
     sb = get_supabase()
-    _get_client_dt(sb, dt_id, client["id"])
+    row = _get_client_dt(sb, dt_id, client["id"])
     filename, url = await upload_file_to_storage(file, f"dt_receipts/{dt_id}")
-    updated = sb.table("domestic_transfers").update({
-        "payment_receipt_uploaded": True,
-        "payment_receipt_file_name": filename,
-        "payment_receipt_url": url,
-        "unread_by_admin": True,
-    }).eq("id", dt_id).execute().data[0]
+    updated = update_dt_with_unread(
+        sb,
+        row,
+        {
+            "payment_receipt_uploaded": True,
+            "payment_receipt_file_name": filename,
+            "payment_receipt_url": url,
+            "unread_by_admin": True,
+        },
+        increment=1,
+    )
     return {"transfer": serialize_domestic_transfer(updated)}
 
 
 @router.post("/domestic-transfers/{dt_id}/destination-token")
 def submit_domestic_destination_token(dt_id: str, body: SevenFieldToken, client: dict = Depends(get_current_client)):
     sb = get_supabase()
-    _get_client_dt(sb, dt_id, client["id"])
-    updated = sb.table("domestic_transfers").update({
-        "destination_token": body.model_dump(),
-        "unread_by_admin": True,
-    }).eq("id", dt_id).execute().data[0]
+    row = _get_client_dt(sb, dt_id, client["id"])
+    updated = update_dt_with_unread(
+        sb,
+        row,
+        {
+            "destination_token": body.model_dump(),
+            "unread_by_admin": True,
+        },
+        increment=1,
+    )
     return {"transfer": serialize_domestic_transfer(updated)}
 
 

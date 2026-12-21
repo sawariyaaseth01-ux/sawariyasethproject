@@ -184,6 +184,8 @@ export const api = {
 
   adminReplyDomesticTransfer: (dtId, payload) =>
     request(`/api/admin/domestic-transfers/${dtId}/reply`, { method: 'POST', body: JSON.stringify(payload) }),
+  adminMarkDomesticRead: (dtId) =>
+    request(`/api/admin/domestic-transfers/${dtId}/mark-read`, { method: 'POST' }),
   adminChatDomesticTransfer: (dtId, text) =>
     request(`/api/admin/domestic-transfers/${dtId}/chat`, { method: 'POST', body: JSON.stringify({ text }) }),
   adminIssueDomesticToken: (dtId, token) =>

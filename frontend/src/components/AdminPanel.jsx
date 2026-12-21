@@ -49,6 +49,7 @@ export function AdminPanel({
   onIntimateSellOffice,
   onCompleteSellOrder,
   onReplyDomesticTransfer,
+  onMarkDomesticRead,
   onChatDomesticTransfer,
   onIssueDomesticToken,
   onConfirmDomesticReceipt,
@@ -144,6 +145,7 @@ export function AdminPanel({
   const [loadingClientProfileLogs, setLoadingClientProfileLogs] = useState(false);
   const [tokenPoolModal, setTokenPoolModal] = useState(null); // { mode: 'view'|'edit', token }
   const [stockPromptProduct, setStockPromptProduct] = useState(null);
+  const [selectedDtId, setSelectedDtId] = useState(null);
 
   useEffect(() => {
     if (clientModal?.mode !== 'view' || !clientModal?.client?.id) {
@@ -172,7 +174,10 @@ export function AdminPanel({
   const [termsDraft, setTermsDraft] = useState([]);
   const [safetyDraft, setSafetyDraft] = useState([]);
 
-  const unreadDtCount = domesticTransfers.filter((d) => d.unreadByAdmin).length;
+  const unreadDtCount = domesticTransfers.reduce(
+    (sum, d) => sum + (Number(d.unreadCount) > 0 ? Number(d.unreadCount) : d.unreadByAdmin ? 1 : 0),
+    0
+  );
   const usdtBuyOrders = buyOrders.filter((o) => o.productId !== 'aed');
   const aedBuyOrders = buyOrders.filter((o) => o.productId === 'aed');
   const usdtSellOrders = sellOrders.filter((s) => s.productId !== 'aed');
@@ -791,6 +796,9 @@ export function AdminPanel({
               key={m.id}
               onClick={() => {
                 setActiveModule(m.id);
+                if (m.id === 'domestic-transfers') {
+                  setSelectedDtId(null);
+                }
                 if (m.id === 'chatbot-logs' && selectedChatClientCode) {
                   onMarkChatRead(selectedChatClientCode);
                 }
@@ -1766,54 +1774,146 @@ export function AdminPanel({
           )}
 
           {/* 3. DOMESTIC TRANSFERS */}
-          {activeModule === 'domestic-transfers' && (
-            <div className="space-y-4">
-              <h2 className="text-xl font-bold text-navy-900 uppercase">
-                3. DOMESTIC TRANSFERS ({domesticTransfers.length} INQUIRIES)
-              </h2>
-              {domesticTransfers.length === 0 && (
-                <div className="bg-white rounded-2xl border border-slate-200 p-6 text-xs text-slate-500">
-                  No domestic transfer inquiries yet. Client requests will appear here so you can quote Charges (INR), send notes, and issue 7-field tokens.
+          {activeModule === 'domestic-transfers' && (() => {
+            const selectedDt = selectedDtId ? domesticTransfers.find((d) => d.id === selectedDtId) : null;
+
+            if (!selectedDt) {
+              return (
+                <div className="space-y-4 max-w-3xl">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-xl font-bold text-navy-900 uppercase">
+                      3. DOMESTIC TRANSFERS ({domesticTransfers.length} INQUIRIES)
+                    </h2>
+                    {unreadDtCount > 0 && (
+                      <span className="px-3 py-1 rounded-full bg-rose-600 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm">
+                        <span>🔔</span>
+                        <span>{unreadDtCount} Unread</span>
+                      </span>
+                    )}
+                  </div>
+                  {domesticTransfers.length === 0 ? (
+                    <div className="bg-white rounded-2xl border border-slate-200 p-6 text-xs text-slate-500">
+                      No domestic transfer inquiries yet. Client requests will appear here as compact rows so you can open each client&apos;s chat &amp; tokens individually.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {domesticTransfers.map((item, idx) => {
+                        const rowUnread = Number(item.unreadCount) > 0 ? Number(item.unreadCount) : item.unreadByAdmin ? 1 : 0;
+                        return (
+                          <div
+                            key={item.id}
+                            className={`bg-white rounded-xl border px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs transition ${
+                              rowUnread > 0 ? 'border-rose-300 bg-rose-50/20' : 'border-slate-200'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center gap-2 min-w-0">
+                              <span className="text-xs font-extrabold text-slate-400 w-5 shrink-0">{idx + 1}.</span>
+                              <span className="font-mono font-bold px-2 py-0.5 rounded-lg bg-navy-900 text-gold-300 shrink-0">
+                                {item.id}
+                              </span>
+                              <span className="font-bold text-navy-900 text-sm truncate">{item.clientName}</span>
+                              <span className="text-slate-600 font-semibold shrink-0">
+                                ({item.fromCity} → {item.toCity})
+                              </span>
+                              {item.amountInr > 0 && (
+                                <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 font-bold border border-emerald-200 shrink-0">
+                                  {formatINR(item.amountInr)}
+                                </span>
+                              )}
+                              {item.weightKg && (
+                                <span className="px-2 py-0.5 rounded-lg bg-amber-50 text-amber-900 font-bold border border-amber-200 shrink-0">
+                                  {item.weightKg}
+                                </span>
+                              )}
+                              <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-navy-900 font-bold border border-slate-200 shrink-0">
+                                {item.status}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0 ml-auto">
+                              {rowUnread > 0 && (
+                                <span
+                                  title={`${rowUnread} unread notification${rowUnread === 1 ? '' : 's'}`}
+                                  className="px-2.5 py-1 rounded-full bg-rose-600 text-white font-extrabold text-[11px] inline-flex items-center gap-1 shadow-sm animate-pulse"
+                                >
+                                  <span>🔔</span>
+                                  <span>{rowUnread}</span>
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedDtId(item.id);
+                                  if (rowUnread > 0 && onMarkDomesticRead) {
+                                    onMarkDomesticRead(item.id);
+                                  }
+                                }}
+                                className="px-4 py-1.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold border border-gold-500/30 transition"
+                              >
+                                View →
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-              )}
+              );
+            }
+
+            const item = selectedDt;
+            const dtKey = `dt-${item.id}`;
+            const dtReply = replyDrafts[dtKey] || { charges: item.charges || '', note: item.adminNote || '' };
+            const dtTok = getTokenDraft(dtKey, item, false);
+
+            return (
               <div className="space-y-4">
-                {domesticTransfers.map((item) => {
-                  const dtKey = `dt-${item.id}`;
-                  const dtReply = replyDrafts[dtKey] || { charges: item.charges || '', note: item.adminNote || '' };
-                  const dtTok = getTokenDraft(dtKey, item, false);
-                  return (
-                    <div
-                      key={item.id}
-                      className={`bg-white rounded-2xl border ${
-                        item.unreadByAdmin ? 'border-rose-300' : 'border-slate-200'
-                      } p-4 shadow-sm space-y-3 text-xs`}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDtId(null)}
+                      className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-navy-900 font-bold text-xs border border-slate-300 shadow-sm transition"
                     >
-                      <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-100 pb-2.5">
-                        <div>
-                          <span className="font-mono font-bold px-2.5 py-0.5 rounded-lg bg-navy-900 text-gold-300">
-                            {item.id}
-                          </span>
-                          <strong className="text-sm text-navy-900 ml-1.5">{item.clientName}:</strong>{' '}
-                          <span className="font-bold text-navy-800">
-                            {item.fromCity} → {item.toCity}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          {item.amountInr > 0 && (
-                            <span className="px-3 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">
-                              Amount: {formatINR(item.amountInr)}
-                            </span>
-                          )}
-                          {item.weightKg && (
-                            <span className="px-3 py-0.5 rounded-lg bg-amber-50 text-amber-900 font-bold border border-amber-200">
-                              Weight: {item.weightKg}
-                            </span>
-                          )}
-                          <span className="px-3 py-0.5 rounded-full bg-navy-900 text-gold-300 font-bold">
-                            {item.status}
-                          </span>
-                        </div>
-                      </div>
+                      ← Back
+                    </button>
+                    <h2 className="text-lg sm:text-xl font-bold text-navy-900 uppercase">
+                      {item.id} • {item.clientName} ({item.fromCity} → {item.toCity})
+                    </h2>
+                  </div>
+                  <span className="px-3 py-1 rounded-full bg-navy-900 text-gold-300 text-xs font-bold">
+                    {item.status}
+                  </span>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-gold-500/40 p-4 shadow-sm space-y-3 text-xs">
+                  <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-100 pb-2.5">
+                    <div>
+                      <span className="font-mono font-bold px-2.5 py-0.5 rounded-lg bg-navy-900 text-gold-300">
+                        {item.id}
+                      </span>
+                      <strong className="text-sm text-navy-900 ml-1.5">{item.clientName}:</strong>{' '}
+                      <span className="font-bold text-navy-800">
+                        {item.fromCity} → {item.toCity}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {item.amountInr > 0 && (
+                        <span className="px-3 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">
+                          Amount: {formatINR(item.amountInr)}
+                        </span>
+                      )}
+                      {item.weightKg && (
+                        <span className="px-3 py-0.5 rounded-lg bg-amber-50 text-amber-900 font-bold border border-amber-200">
+                          Weight: {item.weightKg}
+                        </span>
+                      )}
+                      <span className="px-3 py-0.5 rounded-full bg-navy-900 text-gold-300 font-bold">
+                        {item.status}
+                      </span>
+                    </div>
+                  </div>
 
                       {(item.adminNote || item.charges) && (
                         <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
@@ -2222,11 +2322,9 @@ export function AdminPanel({
                         </>
                       )}
                     </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+                  </div>
+                );
+              })()}
 
           {/* 4. USDT SALE */}
           {activeModule === 'usdt-sale' && (() => {

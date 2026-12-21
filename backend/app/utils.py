@@ -312,6 +312,44 @@ def serialize_sell_order(s: dict) -> dict:
 
 _DT_CHAT_LOCK = threading.Lock()
 _DT_CHAT_FALLBACK: dict[str, list[dict]] = {}
+_DT_UNREAD_LOCK = threading.Lock()
+_DT_UNREAD_FALLBACK: dict[str, int] = {}
+
+
+def set_dt_unread_fallback(dt_id: str, count: int) -> None:
+    with _DT_UNREAD_LOCK:
+        _DT_UNREAD_FALLBACK[dt_id] = max(0, int(count))
+
+
+def get_dt_unread_count(d: dict) -> int:
+    dt_id = d["id"]
+    unread_flag = bool(d.get("unread_by_admin", False))
+    if "unread_admin_count" in d and d.get("unread_admin_count") is not None:
+        cnt = int(d.get("unread_admin_count") or 0)
+    else:
+        with _DT_UNREAD_LOCK:
+            cnt = _DT_UNREAD_FALLBACK.get(dt_id, 1 if unread_flag else 0)
+    if unread_flag and cnt == 0:
+        return 1
+    if not unread_flag and cnt > 0 and "unread_admin_count" not in d:
+        return 0
+    return max(0, cnt)
+
+
+def update_dt_with_unread(sb, dt_row: dict, updates: dict, *, increment: int = 0, reset: bool = False) -> dict:
+    dt_id = dt_row["id"]
+    cur = get_dt_unread_count(dt_row)
+    next_count = 0 if reset else max(1, cur + max(1, increment)) if increment > 0 else cur
+    set_dt_unread_fallback(dt_id, next_count)
+    full_updates = {**updates, "unread_admin_count": next_count}
+    try:
+        res = sb.table("domestic_transfers").update(full_updates).eq("id", dt_id).execute()
+        return res.data[0]
+    except Exception:
+        res = sb.table("domestic_transfers").update(updates).eq("id", dt_id).execute()
+        row = dict(res.data[0]) if res.data else dict(dt_row)
+        row["unread_admin_count"] = next_count
+        return row
 
 
 def append_dt_chat(sb, dt_row: dict, sender: str, text: str, extra_updates: dict | None = None) -> dict:
@@ -322,22 +360,43 @@ def append_dt_chat(sb, dt_row: dict, sender: str, text: str, extra_updates: dict
         _DT_CHAT_FALLBACK[dt_id] = existing
 
     updates = dict(extra_updates or {})
+    if updates.get("unread_by_admin") is False or sender == "Admin":
+        next_count = 0
+        updates.setdefault("unread_by_admin", False)
+    elif updates.get("unread_by_admin") is True or sender == "Client":
+        next_count = max(1, get_dt_unread_count(dt_row) + 1)
+        updates.setdefault("unread_by_admin", True)
+    else:
+        next_count = get_dt_unread_count(dt_row)
+    set_dt_unread_fallback(dt_id, next_count)
+
     try:
-        res = sb.table("domestic_transfers").update({**updates, "conversation": existing}).eq("id", dt_id).execute()
+        res = (
+            sb.table("domestic_transfers")
+            .update({**updates, "conversation": existing, "unread_admin_count": next_count})
+            .eq("id", dt_id)
+            .execute()
+        )
         return res.data[0]
     except Exception:
-        if updates:
-            res = sb.table("domestic_transfers").update(updates).eq("id", dt_id).execute()
+        try:
+            res = sb.table("domestic_transfers").update({**updates, "conversation": existing}).eq("id", dt_id).execute()
             row = dict(res.data[0])
-        else:
-            row = dict(dt_row)
-        row["conversation"] = existing
+        except Exception:
+            if updates:
+                res = sb.table("domestic_transfers").update(updates).eq("id", dt_id).execute()
+                row = dict(res.data[0])
+            else:
+                row = dict(dt_row)
+            row["conversation"] = existing
+        row["unread_admin_count"] = next_count
         return row
 
 
 def serialize_domestic_transfer(d: dict) -> dict:
     with _DT_CHAT_LOCK:
         convo = list(d.get("conversation") or _DT_CHAT_FALLBACK.get(d["id"]) or [])
+    unread_count = get_dt_unread_count(d)
     return {
         "id": d["id"],
         "clientId": d["client_id"],
@@ -350,7 +409,8 @@ def serialize_domestic_transfer(d: dict) -> dict:
         "adminNote": d.get("admin_note") or "",
         "conversation": convo,
         "status": d["status"],
-        "unreadByAdmin": bool(d.get("unread_by_admin", False)),
+        "unreadByAdmin": bool(d.get("unread_by_admin", False) or unread_count > 0),
+        "unreadCount": unread_count,
         "clientAgreed": bool(d.get("client_agreed", False)),
         "originToken": d.get("origin_token"),
         "paymentReceiptUploaded": bool(d.get("payment_receipt_uploaded", False)),

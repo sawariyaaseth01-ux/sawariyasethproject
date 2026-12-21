@@ -43,6 +43,7 @@ from app.utils import (
     serialize_sell_order,
     set_product_stock_sides_fallback,
     ttl_invalidate,
+    update_dt_with_unread,
 )
 
 router = APIRouter(prefix="/api/admin", tags=["Admin Panel"], dependencies=[Depends(get_current_admin)])
@@ -558,17 +559,33 @@ def admin_chat_domestic_transfer(dt_id: str, body: TextMessageRequest):
     return {"transfer": serialize_domestic_transfer(updated)}
 
 
+@router.post("/domestic-transfers/{dt_id}/mark-read")
+def mark_domestic_transfer_read(dt_id: str):
+    sb = get_supabase()
+    res = sb.table("domestic_transfers").select("*").eq("id", dt_id).limit(1).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Domestic transfer not found.")
+    updated = update_dt_with_unread(sb, res.data[0], {"unread_by_admin": False}, reset=True)
+    return {"transfer": serialize_domestic_transfer(updated)}
+
+
 @router.post("/domestic-transfers/{dt_id}/issue-token")
 def issue_domestic_token(dt_id: str, body: SevenFieldToken):
     sb = get_supabase()
-    res = sb.table("domestic_transfers").update({
-        "origin_token": body.model_dump(),
-        "status": "Token Issued",
-        "unread_by_admin": False,
-    }).eq("id", dt_id).execute()
-    if not res.data:
+    existing = sb.table("domestic_transfers").select("*").eq("id", dt_id).limit(1).execute()
+    if not existing.data:
         raise HTTPException(status_code=404, detail="Domestic transfer not found.")
-    return {"transfer": serialize_domestic_transfer(res.data[0])}
+    updated = update_dt_with_unread(
+        sb,
+        existing.data[0],
+        {
+            "origin_token": body.model_dump(),
+            "status": "Token Issued",
+            "unread_by_admin": False,
+        },
+        reset=True,
+    )
+    return {"transfer": serialize_domestic_transfer(updated)}
 
 
 @router.post("/domestic-transfers/{dt_id}/confirm-receipt")

@@ -238,6 +238,7 @@ CREATE TABLE IF NOT EXISTS public.domestic_transfers (
     conversation JSONB NOT NULL DEFAULT '[]'::jsonb,
     status TEXT NOT NULL DEFAULT 'Requested' CHECK (status IN ('Requested', 'Quoted', 'Agreed', 'Token Issued', 'Completed', 'Cancelled')),
     unread_by_admin BOOLEAN NOT NULL DEFAULT TRUE,
+    unread_admin_count INTEGER NOT NULL DEFAULT 0,
     client_agreed BOOLEAN NOT NULL DEFAULT FALSE,
     origin_token JSONB,
     payment_receipt_uploaded BOOLEAN NOT NULL DEFAULT FALSE,
