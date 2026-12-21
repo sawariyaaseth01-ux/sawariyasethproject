@@ -1,5 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 import threading
 import time as pytime
 import uuid
@@ -599,3 +599,47 @@ def get_rate_history(sb, limit: int = 200) -> list[dict]:
     serialized = [_serialize_rate_history_row(r) for r in rows]
     ttl_set("rate_history", serialized, 20.0)
     return serialized
+
+
+WEEKLY_PURGE_TABLES = ("buy_orders", "sell_orders", "domestic_transfers")
+_WEEKLY_PURGE_LOCK = threading.Lock()
+_LAST_WEEKLY_PURGE_KEY = ""
+
+
+def get_weekly_purge_cutoff(current_dt: datetime | None = None) -> datetime:
+    """Return the IST week boundary before which client transactions must not be retained.
+
+    On Sunday (weekday == 6): Sunday 00:00 IST, deleting all Monday-Saturday transactions.
+    On Mon-Sat (weekday 0-5): Monday 00:00 IST of the current week as a catch-up safety net.
+    """
+    dt = current_dt or now_ist()
+    if dt.weekday() == 6:
+        return dt.replace(hour=0, minute=0, second=0, microsecond=0)
+    monday = dt - timedelta(days=dt.weekday())
+    return monday.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def run_weekly_sunday_purge_if_due(
+    sb=None,
+    current_dt: datetime | None = None,
+    force: bool = False,
+) -> dict:
+    """Purge prior-week client transactions once per week boundary (Sunday / Monday rollover)."""
+    global _LAST_WEEKLY_PURGE_KEY
+    cutoff = get_weekly_purge_cutoff(current_dt)
+    purge_key = cutoff.date().isoformat()
+    cutoff_iso = cutoff.isoformat()
+
+    with _WEEKLY_PURGE_LOCK:
+        if not force and _LAST_WEEKLY_PURGE_KEY == purge_key:
+            return {"ran": False, "cutoff": cutoff_iso}
+
+    client_sb = sb or get_supabase()
+    try:
+        for table_name in WEEKLY_PURGE_TABLES:
+            client_sb.table(table_name).delete().lt("created_at", cutoff_iso).execute()
+        with _WEEKLY_PURGE_LOCK:
+            _LAST_WEEKLY_PURGE_KEY = purge_key
+        return {"ran": True, "cutoff": cutoff_iso}
+    except Exception:
+        return {"ran": False, "cutoff": cutoff_iso}

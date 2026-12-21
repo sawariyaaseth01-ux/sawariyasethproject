@@ -35,6 +35,7 @@ from app.utils import (
     record_client_profile_change,
     record_rate_history,
     run_parallel,
+    run_weekly_sunday_purge_if_due,
     serialize_buy_order,
     serialize_client,
     serialize_domestic_transfer,
@@ -96,6 +97,12 @@ def toggle_after_hours_override():
     sb.table("platform_settings").update({"admin_after_hours_override": not current}).eq("id", 1).execute()
     ttl_invalidate("platform_settings")
     return get_platform_status_dict()
+
+
+@router.post("/platform/weekly-purge")
+def trigger_weekly_purge():
+    sb = get_supabase()
+    return run_weekly_sunday_purge_if_due(sb, force=True)
 
 
 @router.put("/platform/policies")
@@ -266,6 +273,7 @@ def create_product(body: ProductCreateRequest):
 @router.get("/orders")
 def admin_list_all_orders():
     sb = get_supabase()
+    run_weekly_sunday_purge_if_due(sb)
     res = run_parallel({
         "buys": lambda: sb.table("buy_orders").select("*").order("created_at", desc=True).execute().data or [],
         "sells": lambda: sb.table("sell_orders").select("*").order("created_at", desc=True).execute().data or [],

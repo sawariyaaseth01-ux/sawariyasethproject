@@ -26,6 +26,7 @@ from app.utils import (
     record_client_profile_change,
     require_platform_live,
     run_parallel,
+    run_weekly_sunday_purge_if_due,
     serialize_buy_order,
     serialize_client,
     serialize_domestic_transfer,
@@ -169,6 +170,7 @@ def get_client_bootstrap(client: dict = Depends(get_current_client)):
 @router.get("/orders")
 def get_client_orders(client: dict = Depends(get_current_client)):
     sb = get_supabase()
+    run_weekly_sunday_purge_if_due(sb)
     res = run_parallel({
         "buys": lambda: (
             sb.table("buy_orders")

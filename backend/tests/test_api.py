@@ -48,6 +48,10 @@ class FakeQuery:
         self._filters.append(("ilike", col, val))
         return self
 
+    def lt(self, col, val):
+        self._filters.append(("lt", col, val))
+        return self
+
     def order(self, *_args, **_kwargs):
         return self
 
@@ -63,6 +67,8 @@ class FakeQuery:
                 return False
             if op == "ilike" and rv.lower() != str(val).lower():
                 return False
+            if op == "lt" and rv >= str(val):
+                return False
         return True
 
     def execute(self):
@@ -76,6 +82,7 @@ class FakeQuery:
             for item in items:
                 copy_item = dict(item)
                 copy_item.setdefault("id", f"id-{len(rows) + 1}")
+                copy_item.setdefault("created_at", "2026-12-21T09:00:00+05:30")
                 rows.append(copy_item)
                 inserted.append(copy_item)
             return type("Res", (), {"data": inserted})()
@@ -417,6 +424,46 @@ class TestSSTWBackend(unittest.TestCase):
             self.assertEqual(self.client.post("/api/auth/client/logout", headers=ch).status_code, 200)
             att_after_logout = self.client.get("/api/admin/attendance", headers=ah).json()
             self.assertEqual(len(att_after_logout["liveClients"]), 0)
+
+    def test_weekly_sunday_purge_deletes_prior_week_transactions(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from app.utils import run_weekly_sunday_purge_if_due
+
+        ist = ZoneInfo("Asia/Kolkata")
+        self.store["buy_orders"] = [
+            {"id": "ORD-MON", "created_at": "2026-12-14T12:00:00+05:30"},
+            {"id": "ORD-SAT", "created_at": "2026-12-19T18:30:00+05:30"},
+            {"id": "ORD-NEW-MON", "created_at": "2026-12-21T09:00:00+05:30"},
+        ]
+        self.store["sell_orders"] = [
+            {"id": "SELL-FRI", "created_at": "2026-12-18T14:00:00+05:30"},
+            {"id": "SELL-NEW-MON", "created_at": "2026-12-21T09:10:00+05:30"},
+        ]
+        self.store["domestic_transfers"] = [
+            {"id": "DT-TUE", "created_at": "2026-12-15T15:00:00+05:30"},
+        ]
+
+        # On Sunday, all Mon-Sat transactions from the ending week are purged
+        res_sun = run_weekly_sunday_purge_if_due(
+            self.fake_sb,
+            current_dt=datetime(2026, 12, 20, 0, 5, tzinfo=ist),
+            force=True,
+        )
+        self.assertTrue(res_sun["ran"])
+        self.assertEqual([r["id"] for r in self.store["buy_orders"]], ["ORD-NEW-MON"])
+        self.assertEqual([r["id"] for r in self.store["sell_orders"]], ["SELL-NEW-MON"])
+        self.assertEqual(self.store["domestic_transfers"], [])
+
+        # On Monday, current week orders are retained
+        res_mon = run_weekly_sunday_purge_if_due(
+            self.fake_sb,
+            current_dt=datetime(2026, 12, 21, 9, 30, tzinfo=ist),
+            force=True,
+        )
+        self.assertTrue(res_mon["ran"])
+        self.assertEqual([r["id"] for r in self.store["buy_orders"]], ["ORD-NEW-MON"])
+        self.assertEqual([r["id"] for r in self.store["sell_orders"]], ["SELL-NEW-MON"])
 
 
 if __name__ == "__main__":

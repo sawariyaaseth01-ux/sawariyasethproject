@@ -1,4 +1,6 @@
+from contextlib import asynccontextmanager
 from pathlib import Path
+import threading
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -7,13 +9,37 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings
 from app.routers import admin, auth, client, public
+from app.utils import run_weekly_sunday_purge_if_due
 
 settings = get_settings()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    stop_event = threading.Event()
+
+    def _weekly_purge_loop():
+        # Run immediately on boot, then re-check every 10 minutes so Sunday 00:00 IST purge runs automatically.
+        while not stop_event.is_set():
+            try:
+                run_weekly_sunday_purge_if_due()
+            except Exception:
+                pass
+            stop_event.wait(600)
+
+    worker = threading.Thread(target=_weekly_purge_loop, daemon=True, name="weekly-sunday-purge")
+    worker.start()
+    try:
+        yield
+    finally:
+        stop_event.set()
+
 
 app = FastAPI(
     title="S$TT — Sanwariya Seth Trust Wallets API",
     version="1.0.0",
     description="Python FastAPI + Supabase backend for S$TT Client Portal, Mobile App & Web Admin Panel.",
+    lifespan=lifespan,
 )
 
 app.add_middleware(GZipMiddleware, minimum_size=500)

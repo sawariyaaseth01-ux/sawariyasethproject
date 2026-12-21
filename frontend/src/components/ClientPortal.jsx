@@ -1186,34 +1186,6 @@ export function ClientPortal({
   const showPurchaseCol = txSubTab === 'all' || txSubTab === 'purchase';
   const gridCols = showSaleCol && showPurchaseCol ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1';
 
-  const downloadStatementCsv = () => {
-    const rows = [
-      ['Type', 'Order ID', 'Product / Route', 'Quantity / Amount', 'Total INR', 'Status', 'Date'],
-      ...buyOrders.map((o) => ['BUY (Sale)', o.id, o.productName, o.quantity, o.totalAmount, o.status, o.createdAt]),
-      ...sellOrders.map((s) => ['SELL (Purchase)', s.id, s.type, s.amountForeign, s.totalInr, s.status, s.createdAt]),
-      ...domesticTransfers.map((d) => [
-        'Domestic Transfer',
-        d.id,
-        `${d.fromCity} -> ${d.toCity}`,
-        d.weightKg || d.amountInr,
-        d.amountInr,
-        d.status,
-        d.createdAt,
-      ]),
-    ];
-    const csv = rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `SSTW_Statement_${client.username.replace(/\s+/g, '_')}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast('📄 Statement CSV downloaded!', 'success');
-  };
-
   return (
     <div className={`flex-1 flex flex-col bg-slate-100 relative ${isMobile ? 'min-h-0 h-full overflow-hidden' : ''}`}>
       {/* Client Top Header */}
@@ -1282,15 +1254,6 @@ export function ClientPortal({
                     className="w-full text-left px-4 py-2 hover:bg-slate-100"
                   >
                     ✅ Settled ({settledCount})
-                  </button>
-                  <button
-                    onClick={() => {
-                      setActiveView('statement');
-                      setProfileDropdownOpen(false);
-                    }}
-                    className="w-full text-left px-4 py-2 hover:bg-slate-100"
-                  >
-                    📄 Statement Download
                   </button>
                   <button
                     onClick={() => {
@@ -1464,15 +1427,6 @@ export function ClientPortal({
 
                   {profileDropdownOpen && (
                     <div className="absolute left-0 right-0 top-full mt-1.5 w-full bg-white text-slate-900 rounded-2xl shadow-2xl border border-gold-500/40 py-2 z-50 text-xs font-semibold">
-                      <button
-                        onClick={() => {
-                          setActiveView('statement');
-                          setProfileDropdownOpen(false);
-                        }}
-                        className="w-full text-left px-4 py-2 hover:bg-slate-100"
-                      >
-                        📄 Statement Download
-                      </button>
                       <button
                         onClick={() => {
                           setActiveView('change-pin');
@@ -2118,24 +2072,6 @@ export function ClientPortal({
                     </div>
                   )}
                 </div>
-              </div>
-            )}
-
-            {activeView === 'statement' && (
-              <div className="bg-white rounded-2xl border p-5 space-y-3 text-xs">
-                <div className="flex justify-between items-center">
-                  <h2 className="text-lg font-bold text-navy-900">Account Statement</h2>
-                  <button
-                    onClick={downloadStatementCsv}
-                    className="px-3 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold"
-                  >
-                    Download Statement
-                  </button>
-                </div>
-                <p className="text-slate-600">
-                  Total BUY Orders: <strong>{buyOrders.length}</strong> • Total SELL Orders:{' '}
-                  <strong>{sellOrders.length}</strong> • Domestic Transfers: <strong>{domesticTransfers.length}</strong>
-                </p>
               </div>
             )}
 
