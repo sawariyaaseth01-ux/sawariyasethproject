@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS public.platform_settings (
     working_hours_end TEXT NOT NULL DEFAULT '19:00',
     working_days INTEGER[] NOT NULL DEFAULT ARRAY[0, 1, 2, 3, 4, 5], -- 0=Mon .. 5=Sat (Python weekday)
     admin_after_hours_override BOOLEAN NOT NULL DEFAULT FALSE,
+    system_offline BOOLEAN NOT NULL DEFAULT FALSE,
     supported_indian_cities JSONB NOT NULL DEFAULT '["Mumbai","Delhi","Jaipur","Ahmedabad","Surat","Indore","Bhopal","Udaipur","Chittorgarh","Jodhpur"]'::jsonb,
     terms_conditions JSONB NOT NULL DEFAULT '[
         {"title": "Operating Hours:", "text": "Our service operates Monday through Saturday from 11:30 AM to 7:00 PM IST. We are closed on Sundays and National Holidays."},

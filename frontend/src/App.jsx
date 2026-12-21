@@ -38,8 +38,13 @@ export default function App() {
   const [platformStatus, setPlatformStatus] = useState({
     isWorkingHours: true,
     adminAfterHoursOverride: false,
+    systemOffline: false,
     isEffectivelyLive: true,
     currentTimeLabel: 'IST',
+    workingDays: [0, 1, 2, 3, 4, 5],
+    workingHoursStart: '11:30',
+    workingHoursEnd: '19:00',
+    workingHoursWindow: 'Mon–Sat 11:30 AM – 7:00 PM IST',
     supportedIndianCities: [],
     termsConditions: [],
     walletSafety: [],
@@ -596,7 +601,21 @@ export default function App() {
           onToggleAfterHoursOverride={() =>
             wrapAction(
               () => api.toggleAfterHoursOverride(),
-              '✅ Updated Website After-Hours Override.',
+              '✅ Updated Website Go Live status.',
+              (r) => setPlatformStatus(r)
+            )
+          }
+          onToggleSystemOffline={() =>
+            wrapAction(
+              () => api.toggleSystemOffline(),
+              '✅ Updated System Offline status.',
+              (r) => setPlatformStatus(r)
+            )
+          }
+          onUpdateBusinessHours={(payload) =>
+            wrapAction(
+              () => api.updateBusinessHours(payload),
+              '✅ Business Hours updated & saved!',
               (r) => setPlatformStatus(r)
             )
           }

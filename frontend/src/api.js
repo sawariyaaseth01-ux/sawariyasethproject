@@ -135,6 +135,9 @@ export const api = {
   // Admin
   getAdminBootstrap: () => request('/api/admin/bootstrap'),
   toggleAfterHoursOverride: () => request('/api/admin/platform/after-hours-override', { method: 'POST' }),
+  toggleSystemOffline: () => request('/api/admin/platform/go-offline', { method: 'POST' }),
+  updateBusinessHours: (payload) =>
+    request('/api/admin/platform/business-hours', { method: 'PUT', body: JSON.stringify(payload) }),
   updatePolicies: (payload) =>
     request('/api/admin/platform/policies', { method: 'PUT', body: JSON.stringify(payload) }),
   updateProductRates: (productId, payload) =>

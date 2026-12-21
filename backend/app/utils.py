@@ -93,6 +93,43 @@ def parse_hhmm(hhmm: str) -> time:
     return time(int(parts[0]), int(parts[1]))
 
 
+_SYSTEM_OFFLINE_LOCK = threading.Lock()
+_SYSTEM_OFFLINE_FALLBACK = False
+
+
+def set_system_offline_fallback(val: bool) -> None:
+    global _SYSTEM_OFFLINE_FALLBACK
+    with _SYSTEM_OFFLINE_LOCK:
+        _SYSTEM_OFFLINE_FALLBACK = bool(val)
+
+
+def get_system_offline_fallback() -> bool:
+    with _SYSTEM_OFFLINE_LOCK:
+        return _SYSTEM_OFFLINE_FALLBACK
+
+
+_DAY_ABBRS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+
+def _format_12h(t: time) -> str:
+    return datetime(2000, 1, 1, t.hour, t.minute).strftime("%I:%M %p").lstrip("0")
+
+
+def _format_working_window(working_days: list[int], start_t: time, end_t: time) -> str:
+    days = sorted({d for d in working_days if 0 <= int(d) <= 6})
+    if not days:
+        day_str = "Closed All Days"
+    elif days == [0, 1, 2, 3, 4, 5]:
+        day_str = "Mon–Sat"
+    elif days == [0, 1, 2, 3, 4]:
+        day_str = "Mon–Fri"
+    elif days == [0, 1, 2, 3, 4, 5, 6]:
+        day_str = "Mon–Sun"
+    else:
+        day_str = ", ".join(_DAY_ABBRS[d] for d in days)
+    return f"{day_str} {_format_12h(start_t)} – {_format_12h(end_t)} IST"
+
+
 def get_platform_status_dict() -> dict:
     settings_row = ttl_get("platform_settings")
     if settings_row is None:
@@ -103,6 +140,7 @@ def get_platform_status_dict() -> dict:
             "working_hours_end": "19:00",
             "working_days": [0, 1, 2, 3, 4, 5],
             "admin_after_hours_override": False,
+            "system_offline": False,
             "supported_indian_cities": [
                 "Mumbai", "Delhi", "Jaipur", "Ahmedabad", "Surat",
                 "Indore", "Bhopal", "Udaipur", "Chittorgarh", "Jodhpur",
@@ -111,25 +149,40 @@ def get_platform_status_dict() -> dict:
         ttl_set("platform_settings", settings_row, 10.0)
 
     dt = now_ist()
-    start_t = parse_hhmm(settings_row.get("working_hours_start", "11:30"))
-    end_t = parse_hhmm(settings_row.get("working_hours_end", "19:00"))
-    working_days = settings_row.get("working_days", [0, 1, 2, 3, 4, 5])
+    start_str = settings_row.get("working_hours_start", "11:30") or "11:30"
+    end_str = settings_row.get("working_hours_end", "19:00") or "19:00"
+    start_t = parse_hhmm(start_str)
+    end_t = parse_hhmm(end_str)
+    working_days = [int(d) for d in (settings_row.get("working_days", [0, 1, 2, 3, 4, 5]) or [])]
     current_t = dt.time()
 
-    # TEMP TESTING OVERRIDE (2026-12-20 Sunday only): revert to `dt.weekday() in working_days` to roll back
-    is_working_hours = ((dt.weekday() in working_days) or dt.date().isoformat() == "2026-12-20") and (start_t <= current_t <= end_t)
-    override = bool(settings_row.get("admin_after_hours_override", False))
-    is_effectively_live = is_working_hours or override
+    is_working_hours = (dt.weekday() in working_days) and (start_t <= current_t <= end_t)
+    system_offline = bool(
+        settings_row["system_offline"] if "system_offline" in settings_row else get_system_offline_fallback()
+    )
+    override = False if system_offline else bool(settings_row.get("admin_after_hours_override", False))
+    is_effectively_live = False if system_offline else (is_working_hours or override)
 
     day_label = dt.strftime("%a %I:%M %p IST")
-    status_word = "Open" if is_working_hours else ("Live Override" if override else "Closed")
+    if system_offline:
+        status_word = "System Offline"
+    elif override:
+        status_word = "Live Override"
+    elif is_working_hours:
+        status_word = "Open"
+    else:
+        status_word = "Closed"
 
     return {
         "isWorkingHours": is_working_hours,
         "adminAfterHoursOverride": override,
+        "systemOffline": system_offline,
         "isEffectivelyLive": is_effectively_live,
         "currentTimeLabel": f"{day_label} ({status_word})",
-        "workingHoursWindow": "Mon–Sat 11:30 AM – 7:00 PM IST",
+        "workingDays": working_days,
+        "workingHoursStart": start_str,
+        "workingHoursEnd": end_str,
+        "workingHoursWindow": _format_working_window(working_days, start_t, end_t),
         "supportedIndianCities": settings_row.get("supported_indian_cities", []),
         "termsConditions": settings_row.get("terms_conditions") or DEFAULT_TERMS_CONDITIONS,
         "walletSafety": settings_row.get("wallet_safety") or DEFAULT_WALLET_SAFETY,
@@ -138,10 +191,15 @@ def get_platform_status_dict() -> dict:
 
 def require_platform_live() -> dict:
     status_info = get_platform_status_dict()
+    if status_info.get("systemOffline"):
+        raise HTTPException(
+            status_code=403,
+            detail="System is currently offline (paused by Admin). Trading & orders are temporarily closed.",
+        )
     if not status_info["isEffectivelyLive"]:
         raise HTTPException(
             status_code=403,
-            detail="Purchases and orders cannot be made outside operating hours (Mon–Sat 11:30 AM to 7:00 PM IST).",
+            detail=f"Purchases and orders cannot be made outside operating hours ({status_info['workingHoursWindow']}).",
         )
     return status_info
 

@@ -7,6 +7,7 @@ from app.schemas import (
     AdminClientPasswordRequest,
     AdminClientPinRequest,
     AdminReplyOrderRequest,
+    BusinessHoursUpdateRequest,
     ClientCreateRequest,
     ClientUpdateRequest,
     FlyerCreateRequest,
@@ -31,8 +32,11 @@ from app.utils import (
     get_flyer_placement,
     get_live_clients,
     get_platform_status_dict,
+    get_product_stock_sides,
     get_rate_history,
+    get_system_offline_fallback,
     mark_attendance_read,
+    parse_hhmm,
     record_client_profile_change,
     record_rate_history,
     reset_order_unread,
@@ -45,6 +49,7 @@ from app.utils import (
     serialize_sell_order,
     set_flyer_placement_fallback,
     set_product_stock_sides_fallback,
+    set_system_offline_fallback,
     ttl_invalidate,
     update_dt_with_unread,
 )
@@ -99,7 +104,52 @@ def toggle_after_hours_override():
     sb = get_supabase()
     res = sb.table("platform_settings").select("*").eq("id", 1).limit(1).execute()
     current = bool(res.data[0].get("admin_after_hours_override", False)) if res.data else False
-    sb.table("platform_settings").update({"admin_after_hours_override": not current}).eq("id", 1).execute()
+    next_override = not current
+    set_system_offline_fallback(False)
+    try:
+        sb.table("platform_settings").update({
+            "admin_after_hours_override": next_override,
+            "system_offline": False,
+        }).eq("id", 1).execute()
+    except Exception:
+        sb.table("platform_settings").update({"admin_after_hours_override": next_override}).eq("id", 1).execute()
+    ttl_invalidate("platform_settings")
+    return get_platform_status_dict()
+
+
+@router.post("/platform/go-offline")
+def toggle_system_offline():
+    sb = get_supabase()
+    res = sb.table("platform_settings").select("*").eq("id", 1).limit(1).execute()
+    row = res.data[0] if res.data else {}
+    current = bool(row["system_offline"] if "system_offline" in row else get_system_offline_fallback())
+    next_offline = not current
+    set_system_offline_fallback(next_offline)
+    updates: dict = {"admin_after_hours_override": False}
+    try:
+        sb.table("platform_settings").update({**updates, "system_offline": next_offline}).eq("id", 1).execute()
+    except Exception:
+        sb.table("platform_settings").update(updates).eq("id", 1).execute()
+    ttl_invalidate("platform_settings")
+    return get_platform_status_dict()
+
+
+@router.put("/platform/business-hours")
+def update_business_hours(body: BusinessHoursUpdateRequest):
+    sb = get_supabase()
+    days = sorted({int(d) for d in body.working_days if 0 <= int(d) <= 6})
+    try:
+        start_t = parse_hhmm(body.working_hours_start)
+        end_t = parse_hhmm(body.working_hours_end)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Invalid time format. Use HH:MM (24-hour IST).") from exc
+    if start_t >= end_t:
+        raise HTTPException(status_code=400, detail="Opening time must be earlier than closing time.")
+    sb.table("platform_settings").update({
+        "working_days": days,
+        "working_hours_start": body.working_hours_start,
+        "working_hours_end": body.working_hours_end,
+    }).eq("id", 1).execute()
     ttl_invalidate("platform_settings")
     return get_platform_status_dict()
 

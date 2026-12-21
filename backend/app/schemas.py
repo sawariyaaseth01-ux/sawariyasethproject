@@ -201,3 +201,9 @@ class PolicyItem(BaseModel):
 class PoliciesUpdateRequest(BaseModel):
     terms_conditions: list[PolicyItem]
     wallet_safety: list[PolicyItem]
+
+
+class BusinessHoursUpdateRequest(BaseModel):
+    working_days: list[int]
+    working_hours_start: str = Field(..., pattern=r"^\d{2}:\d{2}$")
+    working_hours_end: str = Field(..., pattern=r"^\d{2}:\d{2}$")

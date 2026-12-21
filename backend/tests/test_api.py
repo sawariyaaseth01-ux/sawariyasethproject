@@ -585,6 +585,32 @@ class TestSSTWBackend(unittest.TestCase):
             self.assertEqual(self.client.delete("/api/admin/flyers/clear", headers=ah).status_code, 200)
             self.assertEqual(self.client.get("/api/admin/flyers", headers=ah).json()["flyers"], [])
 
+            # Business Hours save + Go Offline kill switch
+            bh = self.client.put(
+                "/api/admin/platform/business-hours",
+                headers=ah,
+                json={"working_days": [0, 1, 2, 3, 4, 5], "working_hours_start": "10:00", "working_hours_end": "20:00"},
+            )
+            self.assertEqual(bh.status_code, 200)
+            self.assertEqual(bh.json()["workingHoursStart"], "10:00")
+            self.assertEqual(bh.json()["workingHoursEnd"], "20:00")
+            self.assertIn("10:00 AM – 8:00 PM IST", bh.json()["workingHoursWindow"])
+
+            # Going Offline blocks new orders even during business hours
+            off = self.client.post("/api/admin/platform/go-offline", headers=ah)
+            self.assertEqual(off.status_code, 200)
+            self.assertTrue(off.json()["systemOffline"])
+            self.assertFalse(off.json()["isEffectivelyLive"])
+            blocked_buy = self.client.post(
+                "/api/client/buy-orders",
+                headers=ch,
+                json={"product_id": "aed", "slab_id": "as1", "quantity": 5000},
+            )
+            self.assertEqual(blocked_buy.status_code, 403)
+            # Turning Offline back off restores live status
+            on_again = self.client.post("/api/admin/platform/go-offline", headers=ah)
+            self.assertFalse(on_again.json()["systemOffline"])
+
 
 if __name__ == "__main__":
     unittest.main()

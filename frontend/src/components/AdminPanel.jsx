@@ -29,6 +29,8 @@ export function AdminPanel({
   liveClients = [],
   rateHistory = [],
   onToggleAfterHoursOverride,
+  onToggleSystemOffline,
+  onUpdateBusinessHours,
   onUpdatePolicies,
   onUpdateProductRates,
   onToggleProductSuspend,
@@ -185,6 +187,17 @@ export function AdminPanel({
   const [editingSafety, setEditingSafety] = useState(false);
   const [termsDraft, setTermsDraft] = useState([]);
   const [safetyDraft, setSafetyDraft] = useState([]);
+
+  // Business Hours edit draft (Day / Timing IST / Save)
+  const [bhDays, setBhDays] = useState(() => platformStatus.workingDays || [0, 1, 2, 3, 4, 5]);
+  const [bhStart, setBhStart] = useState(() => platformStatus.workingHoursStart || '11:30');
+  const [bhEnd, setBhEnd] = useState(() => platformStatus.workingHoursEnd || '19:00');
+
+  useEffect(() => {
+    if (Array.isArray(platformStatus.workingDays)) setBhDays(platformStatus.workingDays);
+    if (platformStatus.workingHoursStart) setBhStart(platformStatus.workingHoursStart);
+    if (platformStatus.workingHoursEnd) setBhEnd(platformStatus.workingHoursEnd);
+  }, [platformStatus.workingDays, platformStatus.workingHoursStart, platformStatus.workingHoursEnd]);
 
   const itemUnreadCount = (item) =>
     Number(item?.unreadCount) > 0 ? Number(item.unreadCount) : item?.unreadByAdmin ? 1 : 0;
@@ -948,12 +961,16 @@ export function AdminPanel({
               {m.id === 'working-hours' && (
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${
-                    platformStatus.isEffectivelyLive
+                    platformStatus.systemOffline
+                      ? 'bg-rose-600 text-white'
+                      : platformStatus.isEffectivelyLive
                       ? 'bg-emerald-500 text-white'
                       : 'bg-rose-600 text-white'
                   }`}
                 >
-                  {platformStatus.adminAfterHoursOverride
+                  {platformStatus.systemOffline
+                    ? 'OFFLINE'
+                    : platformStatus.adminAfterHoursOverride
                     ? 'LIVE ON'
                     : platformStatus.isWorkingHours
                     ? 'OPEN'
@@ -995,16 +1012,18 @@ export function AdminPanel({
           {/* 1. UPDATE RATES */}
           {activeModule === 'update-rates' && (
             <div className="space-y-4">
-              {/* Working Hours & Quick Go Live Bar */}
+              {/* Working Hours & Quick Go Live / Go Offline Bar */}
               <div className="bg-white rounded-2xl border border-gold-500/40 px-5 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
                 <div className="flex flex-wrap items-center gap-2.5">
                   <span className="text-slate-700">
-                    <strong>Working Hours:</strong>{' '}
+                    <strong>Business Hours:</strong>{' '}
                     {platformStatus.workingHoursWindow || 'Mon–Sat, 11:30 AM – 7:00 PM IST'}
                   </span>
                   <span
                     className={`px-2.5 py-0.5 rounded-full font-bold text-[11px] ${
-                      platformStatus.adminAfterHoursOverride
+                      platformStatus.systemOffline
+                        ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                        : platformStatus.adminAfterHoursOverride
                         ? 'bg-amber-100 text-amber-900 border border-amber-300'
                         : platformStatus.isEffectivelyLive
                         ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
@@ -1014,16 +1033,28 @@ export function AdminPanel({
                     {platformStatus.currentTimeLabel}
                   </span>
                 </div>
-                <button
-                  onClick={onToggleAfterHoursOverride}
-                  className={`px-4 py-2 rounded-xl font-extrabold text-xs shadow transition ${
-                    platformStatus.adminAfterHoursOverride
-                      ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                      : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                  }`}
-                >
-                  {platformStatus.adminAfterHoursOverride ? '⛔ Turn Off Go Live' : '🚀 Go Live Now'}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={onToggleAfterHoursOverride}
+                    className={`px-4 py-2 rounded-xl font-extrabold text-xs shadow transition ${
+                      platformStatus.adminAfterHoursOverride
+                        ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                        : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                    }`}
+                  >
+                    {platformStatus.adminAfterHoursOverride ? '⛔ Turn Off Go Live' : '🚀 Go Live Now'}
+                  </button>
+                  <button
+                    onClick={onToggleSystemOffline}
+                    className={`px-4 py-2 rounded-xl font-extrabold text-xs shadow transition ${
+                      platformStatus.systemOffline
+                        ? 'bg-rose-700 hover:bg-rose-800 text-white ring-2 ring-rose-300'
+                        : 'bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300'
+                    }`}
+                  >
+                    {platformStatus.systemOffline ? '✅ Go Online (Exit Offline)' : '⛔ Go Offline'}
+                  </button>
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3949,85 +3980,224 @@ export function AdminPanel({
             );
           })()}
 
-          {/* 14. WORKING HOURS & GO LIVE */}
+          {/* 15. WORKING HOURS & BUSINESS HOURS / GO LIVE & GO OFFLINE */}
           {activeModule === 'working-hours' && (() => {
             const isOverride = Boolean(platformStatus.adminAfterHoursOverride);
+            const isOffline = Boolean(platformStatus.systemOffline);
             const isLive = Boolean(platformStatus.isEffectivelyLive);
             const isRegularOpen = Boolean(platformStatus.isWorkingHours);
+            const dayDefs = [
+              { idx: 0, short: 'Mon', full: 'Monday' },
+              { idx: 1, short: 'Tue', full: 'Tuesday' },
+              { idx: 2, short: 'Wed', full: 'Wednesday' },
+              { idx: 3, short: 'Thu', full: 'Thursday' },
+              { idx: 4, short: 'Fri', full: 'Friday' },
+              { idx: 5, short: 'Sat', full: 'Saturday' },
+              { idx: 6, short: 'Sun', full: 'Sunday' },
+            ];
+            const fmt12 = (hhmm) => {
+              const [hStr, mStr] = (hhmm || '00:00').split(':');
+              const h = parseInt(hStr, 10) || 0;
+              const suffix = h >= 12 ? 'PM' : 'AM';
+              const h12 = h % 12 === 0 ? 12 : h % 12;
+              return `${h12}:${mStr || '00'} ${suffix} IST`;
+            };
+
             return (
               <div className="space-y-5 text-xs">
                 <h2 className="text-xl font-bold text-navy-900 uppercase">
-                  15. WORKING HOURS &amp; GO LIVE CONTROL
+                  15. BUSINESS HOURS, GO LIVE &amp; GO OFFLINE
                 </h2>
 
                 <div
-                  className={`rounded-2xl border-2 p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
-                    isLive
-                      ? 'bg-emerald-50 border-emerald-400'
-                      : 'bg-rose-50 border-rose-300'
+                  className={`rounded-2xl border-2 p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
+                    isLive ? 'bg-emerald-50 border-emerald-400' : 'bg-rose-50 border-rose-300'
                   }`}
                 >
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
                         className={`px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wide ${
-                          isOverride
+                          isOffline
+                            ? 'bg-rose-700 text-white'
+                            : isOverride
                             ? 'bg-amber-500 text-navy-950'
                             : isLive
                             ? 'bg-emerald-600 text-white'
                             : 'bg-rose-600 text-white'
                         }`}
                       >
-                        {isOverride
+                        {isOffline
+                          ? '⛔ SYSTEM OFFLINE (Paused by Admin)'
+                          : isOverride
                           ? '⚡ LIVE OVERRIDE ACTIVE (Sunday / After-Hours Open)'
                           : isRegularOpen
-                          ? '🟢 WEBSITE LIVE (Regular Working Hours)'
-                          : '⛔ WEBSITE CLOSED (Sunday Off / After Hours)'}
+                          ? '🟢 WEBSITE LIVE (Regular Business Hours)'
+                          : '⛔ WEBSITE CLOSED (Day Off / After Hours)'}
                       </span>
                     </div>
                     <div className="text-sm font-bold text-navy-900">
                       Current Server Time: <span className="font-mono">{platformStatus.currentTimeLabel}</span>
                     </div>
                     <div className="text-slate-700 font-medium">
-                      Standard Window:{' '}
+                      Saved Business Hours:{' '}
                       <strong>{platformStatus.workingHoursWindow || 'Mon–Sat 11:30 AM – 7:00 PM IST'}</strong>
                     </div>
                   </div>
 
-                  <button
-                    onClick={onToggleAfterHoursOverride}
-                    className={`px-5 py-3 rounded-xl font-extrabold text-sm shadow-lg transition shrink-0 ${
-                      isOverride
-                        ? 'bg-rose-700 hover:bg-rose-800 text-white'
-                        : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                    }`}
-                  >
-                    {isOverride
-                      ? '⛔ Turn Off Go Live (Resume Normal Schedule)'
-                      : '🟢 Go Live Now (Open on Sunday / After Hours)'}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                    <button
+                      onClick={onToggleAfterHoursOverride}
+                      className={`px-5 py-3 rounded-xl font-extrabold text-xs sm:text-sm shadow-lg transition ${
+                        isOverride
+                          ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                          : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                      }`}
+                    >
+                      {isOverride
+                        ? '⛔ Turn Off Go Live'
+                        : '🚀 Go Live Now (Open After Hours / Sunday)'}
+                    </button>
+                    <button
+                      onClick={onToggleSystemOffline}
+                      className={`px-5 py-3 rounded-xl font-extrabold text-xs sm:text-sm shadow-lg transition ${
+                        isOffline
+                          ? 'bg-navy-900 hover:bg-navy-800 text-gold-300 border border-gold-500/40'
+                          : 'bg-rose-600 hover:bg-rose-700 text-white'
+                      }`}
+                    >
+                      {isOffline
+                        ? '✅ Go Online (Resume Schedule)'
+                        : '⛔ Go Offline (Stop All During Working Hours)'}
+                    </button>
+                  </div>
                 </div>
 
-                <div className="bg-white rounded-2xl border border-gold-500/40 p-5 shadow-sm space-y-3">
-                  <h3 className="text-base font-bold text-navy-900 border-b pb-2">
-                    Operating Schedule &amp; Sunday Override Behavior
-                  </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-                      <div className="font-bold text-navy-900">Monday – Saturday</div>
-                      <div className="text-emerald-700 font-extrabold font-mono">11:30 AM – 7:00 PM IST</div>
-                      <div className="text-slate-600">Automatically Live during this window.</div>
+                {/* BUSINESS HOURS Editor: Day / Timing (IST) / Save */}
+                <div className="bg-white rounded-2xl border border-gold-500/40 p-5 shadow-sm space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
+                    <div>
+                      <h3 className="text-base font-bold text-navy-900 uppercase">🕒 BUSINESS HOURS (IST)</h3>
+                      <p className="text-slate-500 mt-0.5">
+                        Edit active working days and opening/closing timings (IST) without needing developer updates.
+                      </p>
                     </div>
-                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-                      <div className="font-bold text-navy-900">Sunday &amp; After-Hours</div>
-                      <div className="text-rose-700 font-extrabold">Closed by Default</div>
-                      <div className="text-slate-600">
-                        Use <strong>Go Live Now</strong> above if Admin wants to accept orders or work on Sundays / late hours.
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!bhStart || !bhEnd) {
+                          showToast('⚠️ Please choose both Opening and Closing times (IST).', 'error');
+                          return;
+                        }
+                        if (bhStart >= bhEnd) {
+                          showToast('⚠️ Opening time must be earlier than Closing time.', 'error');
+                          return;
+                        }
+                        await onUpdateBusinessHours({
+                          working_days: bhDays,
+                          working_hours_start: bhStart,
+                          working_hours_end: bhEnd,
+                        });
+                      }}
+                      className="px-5 py-2.5 rounded-xl gold-gradient text-navy-950 font-extrabold text-xs shadow"
+                    >
+                      💾 Save Business Hours
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+                    <div className="space-y-2">
+                      <label className="block font-bold text-navy-900 uppercase">1. Select Working Days</label>
+                      <div className="flex flex-wrap gap-2">
+                        {dayDefs.map((d) => {
+                          const active = bhDays.includes(d.idx);
+                          return (
+                            <button
+                              key={d.idx}
+                              type="button"
+                              onClick={() =>
+                                setBhDays((prev) =>
+                                  prev.includes(d.idx)
+                                    ? prev.filter((x) => x !== d.idx)
+                                    : [...prev, d.idx].sort((a, b) => a - b)
+                                )
+                              }
+                              className={`px-3.5 py-2 rounded-xl font-bold border transition ${
+                                active
+                                  ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm'
+                                  : 'bg-slate-100 text-slate-500 border-slate-300 hover:bg-slate-200'
+                              }`}
+                            >
+                              {d.short} {active ? '✓' : 'Off'}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-bold text-navy-900 uppercase mb-1">
+                          2. Opening Time (IST)
+                        </label>
+                        <input
+                          type="time"
+                          value={bhStart}
+                          onChange={(e) => setBhStart(e.target.value)}
+                          className="w-full px-3.5 py-2 border border-slate-300 rounded-xl bg-slate-50 font-mono font-bold text-navy-900"
+                        />
+                        <div className="text-[11px] text-emerald-700 font-semibold mt-1">{fmt12(bhStart)}</div>
+                      </div>
+                      <div>
+                        <label className="block font-bold text-navy-900 uppercase mb-1">
+                          3. Closing Time (IST)
+                        </label>
+                        <input
+                          type="time"
+                          value={bhEnd}
+                          onChange={(e) => setBhEnd(e.target.value)}
+                          className="w-full px-3.5 py-2 border border-slate-300 rounded-xl bg-slate-50 font-mono font-bold text-navy-900"
+                        />
+                        <div className="text-[11px] text-emerald-700 font-semibold mt-1">{fmt12(bhEnd)}</div>
                       </div>
                     </div>
                   </div>
-                  <div className="p-3 rounded-xl bg-navy-900 text-slate-200 border border-gold-500/30">
-                    When <strong className="text-gold-300">Go Live</strong> is enabled, clients immediately see Live BUY/SELL rates and can submit BUY, SELL, and Domestic Transfer orders even on Sundays or outside 11:30 AM – 7:00 PM IST.
+
+                  {/* Day / Timing (IST) Preview Table */}
+                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-navy-900 text-gold-300">
+                        <tr>
+                          <th className="px-3.5 py-2">Day</th>
+                          <th className="px-3.5 py-2">Timing (IST)</th>
+                          <th className="px-3.5 py-2">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {dayDefs.map((d) => {
+                          const active = bhDays.includes(d.idx);
+                          return (
+                            <tr key={d.idx} className={active ? 'bg-white' : 'bg-rose-50/40'}>
+                              <td className="px-3.5 py-2 font-bold text-navy-900">{d.full}</td>
+                              <td className="px-3.5 py-2 font-mono font-semibold text-slate-700">
+                                {active ? `${fmt12(bhStart)} – ${fmt12(bhEnd)}` : 'Closed (Day Off)'}
+                              </td>
+                              <td className="px-3.5 py-2">
+                                <span
+                                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                                    active
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-rose-100 text-rose-800'
+                                  }`}
+                                >
+                                  {active ? 'Working Day' : 'Holiday / Off'}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
               </div>

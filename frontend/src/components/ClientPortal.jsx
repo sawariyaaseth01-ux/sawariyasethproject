@@ -283,7 +283,12 @@ export function ClientPortal({
 
   const handleProceedBuy = async (prod) => {
     if (!platformStatus.isEffectivelyLive) {
-      showToast('⛔ Purchases cannot be made outside operating hours (Mon–Sat 11:30 AM to 7:00 PM IST).', 'error');
+      showToast(
+        platformStatus.systemOffline
+          ? '⛔ System is currently OFFLINE (closed by Admin). Please try again when resumed.'
+          : `⛔ Purchases cannot be made outside operating hours (${platformStatus.workingHoursWindow || 'Mon–Sat 11:30 AM – 7:00 PM IST'}).`,
+        'error'
+      );
       return;
     }
     if (prod.sellingOutOfStock || !prod.isLive) {
@@ -442,8 +447,10 @@ export function ClientPortal({
             <div className="flex flex-wrap items-center gap-2 text-xs">
               {ratesSuspended ? (
                 <span className="px-3.5 py-2 rounded-xl font-bold border bg-rose-100 text-rose-800 border-rose-300">
-                  {!siteLive
-                    ? '⛔ Rates & Transactions Suspended (After Working Hours)'
+                  {platformStatus.systemOffline
+                    ? '⛔ System is currently OFFLINE (Closed by Admin)'
+                    : !siteLive
+                    ? `⛔ Rates & Transactions Suspended (${platformStatus.workingHoursWindow || 'After Working Hours'})`
                     : `⛔ Rates for ${prod.name} are currently SUSPENDED by Admin. All buying and selling are temporarily paused. Be patient as new rates will be update soon!!`}
                 </span>
               ) : (
@@ -1708,7 +1715,11 @@ export function ClientPortal({
                   }`}
                 >
                   <span className="truncate">
-                    {platformStatus.isEffectivelyLive ? '🟢 Desk Hours (Open)' : '⛔ After-Hours Status'}
+                    {platformStatus.isEffectivelyLive
+                      ? '🟢 Desk Hours (Open)'
+                      : platformStatus.systemOffline
+                      ? '⛔ System Offline'
+                      : '⛔ After-Hours Status'}
                   </span>
                   <span
                     className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
@@ -1719,7 +1730,7 @@ export function ClientPortal({
                         : 'bg-rose-500/30 text-rose-200'
                     }`}
                   >
-                    {platformStatus.isEffectivelyLive ? 'Open' : 'Closed'}
+                    {platformStatus.systemOffline ? 'Offline' : platformStatus.isEffectivelyLive ? 'Open' : 'Closed'}
                   </span>
                 </button>
               </div>
@@ -2249,6 +2260,8 @@ export function ClientPortal({
                     <h2 className="text-base font-extrabold">
                       {platformStatus.isEffectivelyLive
                         ? '🟢 Operating Hours — Desk Currently Open'
+                        : platformStatus.systemOffline
+                        ? '⛔ System Offline — Paused by Admin'
                         : '⛔ After-Hours Suspension'}
                     </h2>
                     <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-black/20">
@@ -2257,15 +2270,24 @@ export function ClientPortal({
                   </div>
                   {platformStatus.isEffectivelyLive ? (
                     <p className="font-semibold">
-                      Live rates and transactions are currently active. You can place BUY, SELL, and Domestic Transfer requests.
+                      Live rates and transactions are currently active ({platformStatus.workingHoursWindow || 'Mon–Sat 11:30 AM – 7:00 PM IST'}). You can place BUY, SELL, and Domestic Transfer requests.
                     </p>
+                  ) : platformStatus.systemOffline ? (
+                    <div className="space-y-1.5">
+                      <p className="font-bold">
+                        SYSTEM OFFLINE: All live rates and transactions are temporarily paused by Admin.
+                      </p>
+                      <p className="text-rose-300">
+                        Please check back shortly. Normal Business Hours: {platformStatus.workingHoursWindow || 'Mon–Sat 11:30 AM – 7:00 PM IST'}.
+                      </p>
+                    </div>
                   ) : (
                     <div className="space-y-1.5">
                       <p className="font-bold">
-                        AFTER-HOURS SUSPENSION: All live rates and transactions are currently suspended outside working hours (Mon–Sat 11:30 AM – 7:00 PM IST).
+                        AFTER-HOURS SUSPENSION: All live rates and transactions are currently suspended outside Business Hours ({platformStatus.workingHoursWindow || 'Mon–Sat 11:30 AM – 7:00 PM IST'}).
                       </p>
                       <p className="text-rose-300">
-                        Rates &amp; orders resume at 11:30 AM IST (Mon–Sat), or when Admin enables Go Live override. Closed on Sundays and National Holidays.
+                        Rates &amp; orders resume during scheduled Business Hours, or when Admin enables Go Live override.
                       </p>
                     </div>
                   )}
@@ -2308,7 +2330,9 @@ export function ClientPortal({
                   <h2 className="text-lg font-bold text-navy-900">🚚 Domestic Transfers</h2>
                   {!platformStatus.isEffectivelyLive ? (
                     <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 font-bold">
-                      ⛔ New Domestic Transfer requests are suspended outside working hours (Mon–Sat 11:30 AM – 7:00 PM IST).
+                      {platformStatus.systemOffline
+                        ? '⛔ System is currently OFFLINE (closed by Admin). New Domestic Transfer requests are paused.'
+                        : `⛔ New Domestic Transfer requests are suspended outside working hours (${platformStatus.workingHoursWindow || 'Mon–Sat 11:30 AM – 7:00 PM IST'}).`}
                     </div>
                   ) : (
                     <>
@@ -2861,9 +2885,11 @@ export function ClientPortal({
             <div className="bg-navy-900 text-white px-4 py-2.5 flex justify-between items-center">
               <div>
                 <div className="font-bold text-gold-300">💬 S$TT Support Chatbot</div>
-                <div className={`text-[10px] ${platformStatus.isWorkingHours ? 'text-emerald-300' : 'text-amber-300'}`}>
-                  {platformStatus.isWorkingHours
-                    ? '● Working Hours (11:30 AM – 7:00 PM IST) • Live Agent Queue'
+                <div className={`text-[10px] ${platformStatus.isEffectivelyLive ? 'text-emerald-300' : 'text-amber-300'}`}>
+                  {platformStatus.systemOffline
+                    ? '● System Offline • Leave WhatsApp Number'
+                    : platformStatus.isEffectivelyLive
+                    ? `● Working Hours (${platformStatus.workingHoursWindow || '11:30 AM – 7:00 PM IST'}) • Live Agent Queue`
                     : '● After Working Hours • Leave WhatsApp Number'}
                 </div>
               </div>
