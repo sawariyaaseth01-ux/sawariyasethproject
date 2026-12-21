@@ -190,9 +190,10 @@ def toggle_product_suspend(product_id: str, body: ProductSuspendRequest):
 @router.put("/products/{product_id}")
 def edit_product(product_id: str, body: ProductEditRequest):
     sb = get_supabase()
-    prev_res = sb.table("products").select("base_buy_rate,base_sell_rate").eq("id", product_id).limit(1).execute()
+    prev_res = sb.table("products").select("base_buy_rate,base_sell_rate,is_live").eq("id", product_id).limit(1).execute()
     prev_buy = float(prev_res.data[0]["base_buy_rate"]) if prev_res.data else None
     prev_sell = float(prev_res.data[0]["base_sell_rate"]) if prev_res.data else None
+    prev_live = bool(prev_res.data[0].get("is_live", True)) if prev_res.data else True
     updates: dict = {
         "name": body.name.strip(),
         "short_name": body.name.strip(),
@@ -201,9 +202,19 @@ def edit_product(product_id: str, body: ProductEditRequest):
     }
     if body.is_live is not None:
         updates["is_live"] = body.is_live
+        if bool(body.is_live) != prev_live:
+            oos = not bool(body.is_live)
+            updates["selling_out_of_stock"] = oos
+            updates["purchasing_out_of_stock"] = oos
+            set_product_stock_sides_fallback(product_id, oos, oos)
     if body.disclaimer is not None:
         updates["disclaimer"] = body.disclaimer.strip()
-    updated = sb.table("products").update(updates).eq("id", product_id).execute()
+    try:
+        updated = sb.table("products").update(updates).eq("id", product_id).execute()
+    except Exception:
+        updates.pop("selling_out_of_stock", None)
+        updates.pop("purchasing_out_of_stock", None)
+        updated = sb.table("products").update(updates).eq("id", product_id).execute()
     if not updated.data:
         raise HTTPException(status_code=404, detail="Product not found.")
 
@@ -248,7 +259,7 @@ def create_product(body: ProductCreateRequest):
     prod_id = f"prod-{uuid.uuid4().hex[:8]}"
     existing = sb.table("products").select("sort_order").execute().data or []
     next_sort = max([int(p.get("sort_order") or 0) for p in existing], default=0) + 1
-    prod = sb.table("products").insert({
+    prod_row = {
         "id": prod_id,
         "name": body.name.strip(),
         "short_name": body.name.strip()[:12].upper(),
@@ -262,7 +273,21 @@ def create_product(body: ProductCreateRequest):
         "sell_note": "TO SELL YOUR PRODUCT TO US ON THE ABOVE RATES, PLEASE CONTACT YOUR UPLINE.",
         "disclaimer": body.disclaimer.strip(),
         "sort_order": next_sort,
-    }).execute().data[0]
+    }
+    set_product_stock_sides_fallback(prod_id, not body.is_live, not body.is_live)
+    try:
+        prod = (
+            sb.table("products")
+            .insert({
+                **prod_row,
+                "selling_out_of_stock": not body.is_live,
+                "purchasing_out_of_stock": not body.is_live,
+            })
+            .execute()
+            .data[0]
+        )
+    except Exception:
+        prod = sb.table("products").insert(prod_row).execute().data[0]
 
     slab_rows = []
     for idx, s in enumerate(body.buy_slabs):

@@ -291,6 +291,16 @@ export function AdminPanel({
     setSelectedAedPurchaseId(null);
   };
 
+  const parseSlabRange = (rangeText, fallbackMin = 1, fallbackMax = 999999999) => {
+    const cleaned = String(rangeText || '').replace(/,/g, '');
+    const nums = cleaned.match(/\d+/g)?.map((n) => parseInt(n, 10)).filter((n) => !Number.isNaN(n)) || [];
+    if (nums.length === 0) return { min: fallbackMin, max: fallbackMax };
+    const min = nums[0];
+    const isAbove = /above|\+|unlimited/i.test(cleaned) || nums.length === 1;
+    const max = isAbove ? 999999999 : Math.max(min, nums[1]);
+    return { min, max };
+  };
+
   const renderFilterTabs = (tabs, activeTab, onSelectTab, getUnreadForTab) => (
     <div className="flex flex-wrap gap-2">
       {tabs.map((tab) => {
@@ -1473,7 +1483,8 @@ export function AdminPanel({
                                         value={s.rangeText}
                                         onChange={(e) => {
                                           const next = [...editProdDraft.buySlabs];
-                                          next[idx] = { ...next[idx], rangeText: e.target.value };
+                                          const parsed = parseSlabRange(e.target.value, next[idx].min, next[idx].max);
+                                          next[idx] = { ...next[idx], rangeText: e.target.value, ...parsed };
                                           setEditProdDraft((d) => ({ ...d, buySlabs: next }));
                                         }}
                                         className="flex-1 px-2 py-1 border rounded bg-white"
@@ -1574,7 +1585,8 @@ export function AdminPanel({
                                         value={s.rangeText}
                                         onChange={(e) => {
                                           const next = [...editProdDraft.sellSlabs];
-                                          next[idx] = { ...next[idx], rangeText: e.target.value };
+                                          const parsed = parseSlabRange(e.target.value, next[idx].min, next[idx].max);
+                                          next[idx] = { ...next[idx], rangeText: e.target.value, ...parsed };
                                           setEditProdDraft((d) => ({ ...d, sellSlabs: next }));
                                         }}
                                         className="flex-1 px-2 py-1 border rounded bg-white"
@@ -1843,18 +1855,24 @@ export function AdminPanel({
                       base_sell_rate: parseFloat(newProdSell) || 99,
                       is_live: newProdIsLive,
                       disclaimer: newProdDisclaimer.trim(),
-                      buy_slabs: newProdBuySlabs.map((s) => ({
-                        min_qty: 1,
-                        max_qty: 999999999,
-                        range_text: s.range_text,
-                        offset_value: (s.sign === '-' ? -1 : 1) * Math.abs(parseFloat(s.offset) || 0),
-                      })),
-                      sell_slabs: newProdSellSlabs.map((s) => ({
-                        min_qty: 1,
-                        max_qty: 999999999,
-                        range_text: s.range_text,
-                        offset_value: (s.sign === '-' ? -1 : 1) * Math.abs(parseFloat(s.offset) || 0),
-                      })),
+                      buy_slabs: newProdBuySlabs.map((s) => {
+                        const parsed = parseSlabRange(s.range_text, 1, 999999999);
+                        return {
+                          min_qty: parsed.min,
+                          max_qty: parsed.max,
+                          range_text: s.range_text,
+                          offset_value: (s.sign === '-' ? -1 : 1) * Math.abs(parseFloat(s.offset) || 0),
+                        };
+                      }),
+                      sell_slabs: newProdSellSlabs.map((s) => {
+                        const parsed = parseSlabRange(s.range_text, 1, 999999999);
+                        return {
+                          min_qty: parsed.min,
+                          max_qty: parsed.max,
+                          range_text: s.range_text,
+                          offset_value: (s.sign === '-' ? -1 : 1) * Math.abs(parseFloat(s.offset) || 0),
+                        };
+                      }),
                     });
                     if (ok) {
                       setNewProdName('');
