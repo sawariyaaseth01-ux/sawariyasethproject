@@ -160,6 +160,8 @@ export function AdminPanel({
   const [selectedUsdtPurchaseId, setSelectedUsdtPurchaseId] = useState(null);
   const [selectedAedSaleId, setSelectedAedSaleId] = useState(null);
   const [selectedAedPurchaseId, setSelectedAedPurchaseId] = useState(null);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [adminControlOpen, setAdminControlOpen] = useState(false);
 
   useEffect(() => {
     if (clientModal?.mode !== 'view' || !clientModal?.client?.id) {
@@ -276,7 +278,7 @@ export function AdminPanel({
     }
   }, [buyOrders, sellOrders, domesticTransfers]);
 
-  const modules = [
+  const primaryModules = [
     { id: 'update-rates', icon: '📈', label: '1. UPDATE RATES', badge: 0 },
     { id: 'products', icon: '📦', label: '2. PRODUCTS', badge: 0 },
     { id: 'domestic-transfers', icon: '🚚', label: '3. DOMESTIC TRANSFERS', badge: unreadDtCount },
@@ -287,14 +289,35 @@ export function AdminPanel({
     { id: 'add-client', icon: '➕', label: '8. ADD NEW CLIENT', badge: 0 },
     { id: 'clients-list', icon: '👥', label: '9. LIST OF CLIENTS', badge: 0 },
     { id: 'upload-token', icon: '🎫', label: '10. UPLOAD NEW TOKEN', badge: 0 },
+    { id: 'attendance', icon: '🟢', label: '13. ATTENDANCE', badge: liveClientCount > 0 ? liveClientCount : unreadAttendanceCount },
+  ];
+
+  const adminControlModules = [
     { id: 'notice-flyers', icon: '📢', label: '11. NOTICE FLYERS', badge: 0 },
     { id: 'chatbot-logs', icon: '💬', label: '12. CHATBOT LOGS', badge: unreadChatCount },
-    { id: 'attendance', icon: '🟢', label: '13. ATTENDANCE', badge: liveClientCount > 0 ? liveClientCount : unreadAttendanceCount },
     { id: 'policies', icon: '📜', label: '14. TERMS & WALLET SAFETY', badge: 0 },
     { id: 'working-hours', icon: '🕒', label: '15. WORKING HOURS & GO LIVE', badge: 0 },
     { id: 'rate-history', icon: '📈', label: '16. RATE HISTORY', badge: 0 },
     { id: 'notification-sound', icon: '🔊', label: '17. NOTIFICATION SOUND', badge: 0 },
   ];
+
+  const isAdminControlActive = adminControlModules.some((m) => m.id === activeModule);
+  const adminControlUnread = adminControlModules.reduce((sum, m) => sum + (m.badge || 0), 0);
+
+  const selectAdminModule = (moduleId) => {
+    setActiveModule(moduleId);
+    resetSelectedRowViews();
+    setMobileSidebarOpen(false);
+    if (adminControlModules.some((m) => m.id === moduleId)) {
+      setAdminControlOpen(true);
+    }
+    if (moduleId === 'chatbot-logs' && selectedChatClientCode) {
+      onMarkChatRead(selectedChatClientCode);
+    }
+    if (moduleId === 'attendance' && unreadAttendanceCount > 0 && onMarkAttendanceRead) {
+      onMarkAttendanceRead();
+    }
+  };
 
   const resetSelectedRowViews = () => {
     setSelectedDtId(null);
@@ -910,21 +933,77 @@ export function AdminPanel({
     ? chatMessages.filter((m) => !m.clientId || m.clientId === activeDrawerClient.id)
     : [];
 
-  return (
-    <div className="flex-1 flex flex-col lg:flex-row bg-slate-100 relative">
-      {/* Left Admin Sidebar */}
-      <aside className="w-full lg:w-64 bg-navy-950 text-white border-r border-gold-500/30 p-3 shrink-0 flex flex-col">
-        <div className="px-2.5 py-2 mb-2 border-b border-gold-500/20 flex items-center justify-between gap-2">
-          <div>
-            <div className="text-xs font-bold text-gold-400 uppercase tracking-wider">S$TT Admin Control</div>
-            <div className="text-[11px] text-slate-400">Sanwariya Seth Trade Trust</div>
-          </div>
+  const renderSidebarNavButton = (m, nested = false) => (
+    <button
+      key={m.id}
+      type="button"
+      onClick={() => selectAdminModule(m.id)}
+      className={`w-full text-left ${
+        nested ? 'px-3 py-2 text-[11px]' : 'px-3 py-2.5 text-xs'
+      } rounded-xl font-bold uppercase transition flex items-center justify-between gap-2 ${
+        activeModule === m.id
+          ? 'gold-gradient text-navy-950 font-extrabold shadow'
+          : nested
+          ? 'text-slate-300 hover:bg-navy-800/80'
+          : 'text-slate-200 hover:bg-navy-800'
+      }`}
+    >
+      <span className="flex items-center gap-2 min-w-0">
+        <span>{m.icon}</span>
+        <span className="truncate uppercase">{m.label}</span>
+      </span>
+      {m.id === 'working-hours' && (
+        <span
+          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${
+            platformStatus.systemOffline
+              ? 'bg-rose-600 text-white'
+              : platformStatus.isEffectivelyLive
+              ? 'bg-emerald-500 text-white'
+              : 'bg-rose-600 text-white'
+          }`}
+        >
+          {platformStatus.systemOffline
+            ? 'OFFLINE'
+            : platformStatus.adminAfterHoursOverride
+            ? 'LIVE ON'
+            : platformStatus.isWorkingHours
+            ? 'OPEN'
+            : 'CLOSED'}
+        </span>
+      )}
+      {m.badge > 0 && (
+        <span
+          className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold shrink-0 inline-flex items-center gap-1 ${
+            m.id === 'attendance'
+              ? 'bg-emerald-600 text-white'
+              : activeModule === m.id
+              ? 'bg-navy-950 text-gold-300'
+              : 'bg-rose-600 text-white animate-pulse'
+          }`}
+        >
+          {m.id !== 'attendance' && <span>🔔</span>}
+          <span>{m.badge}</span>
+        </span>
+      )}
+    </button>
+  );
+
+  const renderSidebarBody = (isMobileDrawer = false) => (
+    <>
+      <div className="px-2.5 py-2 mb-2 border-b border-gold-500/20 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-xs font-bold text-gold-400 uppercase tracking-wider truncate">S$TT Admin Control</div>
+          <div className="text-[11px] text-slate-400 truncate">Sanwariya Seth Trade Trust</div>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
+            type="button"
             onClick={() => {
               setActiveModule('home');
               resetSelectedRowViews();
+              setMobileSidebarOpen(false);
             }}
-            className={`px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition flex items-center gap-1 border shrink-0 ${
+            className={`px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition flex items-center gap-1 border ${
               activeModule === 'home'
                 ? 'gold-gradient text-navy-950 border-gold-300 shadow'
                 : 'bg-navy-800 hover:bg-navy-700 text-gold-300 border-gold-500/40'
@@ -933,76 +1012,129 @@ export function AdminPanel({
             <span>🏠</span>
             <span>Home</span>
           </button>
-        </div>
-        <nav className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-1 gap-1 flex-1">
-          {modules.map((m) => (
+          {isMobileDrawer && (
             <button
-              key={m.id}
-              onClick={() => {
-                setActiveModule(m.id);
-                resetSelectedRowViews();
-                if (m.id === 'chatbot-logs' && selectedChatClientCode) {
-                  onMarkChatRead(selectedChatClientCode);
-                }
-                if (m.id === 'attendance' && unreadAttendanceCount > 0 && onMarkAttendanceRead) {
-                  onMarkAttendanceRead();
-                }
-              }}
-              className={`text-left px-3 py-2.5 rounded-xl text-xs font-bold uppercase transition flex items-center justify-between gap-2 ${
-                activeModule === m.id
-                  ? 'gold-gradient text-navy-950 font-extrabold shadow'
-                  : 'text-slate-200 hover:bg-navy-800'
-              }`}
+              type="button"
+              onClick={() => setMobileSidebarOpen(false)}
+              aria-label="Close Sidebar"
+              className="px-2.5 py-1.5 rounded-xl bg-navy-800 hover:bg-navy-700 text-slate-200 border border-slate-600 text-xs font-extrabold"
             >
-              <span className="flex items-center gap-2 min-w-0">
-                <span>{m.icon}</span>
-                <span className="truncate uppercase">{m.label}</span>
-              </span>
-              {m.id === 'working-hours' && (
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${
-                    platformStatus.systemOffline
-                      ? 'bg-rose-600 text-white'
-                      : platformStatus.isEffectivelyLive
-                      ? 'bg-emerald-500 text-white'
-                      : 'bg-rose-600 text-white'
-                  }`}
-                >
-                  {platformStatus.systemOffline
-                    ? 'OFFLINE'
-                    : platformStatus.adminAfterHoursOverride
-                    ? 'LIVE ON'
-                    : platformStatus.isWorkingHours
-                    ? 'OPEN'
-                    : 'CLOSED'}
-                </span>
-              )}
-              {m.badge > 0 && (
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold shrink-0 inline-flex items-center gap-1 ${
-                    m.id === 'attendance'
-                      ? 'bg-emerald-600 text-white'
-                      : activeModule === m.id
-                      ? 'bg-navy-950 text-gold-300'
-                      : 'bg-rose-600 text-white animate-pulse'
-                  }`}
-                >
-                  {m.id !== 'attendance' && <span>🔔</span>}
-                  <span>{m.badge}</span>
-                </span>
-              )}
+              ✕
             </button>
-          ))}
-        </nav>
-
-        <div className="pt-3 mt-3 border-t border-gold-500/20">
-          <button
-            onClick={onLogout}
-            className="w-full py-2 rounded-xl bg-rose-950/80 hover:bg-rose-900 text-rose-200 border border-rose-500/40 text-xs font-bold"
-          >
-            🚪 Admin Sign Out
-          </button>
+          )}
         </div>
+      </div>
+
+      <nav className="flex flex-col gap-1 flex-1 overflow-y-auto pr-0.5">
+        {primaryModules.map((m) => renderSidebarNavButton(m, false))}
+
+        {/* Collapsible Admin Control Group (11, 12, 14, 15, 16, 17) */}
+        <div className="pt-1 mt-1 border-t border-gold-500/20">
+          <button
+            type="button"
+            onClick={() => setAdminControlOpen((o) => !o)}
+            className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-extrabold uppercase transition flex items-center justify-between gap-2 border ${
+              isAdminControlActive
+                ? 'bg-navy-800 text-gold-300 border-gold-400/60 shadow'
+                : 'bg-navy-900/90 text-gold-300 border-gold-500/25 hover:bg-navy-800'
+            }`}
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <span>🛡️</span>
+              <span className="truncate">ADMIN CONTROL</span>
+            </span>
+            <span className="flex items-center gap-1.5 shrink-0">
+              {adminControlUnread > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold inline-flex items-center gap-0.5 animate-pulse">
+                  <span>🔔</span>
+                  <span>{adminControlUnread}</span>
+                </span>
+              )}
+              <span className="text-[11px]">{adminControlOpen ? '▲' : '▼'}</span>
+            </span>
+          </button>
+
+          {adminControlOpen && (
+            <div className="mt-1 ml-2 pl-2 border-l border-gold-500/30 flex flex-col gap-1">
+              {adminControlModules.map((m) => renderSidebarNavButton(m, true))}
+            </div>
+          )}
+        </div>
+      </nav>
+
+      <div className="pt-3 mt-3 border-t border-gold-500/20 shrink-0">
+        <button
+          onClick={onLogout}
+          className="w-full py-2 rounded-xl bg-rose-950/80 hover:bg-rose-900 text-rose-200 border border-rose-500/40 text-xs font-bold"
+        >
+          🚪 Admin Sign Out
+        </button>
+      </div>
+    </>
+  );
+
+  const activeModuleMeta = [...primaryModules, ...adminControlModules].find((m) => m.id === activeModule);
+
+  return (
+    <div className="flex-1 flex flex-col lg:flex-row bg-slate-100 relative min-h-screen">
+      {/* Compact Mobile Top Header with Sidebar Menu Toggle */}
+      <div className="lg:hidden bg-navy-950 text-white px-3.5 py-2.5 border-b border-gold-500/30 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-30 shadow-md">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileSidebarOpen(true)}
+            aria-label="Open Admin Menu"
+            className="px-3 py-1.5 rounded-xl bg-navy-800 hover:bg-navy-700 text-gold-300 border border-gold-500/40 text-xs font-extrabold flex items-center gap-1.5 shrink-0"
+          >
+            <span>☰</span>
+            <span>Menu</span>
+            {totalUnreadAlerts > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold animate-pulse">
+                {totalUnreadAlerts}
+              </span>
+            )}
+          </button>
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-gold-300 truncate">
+              {activeModule === 'home' ? 'S$TT Admin Control' : activeModuleMeta?.label || 'Admin Panel'}
+            </div>
+            <div className="text-[10px] text-slate-400 truncate">Sanwariya Seth Trade Trust</div>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setActiveModule('home');
+            resetSelectedRowViews();
+            setMobileSidebarOpen(false);
+          }}
+          className={`px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition flex items-center gap-1 border shrink-0 ${
+            activeModule === 'home'
+              ? 'gold-gradient text-navy-950 border-gold-300 shadow'
+              : 'bg-navy-800 hover:bg-navy-700 text-gold-300 border-gold-500/40'
+          }`}
+        >
+          <span>🏠</span>
+          <span>Home</span>
+        </button>
+      </div>
+
+      {/* Mobile Slide-Out Sidebar Drawer */}
+      {mobileSidebarOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <aside className="w-72 max-w-[85vw] h-full bg-navy-950 text-white border-r border-gold-500/40 p-3 flex flex-col shadow-2xl">
+            {renderSidebarBody(true)}
+          </aside>
+          <div
+            onClick={() => setMobileSidebarOpen(false)}
+            className="flex-1 bg-black/60 backdrop-blur-[1px]"
+          />
+        </div>
+      )}
+
+      {/* Desktop Left Admin Sidebar */}
+      <aside className="hidden lg:flex lg:w-64 bg-navy-950 text-white border-r border-gold-500/30 p-3 shrink-0 flex-col">
+        {renderSidebarBody(false)}
       </aside>
 
       {/* Main Content */}
@@ -1062,7 +1194,7 @@ export function AdminPanel({
                   1. UPDATE RATES (LIVE RATE &amp; STOCK CONTROL)
                 </h2>
                 <button
-                  onClick={() => setActiveModule('rate-history')}
+                  onClick={() => selectAdminModule('rate-history')}
                   className="px-3.5 py-1.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold text-xs shadow"
                 >
                   📈 View Rate History ({rateHistory.length}) →
