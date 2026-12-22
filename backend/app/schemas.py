@@ -169,6 +169,10 @@ class AdminReplyOrderRequest(BaseModel):
     admin_note: str = ""
     quick_ask_city: bool = False
     stage: str = ""
+    # The payout city for an AED sell. The client states it, and the admin can
+    # correct it here when quoting the charges for that city. Left out of the
+    # request, the stored city is kept.
+    city: str | None = None
 
 
 class ClientCitySubmitRequest(BaseModel):

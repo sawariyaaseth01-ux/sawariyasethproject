@@ -313,7 +313,9 @@ export function AdminPanel({
             setSendingDeliveryKey(key);
             try {
               const res = await onSend(staged.file);
-              if (res !== false) clearStagedDelivery(key);
+              // A failed action resolves to null, so only a truthy result
+              // means the image reached the client and may be discarded.
+              if (res) clearStagedDelivery(key);
             } finally {
               setSendingDeliveryKey('');
             }
@@ -736,46 +738,37 @@ export function AdminPanel({
       }));
     };
 
-    const handleSaveDestUpdate = () => {
+    const handleSaveDestUpdate = async () => {
+      // Save now persists. It used to only stage the edit in local state, and
+      // the separate "Send to Client" button underneath was the only thing
+      // that wrote it to the server. That button is gone (the action at the
+      // bottom of the order sends and completes in one step), so saving here
+      // has to be what actually stores the change.
+      const fields = draft.fields || { ...dest };
+      if (onUpdateDestToken) {
+        const res = await onUpdateDestToken(item.id, fields);
+        if (res === false || res === null) return;
+        const updatedOrder = res?.order || res?.transfer;
+        if (
+          onAutoCompleted &&
+          updatedOrder &&
+          (updatedOrder.status === 'Completed Sale' ||
+            updatedOrder.status === 'Completed Purchase' ||
+            updatedOrder.status === 'Completed')
+        ) {
+          onAutoCompleted(updatedOrder.status);
+        }
+      }
       setDestTokenUpdateDrafts((prev) => ({
         ...prev,
         [draftKey]: {
           ...prev[draftKey],
           editing: false,
-          fields: prev[draftKey]?.fields || { ...dest },
+          fields,
           saved: true,
         },
       }));
-      showToast('💾 Token update saved! Click "Send to Client" below to send.', 'success');
-    };
-
-    const handleSendToClient = async () => {
-      let latestResult = null;
-      if (draft.fields && onUpdateDestToken) {
-        const res = await onUpdateDestToken(item.id, draft.fields);
-        if (res === false) return;
-        latestResult = res;
-      }
-      if (!draft.fields && onUpdateDestToken) {
-        const res = await onUpdateDestToken(item.id, dest);
-        if (res === false) return;
-        latestResult = res;
-      }
-      setDestTokenUpdateDrafts((prev) => {
-        const next = { ...prev };
-        delete next[draftKey];
-        return next;
-      });
-      const updatedOrder = latestResult?.order || latestResult?.transfer;
-      if (
-        onAutoCompleted &&
-        updatedOrder &&
-        (updatedOrder.status === 'Completed Sale' ||
-          updatedOrder.status === 'Completed Purchase' ||
-          updatedOrder.status === 'Completed')
-      ) {
-        onAutoCompleted(updatedOrder.status);
-      }
+      showToast('💾 Token changes saved and sent to the client.', 'success');
     };
 
     return (
@@ -908,13 +901,9 @@ export function AdminPanel({
               {draft.saved ? '✔ Saved' : '💾 Save'}
             </button>
           </div>
-          <button
-            type="button"
-            onClick={handleSendToClient}
-            className="w-full py-2 rounded-xl gold-gradient text-navy-950 font-extrabold text-xs shadow hover:brightness-105"
-          >
-            📤 Send to Client
-          </button>
+          {/* The separate "Send to Client" button was removed: Save above now
+              persists the change, and the action at the bottom of the order
+              sends the token image to the client and moves it to Completed. */}
         </div>
       </div>
     );
@@ -1009,10 +998,22 @@ export function AdminPanel({
     const canIssueToken = Boolean(
       item.clientAgreed || item.aedConversation?.length > 0 || item.adminNote || item.indiaPaymentCity || !isBuy
     );
-    const replyState = replyDrafts[key] || { charges: item.charges || '', note: item.adminNote || '' };
+    const rawReplyState = replyDrafts[key] || { charges: item.charges || '', note: item.adminNote || '' };
+    // The payout city the client asked for. Seeded from the order so the admin
+    // sees what the client sent, and can correct it before quoting the charges.
+    const replyState = rawReplyState.city === undefined
+      ? { ...rawReplyState, city: item.city || '' }
+      : rawReplyState;
     const tokDraft = getTokenDraft(key, item, isBuy);
     const { preToken: preConvo, postToken: postConvo } = splitConversationStages(item.aedConversation);
-    const chargeCalc = getChargesTotalBreakdown(item.charges, isBuy ? item.totalAmount : item.totalInr);
+    // A sell pays the client out, so the city charge is deducted from the
+    // receivable rather than added to it.
+    const chargeCalc = getChargesTotalBreakdown(
+      item.charges,
+      isBuy ? item.totalAmount : item.totalInr,
+      '',
+      !isBuy
+    );
 
     // Bank payout replaces the second (cash) token with a details-confirmation handshake.
     const isBankPayout = !isBuy && (item.settlementMode || '').toLowerCase().includes('bank');
@@ -1100,7 +1101,18 @@ export function AdminPanel({
           />
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end bg-slate-50 p-2.5 rounded-xl border">
+        <div className={`grid grid-cols-1 ${isBuy ? 'sm:grid-cols-3' : 'sm:grid-cols-4'} gap-2 items-end bg-slate-50 p-2.5 rounded-xl border`}>
+          {!isBuy && (
+            <div>
+              <label className="block font-semibold mb-1">City of Payment (India)</label>
+              <input
+                value={replyState.city}
+                onChange={(e) => setReplyDrafts((p) => ({ ...p, [key]: { ...replyState, city: e.target.value } }))}
+                placeholder="e.g., Delhi / Nagpur"
+                className="w-full px-3 py-1.5 border rounded-xl bg-white"
+              />
+            </div>
+          )}
           <div>
             <label className="block font-semibold mb-1">Extra Charges (INR)</label>
             <input
@@ -1134,7 +1146,12 @@ export function AdminPanel({
               onClick={async () => {
                 const ok = isBuy
                   ? await onReplyBuyOrder(item.id, { charges: replyState.charges, admin_note: replyState.note, quick_ask_city: false })
-                  : await onReplySellOrder(item.id, { charges: replyState.charges, admin_note: replyState.note, quick_ask_city: false });
+                  : await onReplySellOrder(item.id, {
+                      charges: replyState.charges,
+                      admin_note: replyState.note,
+                      quick_ask_city: false,
+                      city: replyState.city,
+                    });
                 if (ok && !item.originToken) {
                   setTokenIssueDrafts((prev) => {
                     if (!prev[key]) return prev;
@@ -1148,7 +1165,7 @@ export function AdminPanel({
               }}
               className="flex-1 px-4 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold"
             >
-              Send Admin Reply
+              📤 Send to Client
             </button>
           </div>
         </div>
@@ -1497,27 +1514,26 @@ export function AdminPanel({
                     🔒 Waiting for the client to confirm their bank account before the receipt can be uploaded.
                   </div>
                 ) : !isCompleted ? (
-                  <label className="px-3.5 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold cursor-pointer inline-flex items-center gap-1 shadow">
-                    <span>
-                      {isBankPayout
-                        ? '📤 Upload Bank Payment Receipt & Move to Completed'
-                        : `📤 Upload ${isBuy ? 'AED' : 'INR'} Token Image & Move to Completed`}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) =>
-                        stageAdminImage(
-                          isBankPayout
-                            ? `Bank Payment Receipt (${item.id})`
-                            : `Completed Token Proof (${item.id})`,
-                          e,
-                          (f) => (isBuy ? onCompleteBuyOrder(item.id, f) : onCompleteSellOrder(item.id, f))
-                        )
+                  renderDeliveryUpload({
+                    key: `aed-complete-${item.id}`,
+                    label: isBankPayout
+                      ? `Bank Payment Receipt (${item.id})`
+                      : `Completed Token Proof (${item.id})`,
+                    sendLabel: '📤 SEND TO CLIENT AND MOVE TO COMPLETED SECTION',
+                    onSend: async (file) => {
+                      const res = isBuy
+                        ? await onCompleteBuyOrder(item.id, file)
+                        : await onCompleteSellOrder(item.id, file);
+                      if (res) {
+                        // Close the order that was open and go back to the
+                        // home screen, so the admin is not left looking at a
+                        // record that has just moved out of this section.
+                        resetSelectedRowViews();
+                        setActiveModule('home');
                       }
-                      className="hidden"
-                    />
-                  </label>
+                      return res;
+                    },
+                  })
                 ) : (
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-emerald-700 font-bold">

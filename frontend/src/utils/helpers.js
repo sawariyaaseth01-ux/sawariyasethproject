@@ -36,14 +36,28 @@ export function parseChargeAmount(charges, weightKg = '') {
   return Number(val.toFixed(2));
 }
 
-export function getChargesTotalBreakdown(charges, baseAmount, weightKg = '') {
+/**
+ * Combine an order's base amount with the admin's charge.
+ *
+ * `deduct` flips the sign. When the client is PAYING us, the charge is added
+ * on top. When we are PAYING OUT to the client -- an AED sell settled as cash
+ * in an Indian city -- the city charge comes out of what they receive:
+ *
+ *     Net Payout = Base Receivable - City Charges
+ *
+ * The result is deliberately not clamped at zero. A charge larger than the
+ * payout is an input mistake, and showing a negative total makes that obvious
+ * instead of quietly displaying nothing owed.
+ */
+export function getChargesTotalBreakdown(charges, baseAmount, weightKg = '', deduct = false) {
   const realAmt = Number(baseAmount || 0);
   const extraCharge = parseChargeAmount(charges, weightKg);
   if (extraCharge === null || realAmt <= 0) return null;
   return {
     chargesAmount: extraCharge,
     realAmount: realAmt,
-    totalAmount: Number((realAmt + extraCharge).toFixed(2)),
+    deducted: Boolean(deduct),
+    totalAmount: Number((deduct ? realAmt - extraCharge : realAmt + extraCharge).toFixed(2)),
   };
 }
 

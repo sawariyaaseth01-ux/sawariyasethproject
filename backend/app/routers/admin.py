@@ -748,12 +748,17 @@ def reply_sell_admin(sell_id: str, body: AdminReplyOrderRequest):
     if body.stage:
         msg_item["stage"] = body.stage
     convo.append(msg_item)
-    updated = sb.table("sell_orders").update({
+    patch = {
         "charges": charges,
         "admin_note": note,
         "aed_conversation": convo,
         "unread_by_admin": False,
-    }).eq("id", sell_id).execute().data[0]
+    }
+    # Only overwrite the payout city when the admin actually sent one, so an
+    # ordinary reply does not wipe the city the client gave.
+    if body.city is not None and body.city.strip():
+        patch["city"] = body.city.strip()
+    updated = sb.table("sell_orders").update(patch).eq("id", sell_id).execute().data[0]
     reset_order_unread(sell_id)
     record_activity_notification(
         sb,

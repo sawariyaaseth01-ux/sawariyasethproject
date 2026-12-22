@@ -1548,6 +1548,95 @@ class TestSSTWBackend(unittest.TestCase):
             self.assertEqual(completed_ord["status"], "Completed Sale")
             self.assertTrue(completed_ord["deliveryScreenshotUploaded"])
 
+    def test_admin_reply_can_set_the_sell_payout_city(self):
+        """Sec 3.2.3: the admin box carries City, Charges and Note, sent together.
+
+        The city must only change when the admin actually types one -- an
+        ordinary reply (charges / note only) must leave the client's city alone.
+        """
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from app.utils import ttl_invalidate
+        ttl_invalidate()
+
+        self.store["platform_settings"] = [
+            {
+                "id": 1,
+                "working_hours_start": "00:00",
+                "working_hours_end": "23:59",
+                "working_days": [0, 1, 2, 3, 4, 5, 6],
+                "admin_after_hours_override": True,
+                "supported_indian_cities": ["Jaipur", "Delhi", "Nagpur"],
+            }
+        ]
+        self.store["products"] = [
+            {
+                "id": "aed", "name": "AED (DHIRAM)", "short_name": "AED (DHIRAM)",
+                "is_live": True, "buy_enabled": True, "sell_enabled": True,
+                "buy_suspended": False, "sell_suspended": False,
+                "selling_out_of_stock": False, "purchasing_out_of_stock": False,
+                "base_buy_rate": 27.10, "base_sell_rate": 26.70, "sort_order": 1,
+            }
+        ]
+        self.store["product_slabs"] = [
+            {"id": "ass1", "product_id": "aed", "side": "sell", "label": "SLAB 1",
+             "min_qty": 1000, "max_qty": 50000, "range_text": "1,000 - 50,000",
+             "offset_value": 0.0, "sort_order": 1},
+        ]
+        self.store["clients"][0]["first_login_completed"] = True
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.now_ist", return_value=datetime(2026, 12, 21, 14, 0, tzinfo=ZoneInfo("Asia/Kolkata"))),
+        ):
+            cli = self.client.post("/api/auth/client/pin-login", json={"pin": "2580"}).json()
+            ch = {"Authorization": f"Bearer {cli['access_token']}"}
+            adm_tok = self.client.post(
+                "/api/auth/admin/login",
+                json={"username": "admin", "password": "Admin@123"},
+            ).json()["access_token"]
+            ah = {"Authorization": f"Bearer {adm_tok}"}
+
+            sid = self.client.post(
+                "/api/client/sell-orders",
+                headers=ch,
+                json={"product_id": "aed", "slab_id": "ass1", "quantity": 5000,
+                      "settlement_mode": "Cash in India", "city": "Nagpur"},
+            ).json()["order"]["id"]
+
+            # Charges + note only: the client's city survives untouched.
+            plain = self.client.post(
+                f"/api/admin/sell-orders/{sid}/reply",
+                headers=ah,
+                json={"charges": "1500", "admin_note": "Nagpur cash charge"},
+            )
+            self.assertEqual(plain.status_code, 200)
+            self.assertEqual(plain.json()["order"]["city"], "Nagpur")
+            self.assertEqual(plain.json()["order"]["charges"], "1500")
+
+            # An empty string is not a correction either.
+            blank = self.client.post(
+                f"/api/admin/sell-orders/{sid}/reply",
+                headers=ah,
+                json={"charges": "1500", "admin_note": "still Nagpur", "city": "   "},
+            )
+            self.assertEqual(blank.json()["order"]["city"], "Nagpur")
+
+            # A city the admin actually typed replaces it.
+            moved = self.client.post(
+                f"/api/admin/sell-orders/{sid}/reply",
+                headers=ah,
+                json={"charges": "0", "admin_note": "Moved to Delhi, no charge", "city": " Delhi "},
+            )
+            self.assertEqual(moved.status_code, 200)
+            self.assertEqual(moved.json()["order"]["city"], "Delhi")
+            self.assertEqual(moved.json()["order"]["charges"], "0")
+
 
 if __name__ == "__main__":
     unittest.main()

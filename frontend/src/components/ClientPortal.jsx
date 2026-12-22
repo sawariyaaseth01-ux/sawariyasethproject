@@ -112,13 +112,9 @@ export function ClientPortal({
   const [aedCashCity, setAedCashCity] = useState('');
   const [aedCashNote, setAedCashNote] = useState('');
   // Sell payout — Option 2: bank account / UPI
-  const [aedUpiDetails, setAedUpiDetails] = useState('');
-  const [aedAcHolder, setAedAcHolder] = useState('');
-  const [aedAcNumber, setAedAcNumber] = useState('');
-  const [aedAcConfirm, setAedAcConfirm] = useState('');
-  const [aedIfsc, setAedIfsc] = useState('');
-  const [aedBankName, setAedBankName] = useState('');
-  const [aedBankBranch, setAedBankBranch] = useState('');
+  // Bank / UPI payout is arranged with Admin over chat now, so the client
+  // portal no longer collects account fields. Orders that already carry bank
+  // details still display them from the order record.
 
   // Domestic transfer form
   const [dtFrom, setDtFrom] = useState('');
@@ -237,7 +233,12 @@ export function ClientPortal({
       ord.originToken?.city ||
       ord.indiaPaymentCity ||
       (isBuy ? 'Delhi' : ord.city || 'Dubai (DXB)');
-    const calc = getChargesTotalBreakdown(ord.charges, isBuy ? ord.totalAmount : ord.totalInr);
+    const calc = getChargesTotalBreakdown(
+      ord.charges,
+      isBuy ? ord.totalAmount : ord.totalInr,
+      '',
+      !isBuy
+    );
     const amtStr =
       ord.originToken?.amount ||
       (calc ? formatINR(calc.totalAmount) : formatINR(isBuy ? ord.totalAmount : ord.totalInr));
@@ -258,9 +259,13 @@ export function ClientPortal({
   }) => {
     const staged = stagedTokenImages[stageKey];
     const isSending = sendingTokenImageKey === stageKey;
+    // Once the client saves the image the picker is locked, so the proof they
+    // checked is the proof that gets sent. "Change Image" is the way back, so
+    // a wrong picture does not trap them.
+    const locked = Boolean(staged?.saved);
     return (
       <div className="space-y-2">
-        <div className="flex flex-wrap gap-1.5">
+        <div className={`flex flex-wrap gap-1.5 ${locked ? 'hidden' : ''}`}>
           <label
             className={`${
               dark
@@ -307,8 +312,23 @@ export function ClientPortal({
                 📎 Selected: {staged.file.name}
               </span>
               {staged.saved && (
-                <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white font-bold text-[10px]">
-                  ✔ Saved
+                <span className="inline-flex items-center gap-1.5 shrink-0">
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white font-bold text-[10px]">
+                    🔒 Saved
+                  </span>
+                  <button
+                    type="button"
+                    disabled={isSending}
+                    onClick={() =>
+                      setStagedTokenImages((prev) => ({
+                        ...prev,
+                        [stageKey]: prev[stageKey] ? { ...prev[stageKey], saved: false } : prev[stageKey],
+                      }))
+                    }
+                    className="px-2 py-0.5 rounded-full bg-white text-navy-900 border border-slate-300 font-bold text-[10px] disabled:opacity-60"
+                  >
+                    🔓 Change Image
+                  </button>
                 </span>
               )}
             </div>
@@ -332,7 +352,7 @@ export function ClientPortal({
               </button>
               <button
                 type="button"
-                disabled={isSending}
+                disabled={isSending || locked}
                 onClick={() => {
                   if (onPreviewImageUpload) {
                     onPreviewImageUpload(label, staged.file, (editedFile) => {
@@ -797,47 +817,6 @@ export function ClientPortal({
         }
         payload.city = city;
         payload.city_payout_note = aedCashNote.trim();
-      } else {
-        const upi = aedUpiDetails.trim();
-        const acNum = aedAcNumber.trim();
-        const ifsc = aedIfsc.trim().toUpperCase();
-        if (!upi && !acNum) {
-          showToast(
-            '⚠️ Enter your UPI details, or your bank account details, to receive the payment.',
-            'error'
-          );
-          return;
-        }
-        if (acNum) {
-          if (acNum !== aedAcConfirm.trim()) {
-            showToast('⚠️ Bank Account Number and Confirm Bank Account Number do not match.', 'error');
-            return;
-          }
-          if (!/^\d{6,20}$/.test(acNum)) {
-            showToast('⚠️ Bank Account Number must be 6 to 20 digits.', 'error');
-            return;
-          }
-          if (!aedAcHolder.trim()) {
-            showToast('⚠️ Please enter the Account Holder Name.', 'error');
-            return;
-          }
-          if (!/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/.test(ifsc)) {
-            showToast('⚠️ Please enter a valid 11-character IFSC Code (e.g. SBIN0001234).', 'error');
-            return;
-          }
-          if (!aedBankName.trim()) {
-            showToast('⚠️ Please enter the Bank Name.', 'error');
-            return;
-          }
-        }
-        payload.city = '';
-        payload.upi_details = upi;
-        payload.account_holder_name = aedAcHolder.trim();
-        payload.bank_account_number = acNum;
-        payload.confirm_bank_account_number = aedAcConfirm.trim();
-        payload.bank_ifsc = ifsc;
-        payload.bank_name = aedBankName.trim();
-        payload.bank_branch = aedBankBranch.trim();
       }
 
       const ok = await onCreateSellOrder(payload);
@@ -1396,23 +1375,18 @@ export function ClientPortal({
             })()}
             {/* ---- How the client wants to RECEIVE the India payment ---- */}
             <div className="pt-1 border-t border-gold-500/25 space-y-2.5">
-              <div className="font-extrabold text-gold-300 text-[11px] uppercase tracking-wider">
-                How do you want to receive your payment? — Choose one
+              {/* Rates on the board are Delhi cash rates. */}
+              <div className="p-2.5 rounded-xl bg-amber-400/10 border border-amber-400/40 text-amber-100 text-[11px] font-semibold leading-relaxed">
+                The slab rates displayed above apply to cash payments in Delhi. If your receiving
+                payment city is not Delhi and you want payment in your city, please fill in your city
+                details and send them to the admin for applicable charges.
               </div>
 
-              {/* OPTION BOX 1 — Cash payment in an Indian city */}
+              {/* Cash payout: the city is the only thing we need from the client. */}
               <div className="p-3 rounded-2xl bg-navy-900/80 border border-emerald-400/45 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-400/20 pb-1.5">
-                  <div className="font-extrabold text-emerald-200 text-[11px] uppercase tracking-wider">
-                    Option 1 — Cash Payment in City
-                  </div>
-                  <span className="px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-200 font-bold text-[10px]">
-                    Given charges are for Delhi
-                  </span>
-                </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-gold-200 mb-1">
-                    In which city of India do you need a payment?
+                    In which city of India do you need payment?
                   </label>
                   <input
                     list="sstt-supported-india-cities"
@@ -1426,12 +1400,6 @@ export function ClientPortal({
                       <option key={c} value={c} />
                     ))}
                   </datalist>
-                  {(platformStatus.supportedIndianCities || []).length > 0 && (
-                    <div className="text-[10px] text-slate-400 mt-1 leading-relaxed">
-                      Cash is available in: {(platformStatus.supportedIndianCities || []).join(', ')}.
-                      For any other city, please message Admin in the chat below first.
-                    </div>
-                  )}
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-gold-200 mb-1">
@@ -1440,132 +1408,52 @@ export function ClientPortal({
                   <input
                     value={aedCashNote}
                     onChange={(e) => setAedCashNote(e.target.value)}
-                    placeholder="Area / preferred time / contact person..."
+                    placeholder="Anything the Admin should know about this payout"
                     className={sellFieldCls}
                   />
                 </div>
                 <ActionButton
                   onClick={() => submitAedSellRequest('Cash in India')}
-                  busyLabel="⏳ Notifying Admin..."
+                  busyLabel="⏳ Sending to Admin..."
                   doneLabel="✅ Sent to Admin"
                   className="w-full px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-navy-950 font-extrabold text-xs shadow transition"
                 >
-                  🔔 Notify to Admin
+                  📤 Send to Admin
                 </ActionButton>
+                <div className="text-[10px] text-slate-400 leading-relaxed">
+                  If your city is not Delhi, Admin will reply with the charges for your city. Those
+                  charges are taken off the amount you receive.
+                </div>
               </div>
 
               {/* ---- OR divider ---- */}
               <div className="flex items-center gap-2">
-                <span className="flex-1 h-px bg-gold-500/30" />
-                <span className="px-2 py-0.5 rounded-full bg-navy-800 border border-gold-500/40 text-gold-300 font-extrabold text-[10px] uppercase tracking-widest">
-                  OR
-                </span>
-                <span className="flex-1 h-px bg-gold-500/30" />
+                <span className="flex-1 h-px bg-gold-500/25" />
+                <span className="text-[10px] font-extrabold text-gold-300 uppercase tracking-wider">OR</span>
+                <span className="flex-1 h-px bg-gold-500/25" />
               </div>
 
-              {/* OPTION BOX 2 — Bank account / UPI */}
+              {/* Bank / UPI payout is arranged over chat, so no account fields
+                  are collected on this screen any more. */}
               <div className="p-3 rounded-2xl bg-navy-900/80 border border-sky-400/45 space-y-2">
                 <div className="font-extrabold text-sky-200 text-[11px] uppercase tracking-wider border-b border-sky-400/20 pb-1.5">
-                  OR — Client wants to receive payment by Bank Account or by UPI
+                  Client wants to receive payment by account details or UPI
                 </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-gold-200 mb-1">UPI Details</label>
-                  <input
-                    value={aedUpiDetails}
-                    onChange={(e) => setAedUpiDetails(e.target.value)}
-                    placeholder="e.g., name@okhdfcbank or 9876543210@upi"
-                    className={sellFieldCls}
-                  />
+                <div className="p-2.5 rounded-xl bg-sky-400/10 border border-sky-400/40 text-sky-100 text-[11px] font-semibold leading-relaxed">
+                  If you want payment in your Indian bank account, you will be paid ₹0.50 less than the
+                  displayed rate. To get money in your Indian account, chat with admin for further
+                  details.
                 </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-gold-200 mb-1">
-                    Account Holder Name
-                  </label>
-                  <input
-                    value={aedAcHolder}
-                    onChange={(e) => setAedAcHolder(e.target.value)}
-                    placeholder="Exactly as printed in the bank records"
-                    className={sellFieldCls}
-                  />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-gold-200 mb-1">
-                      Bank Account Number
-                    </label>
-                    <input
-                      inputMode="numeric"
-                      value={aedAcNumber}
-                      onChange={(e) => setAedAcNumber(e.target.value.replace(/\D/g, '').slice(0, 20))}
-                      placeholder="Enter account number"
-                      className={`${sellFieldCls} font-mono`}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-gold-200 mb-1">
-                      Confirm Bank Account Number
-                    </label>
-                    <input
-                      inputMode="numeric"
-                      onPaste={(e) => e.preventDefault()}
-                      value={aedAcConfirm}
-                      onChange={(e) => setAedAcConfirm(e.target.value.replace(/\D/g, '').slice(0, 20))}
-                      placeholder="Re-type account number"
-                      className={`${sellFieldCls} font-mono ${
-                        aedAcConfirm && aedAcConfirm !== aedAcNumber
-                          ? 'border-rose-400/70'
-                          : aedAcConfirm && aedAcConfirm === aedAcNumber
-                          ? 'border-emerald-400/70'
-                          : ''
-                      }`}
-                    />
-                    {aedAcConfirm && aedAcConfirm !== aedAcNumber && (
-                      <div className="text-[10px] text-rose-300 font-semibold mt-1">
-                        Account numbers do not match.
-                      </div>
-                    )}
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-gold-200 mb-1">IFSC Code</label>
-                    <input
-                      value={aedIfsc}
-                      onChange={(e) =>
-                        setAedIfsc(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 11))
-                      }
-                      placeholder="e.g., SBIN0001234"
-                      className={`${sellFieldCls} font-mono tracking-wider`}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-gold-200 mb-1">Bank Name</label>
-                    <input
-                      value={aedBankName}
-                      onChange={(e) => setAedBankName(e.target.value)}
-                      placeholder="e.g., State Bank of India"
-                      className={sellFieldCls}
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-gold-200 mb-1">Bank Branch</label>
-                  <input
-                    value={aedBankBranch}
-                    onChange={(e) => setAedBankBranch(e.target.value)}
-                    placeholder="e.g., Karol Bagh, New Delhi"
-                    className={sellFieldCls}
-                  />
-                </div>
-                <div className="text-[10px] text-slate-400 leading-relaxed">
-                  Fill UPI only, bank details only, or both. Admin pays to exactly what you submit here,
-                  so please re-check every digit before sending.
-                </div>
-                <ActionButton
-                  onClick={() => submitAedSellRequest('Bank / UPI Transfer')}
-                  doneLabel="✅ Sent to Admin"
-                  className="w-full px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-navy-950 font-extrabold text-xs shadow transition"
-                >
-                  📤 Send to Admin
-                </ActionButton>
+                <OrderChatBox
+                  title="💬 Chat with Admin — Bank / UPI Payout"
+                  messages={supportChatMessages}
+                  placeholder="Message Admin about receiving payment in your Indian bank account..."
+                  buttonLabel="Send to Admin"
+                  minimized={Boolean(minimizedPanels['sell-bank-chat'])}
+                  onMinimize={() => setPanelMinimized('sell-bank-chat', true)}
+                  onMaximize={() => setPanelMinimized('sell-bank-chat', false)}
+                  onSend={(txt) => onPostChat(txt, isMobile ? 'Mobile App' : 'Website')}
+                />
               </div>
             </div>
 
@@ -1604,9 +1492,25 @@ export function ClientPortal({
     const key = `${kind}-${item.id}`;
     const isTxOpen = Boolean(expandedTxIds[key]);
     const { preToken: preConvo, postToken: postConvo } = splitConversationStages(item.aedConversation);
-    const chargeCalc = getChargesTotalBreakdown(item.charges, isBuy ? item.totalAmount : item.totalInr);
+    // A sell pays the client out, so the city charge is deducted from what
+    // they receive rather than added to what they owe.
+    const chargeCalc = getChargesTotalBreakdown(
+      item.charges,
+      isBuy ? item.totalAmount : item.totalInr,
+      '',
+      !isBuy
+    );
     const cityState = aedCityInputs[item.id] || {};
-    const destForm = destTokenForms[key] || { city: isBuy ? item.pickupCity || 'Dubai (DXB)' : item.city || 'Jaipur' };
+    const rawDestForm = destTokenForms[key] || { city: isBuy ? item.pickupCity || 'Dubai (DXB)' : item.city || 'Jaipur' };
+    // Step 2B: start Amount at the quantity this order is for, so the client
+    // does not retype a figure the order already knows. Checking for undefined
+    // rather than falsiness means a client who deliberately clears the box
+    // keeps it clear instead of having the default snap back.
+    const defaultDestAmount = String(
+      isBuy ? item.quantity ?? '' : item.amountForeign ?? item.quantity ?? ''
+    );
+    const destForm =
+      rawDestForm.amount === undefined ? { ...rawDestForm, amount: defaultDestAmount } : rawDestForm;
     // Bank payout: Admin sends the details back for confirmation instead of a second cash token.
     const isBankPayout = !isBuy && (item.settlementMode || '').toLowerCase().includes('bank');
 
@@ -1683,7 +1587,7 @@ export function ClientPortal({
           <div className="p-3 rounded-xl bg-gradient-to-r from-navy-950 via-navy-900 to-navy-950 text-white border border-gold-500/45 shadow-sm space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold-500/25 pb-1.5">
               <span className="font-extrabold text-gold-300 text-[11px] uppercase tracking-wider">
-                💳 Total Payable Amount
+                {isBuy ? '💳 Total Payable Amount' : '💰 Net Payout to You'}
               </span>
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
@@ -1700,9 +1604,15 @@ export function ClientPortal({
                 <span>
                   {isBuy ? 'AED Purchase Amount' : 'AED Amount'} ({formatINR(chargeCalc.realAmount)})
                 </span>{' '}
-                + <span>Service Charge ({formatINR(chargeCalc.chargesAmount)})</span> ={' '}
+                {chargeCalc.deducted ? '−' : '+'}{' '}
+                <span>
+                  {chargeCalc.deducted ? 'City Charges' : 'Service Charge'} (
+                  {formatINR(chargeCalc.chargesAmount)})
+                </span>{' '}
+                ={' '}
                 <strong className="text-emerald-300 text-sm font-extrabold">
-                  Total Payable Amount: {formatINR(chargeCalc.totalAmount)}
+                  {chargeCalc.deducted ? 'Net Payout' : 'Total Payable Amount'}:{' '}
+                  {formatINR(chargeCalc.totalAmount)}
                 </strong>
               </div>
             ) : (
@@ -1711,24 +1621,19 @@ export function ClientPortal({
                   {isBuy ? 'AED Purchase Amount' : 'AED Amount'}:{' '}
                   <strong className="font-mono">{totalDisplay}</strong>
                 </span>{' '}
-                + <span>Service Charge: <strong className="text-gold-300">{item.charges}</strong></span>
+                {isBuy ? '+' : '−'}{' '}
+                <span>
+                  {isBuy ? 'Service Charge' : 'City Charges'}:{' '}
+                  <strong className="text-gold-300">{item.charges}</strong>
+                </span>
               </div>
             )}
           </div>
         )}
 
-        {(item.adminNote || preConvo.length > 0) && (
-          <OrderChatBox
-            title="💬 Conversation"
-            messages={preConvo}
-            placeholder="Reply to Admin during this conversation..."
-            buttonLabel="💬 Reply"
-            minimized={Boolean(minimizedPanels[`convo-${key}`])}
-            onMinimize={() => setPanelMinimized(`convo-${key}`, true)}
-            onMaximize={() => setPanelMinimized(`convo-${key}`, false)}
-            onSend={(txt) => (isBuy ? onReplyAedBuy(item.id, txt) : onReplySellOrder(item.id, txt))}
-          />
-        )}
+        {/* The charges conversation is rendered once, below the charge card.
+            It used to appear here as well, so the same thread was drawn twice
+            on one screen and overflowed the page. */}
 
         {isBuy && !item.indiaPaymentCity && (
           <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
@@ -1866,6 +1771,8 @@ export function ClientPortal({
                     uploaded: item.paymentReceiptUploaded,
                     uploadedFileName: item.paymentReceiptFileName,
                     uploadedPreviewUrl: item.paymentReceiptPreviewUrl,
+                    note:
+                      'Once you upload your payment token image, please save it. You can verify or edit your token image right here. After sending the token image to the admin, your purchase will appear in the Unsettled section — please check Unsettled for further updates on your purchase. Below is the AED receiving token, which you can fill out here and send to the admin, or fill out in the Unsettled section and send to the admin.',
                     onSend: (file) =>
                       isBuy ? onUploadBuyReceipt(item.id, file) : onUploadSellReceipt(item.id, file),
                   })}
@@ -1883,7 +1790,8 @@ export function ClientPortal({
                   </div>
                   {item.destinationToken && (
                     <div className="text-[11px] font-bold text-emerald-800">
-                      ✔ Your parallel AED token has been sent to Admin.
+                      ✔ Once the admin receives your AED receiving token and your payment is
+                      confirmed, you can view your payment-received token in the Completed section.
                     </div>
                   )}
                 </div>
@@ -2135,10 +2043,11 @@ export function ClientPortal({
             </div>
           </div>
         )}
-        {/* Bottom chat — discuss charges / payment without scrolling back up */}
-        {!item.originToken && (
+        {/* The single charges / payment stream, directly under the charge card
+            so the card reads as part of the same timeline. */}
+        {(item.adminNote || preConvo.length > 0) && (
           <OrderChatBox
-            title="💬 Chat with Admin (Charges / Payment)"
+            title={item.originToken ? '💬 Charges / Payment Conversation' : '💬 Chat with Admin (Charges / Payment)'}
             messages={preConvo}
             placeholder="Ask Admin about charges, city cash or bank payment..."
             buttonLabel="Send to Admin"
