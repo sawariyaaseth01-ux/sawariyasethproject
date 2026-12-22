@@ -1268,7 +1268,7 @@ export function ClientPortal({
           <div className="pt-2 border-t space-y-2.5 text-xs">
             <h3 className="text-[11px] font-extrabold uppercase tracking-wider text-navy-900 flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-emerald-500" />
-              <span>PURCHASE / CLIENT SELL RATES (DISPLAY ONLY)</span>
+              <span>CLIENT SELL RATES</span>
             </h3>
             <div className="overflow-x-auto rounded-2xl border-2 border-gold-500/45 bg-white shadow-md">
               <table className="w-full table-fixed border-collapse text-xs">
@@ -1307,7 +1307,9 @@ export function ClientPortal({
               </table>
             </div>
             {prod.sellNote && (
-              <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 font-semibold">
+              // Centred: this notice sits under the sell slabs and reads as a
+              // statement to the client, not as a label for the row above it.
+              <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 font-semibold text-center">
                 {prod.sellNote}
               </div>
             )}
