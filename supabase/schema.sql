@@ -343,6 +343,7 @@ CREATE INDEX IF NOT EXISTS idx_domestic_transfers_client ON public.domestic_tran
 CREATE INDEX IF NOT EXISTS idx_chat_messages_client ON public.chat_messages(client_id, created_at ASC);
 CREATE INDEX IF NOT EXISTS idx_attendance_logs_created ON public.attendance_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_faqs_order ON public.faqs(sort_order ASC, created_at ASC);
+GRANT ALL PRIVILEGES ON public.faqs TO service_role;
 
 -- 14c. Automatic Rate History (Main Base Rates Only, No Slab Rates)
 CREATE TABLE IF NOT EXISTS public.rate_history (
@@ -403,6 +404,14 @@ GRANT USAGE ON SCHEMA public TO postgres, anon, authenticated, service_role;
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;
 GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO service_role;
 GRANT ALL PRIVILEGES ON ALL ROUTINES IN SCHEMA public TO service_role;
+
+-- The three grants above only cover tables that exist when they run, so a
+-- table added later by a migration has no privileges and the API answers
+-- "permission denied for table ..." (42501). That is what happened to faqs.
+-- These defaults cover anything created from here on.
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON ROUTINES TO service_role;
 
 ALTER TABLE public.platform_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.admins ENABLE ROW LEVEL SECURITY;

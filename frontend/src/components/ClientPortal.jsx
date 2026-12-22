@@ -1707,8 +1707,22 @@ export function ClientPortal({
               </p>
               {chargeCalc && (
                 <div className="p-2.5 rounded-lg bg-white border border-emerald-300 text-emerald-950 font-bold">
-                  💰 {isBuy ? 'AED Purchase Amount' : 'AED Amount'} ({formatINR(chargeCalc.realAmount)}) + Service Charge ({formatINR(chargeCalc.chargesAmount)}) ={' '}
-                  <strong className="text-navy-900">Total Payable: {formatINR(chargeCalc.totalAmount)}</strong>
+                  {/* On a sell the charges come off what the client receives.
+                      This line read "+ Service Charge = Total Payable" against
+                      the deducted figure, directly under a NET PAYOUT line
+                      giving the same number: two contradictory accounts of the
+                      same money, one of them telling the client to pay it. */}
+                  {chargeCalc.deducted ? (
+                    <>
+                      💰 AED Amount ({formatINR(chargeCalc.realAmount)}) − City Charges ({formatINR(chargeCalc.chargesAmount)}) ={' '}
+                      <strong className="text-navy-900">Net Payout to You: {formatINR(chargeCalc.totalAmount)}</strong>
+                    </>
+                  ) : (
+                    <>
+                      💰 {isBuy ? 'AED Purchase Amount' : 'AED Amount'} ({formatINR(chargeCalc.realAmount)}) + Service Charge ({formatINR(chargeCalc.chargesAmount)}) ={' '}
+                      <strong className="text-navy-900">Total Payable: {formatINR(chargeCalc.totalAmount)}</strong>
+                    </>
+                  )}
                 </div>
               )}
               <div className="flex flex-wrap gap-2">
@@ -1716,7 +1730,7 @@ export function ClientPortal({
                   onClick={() => (isBuy ? onAgreeAedBuy(item.id) : onAgreeSellOrder(item.id))}
                   className="px-4 py-2 rounded-xl gold-gradient text-navy-950 font-bold shadow-sm"
                 >
-                  ✅ Yes, I Agree for the Payment
+                  {chargeCalc?.deducted ? '✅ Yes, I Agree to Proceed' : '✅ Yes, I Agree for the Payment'}
                   {chargeCalc ? ` (${formatINR(chargeCalc.totalAmount)})` : ''}
                 </button>
                 {!item.paymentReceiptUploaded && (

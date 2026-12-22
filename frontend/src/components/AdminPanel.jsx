@@ -1129,8 +1129,21 @@ export function AdminPanel({
                 </div>
                 {chargeCalc && (
                   <div className="px-2.5 py-1.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-950 font-bold text-[11px]">
-                    💰 {formatINR(chargeCalc.chargesAmount)} (Charges) + {formatINR(chargeCalc.realAmount)} (Real Amount) ={' '}
-                    <strong className="text-navy-900">{formatINR(chargeCalc.totalAmount)} Total</strong>
+                    {/* On a sell the charges come OFF what the client receives,
+                        so the line read "1,500 (Charges) + 6,81,250 = 6,79,750",
+                        a sum that does not add up and reads as if the client
+                        were being paid more, not less. */}
+                    {isBuy ? (
+                      <>
+                        💰 {formatINR(chargeCalc.chargesAmount)} (Charges) + {formatINR(chargeCalc.realAmount)} (Real Amount) ={' '}
+                        <strong className="text-navy-900">{formatINR(chargeCalc.totalAmount)} Total Payable by Client</strong>
+                      </>
+                    ) : (
+                      <>
+                        💰 {formatINR(chargeCalc.realAmount)} (Real Amount) − {formatINR(chargeCalc.chargesAmount)} (City Charges) ={' '}
+                        <strong className="text-navy-900">{formatINR(chargeCalc.totalAmount)} Net Payable to Client</strong>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
