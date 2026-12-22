@@ -3646,9 +3646,6 @@ export function ClientPortal({
                       </button>
                     </>
                   )}
-                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 font-semibold">
-                    FOR THIS PRODUCT PLEASE CONTACT HELPLINE DIRECTLY, NO RATES NEGOTIATION WILL BE THERE, JUST FOR DELIVERY AND PICKUP LOCATION YOU CAN QUERY YOUR DOUBTS.
-                  </div>
                 </div>
 
                 <div className="space-y-3">

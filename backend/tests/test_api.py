@@ -719,6 +719,68 @@ class TestSSTWBackend(unittest.TestCase):
             on_again = self.client.post("/api/admin/platform/go-offline", headers=ah)
             self.assertFalse(on_again.json()["systemOffline"])
 
+    def test_chat_greeting_appears_only_once_even_if_inserted_twice(self):
+        """The opening greeting must never show twice.
+
+        /bootstrap and GET /chat both create it when the thread is empty, so two
+        overlapping reads can each insert one. Any read collapses the extras.
+        """
+        from app.routers.client import GREETING_WORKING_HOURS, GREETING_OFF_HOURS
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+        ):
+            login = self.client.post(
+                "/api/auth/client/login",
+                json={"username": "Rameshwar Sharma", "password": "Password@123"},
+            )
+            self.assertEqual(login.status_code, 200, login.text)
+            ch = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+            def greeting_count(messages):
+                return sum(
+                    1 for m in messages
+                    if m["sender"] == "bot" and m["text"] in (GREETING_WORKING_HOURS, GREETING_OFF_HOURS)
+                )
+
+            first = self.client.get("/api/client/chat", headers=ch)
+            self.assertEqual(first.status_code, 200, first.text)
+            self.assertEqual(greeting_count(first.json()["messages"]), 1)
+            original = list(self.store["chat_messages"])
+            self.assertEqual(len(original), 1)
+
+            # Simulate the losing side of the race: a second identical greeting row.
+            twin = dict(original[0])
+            twin["id"] = "MSG-DUPLICATE"
+            twin["created_at"] = "2026-12-22T10:59:01"
+            self.store["chat_messages"].append(twin)
+            self.assertEqual(len(self.store["chat_messages"]), 2)
+
+            # Reading collapses it, and the duplicate row is actually deleted.
+            second = self.client.get("/api/client/chat", headers=ch)
+            self.assertEqual(second.status_code, 200, second.text)
+            self.assertEqual(greeting_count(second.json()["messages"]), 1)
+            self.assertEqual(len(self.store["chat_messages"]), 1)
+            self.assertNotEqual(self.store["chat_messages"][0]["id"], "MSG-DUPLICATE")
+
+            # Bootstrap, the other creator, also returns exactly one.
+            boot = self.client.get("/api/client/bootstrap", headers=ch)
+            self.assertEqual(boot.status_code, 200, boot.text)
+            self.assertEqual(greeting_count(boot.json()["chatMessages"]), 1)
+
+            # A real client message is never treated as a duplicate.
+            sent = self.client.post(
+                "/api/client/chat", headers=ch, json={"text": "Hi, I want to BUY GBP."}
+            )
+            self.assertEqual(sent.status_code, 200, sent.text)
+            msgs = sent.json()["messages"]
+            self.assertEqual(greeting_count(msgs), 1)
+            self.assertTrue(any(m["text"] == "Hi, I want to BUY GBP." for m in msgs))
+
     def test_lock_moves_client_out_of_active_and_unlock_restores_login(self):
         """Lock -> client cannot log in and shows as Locked. Unlock -> Active and can log in again."""
         with (

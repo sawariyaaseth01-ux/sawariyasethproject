@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "live.sstt.app",
+      "sha256_cert_fingerprints": [
+        "E6:65:4B:0E:F5:F2:47:38:F4:CB:CE:29:1F:0F:CD:BD:AD:D3:64:EF:ED:C4:CE:B2:1A:EF:44:BB:84:75:A4:5A"
+      ]
+    }
+  }
+]

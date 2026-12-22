@@ -451,7 +451,19 @@ export function MobileAppDownloadModal({ open, onClose, deferredPrompt, onClearP
   if (!open) return null;
   const appUrl = typeof window !== 'undefined' ? window.location.origin : '';
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-  const isIOS = /iPhone|iPad|iPod/i.test(ua);
+  const isIOS = /iPhone|iPad|iPod/i.test(ua) ||
+    // iPadOS 13+ reports itself as a Mac; the touch point count gives it away.
+    (/Macintosh/i.test(ua) && typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(ua);
+  // In-app browsers (WhatsApp, Instagram, Facebook, Telegram) cannot add to the
+  // home screen at all. Without this warning the user just thinks it is broken.
+  const isInAppBrowser = /FBAN|FBAV|Instagram|Line|WhatsApp|Telegram|wv\)/i.test(ua);
+  const isStandalone =
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator.standalone === true);
+  const APK_URL = '/SSTT.apk';
+  const APK_SIZE = '2.1 MB';
+  const APK_VERSION = '1.0.0';
 
   const handleNativeInstall = async () => {
     if (!deferredPrompt) {
@@ -477,93 +489,115 @@ export function MobileAppDownloadModal({ open, onClose, deferredPrompt, onClearP
     }
   };
 
-  const handleDownloadLauncher = () => {
-    const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <title>S$TT — Sanwariya Seth Trust Trade Mobile App</title>
-  <style>
-    body { margin:0; font-family: system-ui, sans-serif; background:#060E1A; color:#F8E39B; display:flex; align-items:center; justify-content:center; min-height:100vh; text-align:center; padding:24px; }
-    .card { max-width:360px; width:100%; background:#0B192C; border:1px solid #D4AF37; border-radius:20px; padding:24px; }
-    a.btn { display:inline-block; margin-top:16px; padding:12px 20px; border-radius:12px; background:linear-gradient(135deg,#F3D06B,#D4AF37); color:#060E1A; font-weight:800; text-decoration:none; }
-  </style>
-  <script>window.location.replace(${JSON.stringify(appUrl)});</script>
-</head>
-<body>
-  <div class="card">
-    <h2>S$TT Mobile App</h2>
-    <p style="color:#CBD5E1;font-size:13px;">Opening Sanwariya Seth Trust Trade Portal...</p>
-    <a class="btn" href="${appUrl}">Open S$TT App →</a>
-  </div>
-</body>
-</html>`;
-    const blob = new Blob([html], { type: 'text/html' });
-    const url = URL.createObjectURL(blob);
+  const handleDownloadApk = () => {
     const link = document.createElement('a');
-    link.href = url;
-    link.download = 'SSTT-Mobile-App.html';
+    link.href = APK_URL;
+    link.download = 'SSTT.apk';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast && showToast('⬇️ Downloaded S$TT Mobile App shortcut! Open it anytime or Add to Home Screen.', 'success');
+    showToast &&
+      showToast('\u2B07\uFE0F Downloading S$TT.apk — open it from your Downloads to install.', 'success');
   };
 
   return (
     <ModalShell open={open} onClose={onClose}>
-      <div className="space-y-4 text-xs">
+      <div className="space-y-3.5 text-xs">
         <div className="flex justify-between items-center border-b pb-2.5">
           <div>
-            <h3 className="font-bold text-navy-900 text-base">📱 Download Mobile Application</h3>
-            <p className="text-[11px] text-slate-500">Install S$TT App on Android or iOS for instant 1-tap access</p>
+            <h3 className="font-bold text-navy-900 text-base">📱 Get the S$TT App</h3>
+            <p className="text-[11px] text-slate-500">Install it on your Home Screen for one-tap access</p>
           </div>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-700 font-bold text-base">✕</button>
         </div>
 
-        <div className="p-3.5 rounded-2xl bg-navy-900 text-white border border-gold-500/40 space-y-2.5">
-          <div className="font-bold text-gold-300 text-sm">Install App Directly on Phone (Android &amp; iOS)</div>
-          <p className="text-slate-200 leading-relaxed">
-            Install the official <strong>S$TT App</strong> onto your phone Home Screen so you stay logged in and unlock safely with your 4-Digit PIN without re-entering the website URL.
-          </p>
-          <div className="flex flex-wrap gap-2 pt-1">
+        {isStandalone && (
+          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 font-semibold">
+            ✅ You are already running the installed S$TT App.
+          </div>
+        )}
+
+        {isInAppBrowser && (
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-400 text-amber-950 space-y-1">
+            <div className="font-bold">⚠️ Open this page in your browser first</div>
+            <p className="leading-relaxed">
+              You opened this link inside another app (WhatsApp, Telegram, Instagram). Those
+              cannot install apps. Tap the <strong>⋮</strong> or <strong>Share</strong> icon and choose{' '}
+              <strong>Open in {isIOS ? 'Safari' : 'Chrome'}</strong>, then try again.
+            </p>
+          </div>
+        )}
+
+        {!isStandalone && (
+          <div className="p-3.5 rounded-2xl bg-navy-900 text-white border border-gold-500/40 space-y-2.5">
+            <div className="font-bold text-gold-300 text-sm">Install on this device</div>
+            <p className="text-slate-200 leading-relaxed">
+              Stay signed in and unlock with your 4-Digit PIN, without typing the website address each time.
+            </p>
             <button
               type="button"
               onClick={handleNativeInstall}
-              className="flex-1 py-2.5 px-3 rounded-xl gold-gradient text-navy-950 font-extrabold shadow"
+              className="w-full py-2.5 px-3 rounded-xl gold-gradient text-navy-950 font-extrabold shadow"
             >
-              {deferredPrompt ? '📲 Install App Now →' : isIOS ? '🍎 iOS Install Steps' : '🤖 Android Install Steps'}
+              {deferredPrompt
+                ? '📲 Install App Now →'
+                : isIOS
+                ? '🍎 How to add on iPhone / iPad'
+                : '🤖 How to install'}
             </button>
+          </div>
+        )}
+
+        {isIOS ? (
+          <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 space-y-1.5">
+            <div className="font-bold text-sky-900">🍎 iPhone / iPad — 3 steps in Safari</div>
+            <ol className="list-decimal pl-4 space-y-1 text-sky-950">
+              <li>Make sure this page is open in <strong>Safari</strong>.</li>
+              <li>
+                Tap the <strong>Share</strong> icon <span className="font-mono">[↑]</span>{' '}
+                — bottom bar on iPhone, top-right on iPad.
+              </li>
+              <li>Scroll down, tap <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</li>
+            </ol>
+            <p className="text-[11px] text-sky-800 pt-1 border-t border-sky-200">
+              Apple does not allow websites to install apps automatically, so these steps must be
+              done by hand. There is no Android-style one-tap install on iPhone or iPad.
+            </p>
+          </div>
+        ) : (
+          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1">
+            <div className="font-bold text-emerald-900">🤖 Android / Computer (Chrome, Edge)</div>
+            <ol className="list-decimal pl-4 space-y-0.5 text-emerald-950">
+              <li>Tap <strong>Install App Now</strong> above.</li>
+              <li>Confirm <strong>Install</strong> in the pop-up.</li>
+              <li>Open <strong>S$TT</strong> from your Home Screen.</li>
+            </ol>
+            <p className="text-[11px] text-emerald-800">
+              No pop-up? Use the browser menu <strong>⋮</strong> → <strong>Install app</strong>.
+            </p>
+          </div>
+        )}
+
+        {!isIOS && (
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-300 space-y-2">
+            <div className="font-bold text-navy-900">📦 Android APK file (shareable)</div>
+            <p className="text-slate-700 leading-relaxed">
+              Prefer a file you can forward on WhatsApp or Telegram? Download the signed APK.
+              Android will ask you to allow installing from this source — that is normal for
+              apps not installed from the Play Store.
+            </p>
             <button
               type="button"
-              onClick={handleDownloadLauncher}
-              className="flex-1 py-2.5 px-3 rounded-xl bg-navy-800 hover:bg-navy-700 text-gold-300 border border-gold-500/40 font-bold"
+              onClick={handleDownloadApk}
+              className="w-full py-2.5 px-3 rounded-xl bg-navy-800 hover:bg-navy-700 text-gold-300 border border-gold-500/40 font-bold"
             >
-              ⬇️ Download App File
+              ⬇️ Download S$TT.apk — {APK_SIZE}
             </button>
+            <p className="text-[10px] text-slate-500 font-mono break-all">
+              v{APK_VERSION} • live.sstt.app • Android 7.0+
+            </p>
           </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1">
-            <div className="font-bold text-emerald-900">🤖 Android (Chrome)</div>
-            <ol className="list-decimal pl-4 space-y-0.5 text-emerald-950">
-              <li>Tap <strong>Install App Now</strong> above (or Chrome <strong>⋮</strong> menu).</li>
-              <li>Select <strong>Install app</strong> / <strong>Add to Home screen</strong>.</li>
-              <li>Open <strong>S$TT App</strong> directly from your home screen.</li>
-            </ol>
-          </div>
-          <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 space-y-1">
-            <div className="font-bold text-sky-900">🍎 iOS (iPhone / iPad Safari)</div>
-            <ol className="list-decimal pl-4 space-y-0.5 text-sky-950">
-              <li>Open this portal in <strong>Safari</strong>.</li>
-              <li>Tap the <strong>Share (⬆️)</strong> icon at the bottom.</li>
-              <li>Tap <strong>Add to Home Screen</strong> → <strong>Add</strong>.</li>
-            </ol>
-          </div>
-        </div>
+        )}
       </div>
     </ModalShell>
   );

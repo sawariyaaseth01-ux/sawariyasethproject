@@ -1168,25 +1168,58 @@ def submit_domestic_destination_token(dt_id: str, body: SevenFieldToken, client:
 
 # ---------------- CHATBOT ----------------
 
-@router.get("/chat")
-def get_client_chat(client: dict = Depends(get_current_client)):
-    sb = get_supabase()
-    rows = (
+GREETING_WORKING_HOURS = (
+    "Welcome to S$TT. Our representatives will soon be available to help you. Please raise your query."
+)
+GREETING_OFF_HOURS = (
+    "Our representatives are not available currently. Please contact during the working hours "
+    "(Monday to Saturday, 11:30 AM to 7:00 PM IST)."
+)
+
+
+def _fetch_chat_rows(sb, client_id: str) -> list:
+    return (
         sb.table("chat_messages")
         .select("*")
-        .eq("client_id", client["id"])
+        .eq("client_id", client_id)
         .order("created_at", desc=False)
         .execute()
         .data
         or []
     )
+
+
+def _drop_duplicate_greetings(sb, rows: list) -> list:
+    """Keep a single opening greeting and delete any extras.
+
+    The greeting is created on first read, and two readers can race: /bootstrap
+    calls this same function while the chat panel calls GET /chat directly, so
+    both can see an empty thread and both insert. Every reader collapses the
+    duplicates, and each picks the same survivor, so concurrent cleanups agree.
+    """
+    greetings = [
+        r for r in rows
+        if r.get("sender") == "bot" and (r.get("text") or "") in (GREETING_WORKING_HOURS, GREETING_OFF_HOURS)
+    ]
+    if len(greetings) < 2:
+        return rows
+    greetings.sort(key=lambda r: (str(r.get("created_at") or ""), str(r.get("id") or "")))
+    extra_ids = {str(r.get("id")) for r in greetings[1:]}
+    for dup_id in extra_ids:
+        try:
+            sb.table("chat_messages").delete().eq("id", dup_id).execute()
+        except Exception:
+            pass
+    return [r for r in rows if str(r.get("id")) not in extra_ids]
+
+
+@router.get("/chat")
+def get_client_chat(client: dict = Depends(get_current_client)):
+    sb = get_supabase()
+    rows = _fetch_chat_rows(sb, client["id"])
     if not rows:
         status_info = get_platform_status_dict()
-        greeting = (
-            "Welcome to S$TT. Our representatives will soon be available to help you. Please raise your query."
-            if status_info["isWorkingHours"]
-            else "Our representatives are not available currently. Please contact during the working hours (Monday to Saturday, 11:30 AM to 7:00 PM IST)."
-        )
+        greeting = GREETING_WORKING_HOURS if status_info["isWorkingHours"] else GREETING_OFF_HOURS
         msg = {
             "id": f"MSG-{uuid.uuid4().hex[:8].upper()}",
             "client_id": client["id"],
@@ -1197,8 +1230,12 @@ def get_client_chat(client: dict = Depends(get_current_client)):
             "timestamp_label": format_ist_short_time(),
             "unread_by_admin": False,
         }
-        inserted = sb.table("chat_messages").insert(msg).execute().data[0]
-        rows = [inserted]
+        sb.table("chat_messages").insert(msg).execute()
+        # Re-read rather than trusting the local insert: a concurrent reader may
+        # have inserted its own greeting in the meantime.
+        rows = _fetch_chat_rows(sb, client["id"])
+
+    rows = _drop_duplicate_greetings(sb, rows)
 
     return {
         "messages": [

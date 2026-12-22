@@ -88,14 +88,56 @@ export default function App() {
   const [appDownloadOpen, setAppDownloadOpen] = useState(false);
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
 
+  const [appInstalled, setAppInstalled] = useState(false);
+
   useEffect(() => {
     const handleBeforeInstall = (e) => {
       e.preventDefault();
       setDeferredInstallPrompt(e);
     };
+    const handleInstalled = () => {
+      setDeferredInstallPrompt(null);
+      setAppInstalled(true);
+    };
+    // Already launched from the home screen / as a desktop app.
+    const launchedStandalone =
+      window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator.standalone === true;
+    if (launchedStandalone) setAppInstalled(true);
+
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
-    return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+    window.addEventListener('appinstalled', handleInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+      window.removeEventListener('appinstalled', handleInstalled);
+    };
   }, []);
+
+  // One tap on "Download Mobile Application" installs where the browser allows
+  // it, and only falls back to the instructions modal where it does not
+  // (iOS, in-app browsers, already installed).
+  const handleInstallApp = useCallback(async () => {
+    if (appInstalled) {
+      setAppDownloadOpen(true);
+      return;
+    }
+    if (!deferredInstallPrompt) {
+      setAppDownloadOpen(true);
+      return;
+    }
+    try {
+      await deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice;
+      setDeferredInstallPrompt(null);
+      if (choice?.outcome === 'accepted') {
+        showToast('✅ S$TT App installed! Open it from your Home Screen.', 'success');
+      } else {
+        // Dismissed: show the modal so they still have the APK and manual steps.
+        setAppDownloadOpen(true);
+      }
+    } catch {
+      setAppDownloadOpen(true);
+    }
+  }, [appInstalled, deferredInstallPrompt]);
 
   const showToast = useCallback((message, type = 'info') => {
     const id = Date.now() + Math.random();
@@ -369,8 +411,14 @@ export default function App() {
           await refreshData('admin');
           setRole('admin');
         }
-      } catch {
-        clearAuthSession();
+      } catch (err) {
+        // Only a token the server actually rejected may end the session. A
+        // network failure or a backend still waking up must NOT clear it: the
+        // client would then have to type their username and password again,
+        // and they should only ever do that after logging out themselves.
+        if (err?.status === 401 || err?.status === 403) {
+          clearAuthSession();
+        }
       } finally {
         setBooting(false);
       }
@@ -627,7 +675,7 @@ export default function App() {
           }
           onCompleteFirstSetup={handleCompleteFirstSetup}
           onLogout={handleLogout}
-          onOpenAppDownload={() => setAppDownloadOpen(true)}
+          onOpenAppDownload={handleInstallApp}
           showToast={showToast}
         />
       ) : role === 'client' && clientUser ? (
@@ -683,7 +731,7 @@ export default function App() {
             api.clientPinLock(isMobileViewport ? 'Mobile App' : 'Web Portal', 'Manual Lock').catch(() => {});
             showToast('🔒 Screen Locked — Enter 4-Digit PIN to unlock.', 'info');
           }}
-          onOpenAppDownload={() => setAppDownloadOpen(true)}
+          onOpenAppDownload={handleInstallApp}
           onToggleStar={async (productId) => {
             const isStarred = starredProductIds.includes(productId);
             await wrapAction(
