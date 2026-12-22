@@ -140,6 +140,11 @@ class TestSSTWBackend(unittest.TestCase):
         }
         self.fake_sb = FakeSupabase(self.store)
         self.client = TestClient(app)
+        # _ACTIVE_CLIENTS is module-level state that survives between tests;
+        # clear it so one test's logins cannot inflate another's live count.
+        from app.utils import _ACTIVE_CLIENTS, _ACTIVE_CLIENTS_LOCK
+        with _ACTIVE_CLIENTS_LOCK:
+            _ACTIVE_CLIENTS.clear()
 
     def test_health(self):
         res = self.client.get("/api/health")
@@ -221,7 +226,7 @@ class TestSSTWBackend(unittest.TestCase):
             res_lock = self.client.post("/api/auth/client/pin-lock", headers=re_headers, json={"source": "Web Portal", "reason": "1 Hr Inactivity"})
             self.assertEqual(res_lock.status_code, 200)
 
-    def test_admin_create_client_rejects_duplicate_and_invalid_pin(self):
+    def test_admin_create_client_validates_pin_format_and_allows_shared_starter_pin(self):
         with (
             patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
             patch("app.auth.get_supabase", return_value=self.fake_sb),
@@ -243,7 +248,9 @@ class TestSSTWBackend(unittest.TestCase):
             )
             self.assertEqual(bad_res.status_code, 422)
 
-            # Duplicate PIN already belonging to CL-101 ('2580') -> 409 with clear message
+            # A PIN already held by CL-101 is accepted: CL-101 has not completed
+            # first-time setup, so '2580' is only a starter PIN. Admins must be
+            # able to reuse one default PIN for every new client.
             dup_res = self.client.post(
                 "/api/admin/clients",
                 headers=headers,
@@ -254,8 +261,7 @@ class TestSSTWBackend(unittest.TestCase):
                     "group_name": "Mewar Royal Bullion",
                 },
             )
-            self.assertEqual(dup_res.status_code, 409)
-            self.assertIn("already existing", dup_res.json()["detail"].lower())
+            self.assertEqual(dup_res.status_code, 200, dup_res.text)
 
             # Unique 4-digit PIN accepted -> 200
             ok_res = self.client.post(
@@ -712,6 +718,118 @@ class TestSSTWBackend(unittest.TestCase):
             # Turning Offline back off restores live status
             on_again = self.client.post("/api/admin/platform/go-offline", headers=ah)
             self.assertFalse(on_again.json()["systemOffline"])
+
+    def test_default_starter_pin_can_be_reused_across_new_clients(self):
+        """Admin may hand the same starter PIN (e.g. 1234) to every new client.
+
+        A starter PIN belongs to a client who has not completed first-time setup
+        and can never resolve a PIN-only login, so it does not have to be unique.
+        A PIN an activated client chose for themselves still must be.
+        """
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+        ):
+            adm_tok = self.client.post(
+                "/api/auth/admin/login",
+                json={"username": "admin", "password": "Admin@123"},
+            ).json()["access_token"]
+            ah = {"Authorization": f"Bearer {adm_tok}"}
+
+            def make(username, pin="1234"):
+                return self.client.post(
+                    "/api/admin/clients",
+                    headers=ah,
+                    json={"username": username, "password": "Welcome@123", "pin": pin},
+                )
+
+            # The same default PIN works for several new clients in a row.
+            first = make("Govind Narayan")
+            self.assertEqual(first.status_code, 200, first.text)
+            second = make("Kailash Vyas")
+            self.assertEqual(second.status_code, 200, second.text)
+            third = make("Suresh Jain")
+            self.assertEqual(third.status_code, 200, third.text)
+
+            # It also matches the PIN the seeded pending client already holds.
+            self.assertEqual(make("Deepak Soni", pin="2580").status_code, 200)
+
+            # None of them can log in by PIN alone yet.
+            early = self.client.post("/api/auth/client/pin-login", json={"pin": "1234"})
+            self.assertEqual(early.status_code, 403)
+
+            # One client completes first-time setup and picks 4321 as their own PIN.
+            login = self.client.post(
+                "/api/auth/client/login",
+                json={"username": "Govind Narayan", "password": "Welcome@123", "pin": "1234"},
+            )
+            self.assertEqual(login.status_code, 200, login.text)
+            ch = {"Authorization": f"Bearer {login.json()['access_token']}"}
+            setup = self.client.post(
+                "/api/auth/client/complete-first-setup",
+                headers=ch,
+                json={
+                    "old_password": "Welcome@123",
+                    "new_password": "Govind@2026",
+                    "old_pin": "1234",
+                    "new_pin": "4321",
+                },
+            )
+            self.assertEqual(setup.status_code, 200, setup.text)
+
+            # Even an activated client's PIN is accepted as a STARTER PIN, because a
+            # starter PIN is never what a PIN-only login resolves to.
+            taken = make("Ratan Lal", pin="4321")
+            self.assertEqual(taken.status_code, 200, taken.text)
+
+            # 1234 is still free for the next new client.
+            self.assertEqual(make("Mohan Das").status_code, 200)
+
+            # But a client activating their OWN PIN cannot take 4321.
+            l2 = self.client.post(
+                "/api/auth/client/login",
+                json={"username": "Kailash Vyas", "password": "Welcome@123", "pin": "1234"},
+            )
+            self.assertEqual(l2.status_code, 200, l2.text)
+            ch2 = {"Authorization": f"Bearer {l2.json()['access_token']}"}
+            clash_setup = self.client.post(
+                "/api/auth/client/complete-first-setup",
+                headers=ch2,
+                json={
+                    "old_password": "Welcome@123",
+                    "new_password": "Kailash@2026",
+                    "old_pin": "1234",
+                    "new_pin": "4321",
+                },
+            )
+            self.assertEqual(clash_setup.status_code, 409, clash_setup.text)
+            self.assertIn("activated client", clash_setup.json()["detail"])
+
+            # PIN-only login with 4321 resolves to the activated client, and the
+            # clients still sharing 1234 do not shadow it.
+            pin_login = self.client.post("/api/auth/client/pin-login", json={"pin": "4321"})
+            self.assertEqual(pin_login.status_code, 200, pin_login.text)
+            self.assertEqual(pin_login.json()["client"]["username"], "Govind Narayan")
+
+            # Admin may still reset a pending client's starter PIN to the shared default.
+            code = second.json()["client"]["id"]
+            reset = self.client.post(
+                f"/api/admin/clients/{code}/reset-pin", headers=ah, json={"pin": "1234"}
+            )
+            self.assertEqual(reset.status_code, 200, reset.text)
+
+            # Resetting a pending client onto an activated client's PIN is allowed
+            # (it is still only a starter PIN), and it does not steal the PIN-only
+            # login away from the activated client who owns it.
+            clash = self.client.post(
+                f"/api/admin/clients/{code}/reset-pin", headers=ah, json={"pin": "4321"}
+            )
+            self.assertEqual(clash.status_code, 200, clash.text)
+            still_govind = self.client.post("/api/auth/client/pin-login", json={"pin": "4321"})
+            self.assertEqual(still_govind.status_code, 200, still_govind.text)
+            self.assertEqual(still_govind.json()["client"]["username"], "Govind Narayan")
 
     def test_sell_payout_city_cash_and_bank_upi_options(self):
         """Two separate payout boxes on the SELL screen: city cash, or bank account / UPI."""

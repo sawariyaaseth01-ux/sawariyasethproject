@@ -1282,7 +1282,10 @@ def create_client(body: ClientCreateRequest):
     existing = sb.table("clients").select("id").ilike("username", body.username.strip()).limit(1).execute().data
     if existing:
         raise HTTPException(status_code=409, detail="Username already exists.")
-    ensure_pin_unique(sb, body.pin.strip())
+    # No PIN uniqueness check here on purpose: this is a starter PIN for a client
+    # who has not completed first-time setup, and such a PIN can never resolve a
+    # PIN-only login. Admins can therefore reuse one default PIN for every new
+    # client. Uniqueness is enforced later, when the client picks their own PIN.
 
     code = _next_code(sb, "clients", "code", "CL-", 101)
     grp_id = None
@@ -1396,10 +1399,12 @@ def admin_change_client_password(client_code: str, body: AdminClientPasswordRequ
 @router.post("/clients/{client_code}/reset-pin")
 def admin_reset_client_pin(client_code: str, body: AdminClientPinRequest):
     sb = get_supabase()
-    target = sb.table("clients").select("id").eq("code", client_code).limit(1).execute().data
+    target = sb.table("clients").select("id,first_login_completed").eq("code", client_code).limit(1).execute().data
     if not target:
         raise HTTPException(status_code=404, detail="Client not found.")
-    ensure_pin_unique(sb, body.pin.strip(), exclude_client_id=target[0]["id"])
+    # Same rule as creation: only an activated client's PIN has to be unique.
+    if bool(target[0].get("first_login_completed", False)):
+        ensure_pin_unique(sb, body.pin.strip(), exclude_client_id=target[0]["id"])
     res = sb.table("clients").update({
         "pin_hash": hash_secret(body.pin.strip()),
         "failed_pin_attempts": 0,

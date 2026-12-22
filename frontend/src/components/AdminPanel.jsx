@@ -122,6 +122,7 @@ export function AdminPanel({
   const [ncUsername, setNcUsername] = useState('');
   const [ncPassword, setNcPassword] = useState('Welcome@123');
   const [ncConfirm, setNcConfirm] = useState('Welcome@123');
+  const [ncShowPass, setNcShowPass] = useState(false);
   const [ncPin, setNcPin] = useState('');
   const [ncEmail, setNcEmail] = useState('');
   const [ncPhone, setNcPhone] = useState('');
@@ -3779,21 +3780,52 @@ export function AdminPanel({
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block font-semibold mb-1">Password</label>
-                    <input
-                      type="password"
-                      value={ncPassword}
-                      onChange={(e) => setNcPassword(e.target.value)}
-                      className="w-full px-3 py-2 border rounded-xl"
-                    />
+                    <div className="relative">
+                      <input
+                        type={ncShowPass ? 'text' : 'password'}
+                        value={ncPassword}
+                        onChange={(e) => setNcPassword(e.target.value)}
+                        className="w-full pl-3 pr-10 py-2 border rounded-xl"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setNcShowPass((v) => !v)}
+                        title={ncShowPass ? 'Hide password' : 'Show password'}
+                        aria-label={ncShowPass ? 'Hide password' : 'Show password'}
+                        className="absolute inset-y-0 right-0 px-3 flex items-center text-base leading-none"
+                      >
+                        {ncShowPass ? '\uD83D\uDE48' : '\uD83D\uDC41\uFE0F'}
+                      </button>
+                    </div>
                   </div>
                   <div>
                     <label className="block font-semibold mb-1">Confirm Password</label>
-                    <input
-                      type="password"
-                      value={ncConfirm}
-                      onChange={(e) => setNcConfirm(e.target.value)}
-                      className="w-full px-3 py-2 border rounded-xl"
-                    />
+                    <div className="relative">
+                      <input
+                        type={ncShowPass ? 'text' : 'password'}
+                        value={ncConfirm}
+                        onChange={(e) => setNcConfirm(e.target.value)}
+                        className={`w-full pl-3 pr-10 py-2 border rounded-xl ${
+                          ncConfirm && ncPassword !== ncConfirm
+                            ? 'border-red-500 bg-red-50'
+                            : ncConfirm && ncPassword === ncConfirm
+                            ? 'border-emerald-500 bg-emerald-50'
+                            : ''
+                        }`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setNcShowPass((v) => !v)}
+                        title={ncShowPass ? 'Hide password' : 'Show password'}
+                        aria-label={ncShowPass ? 'Hide password' : 'Show password'}
+                        className="absolute inset-y-0 right-0 px-3 flex items-center text-base leading-none"
+                      >
+                        {ncShowPass ? '\uD83D\uDE48' : '\uD83D\uDC41\uFE0F'}
+                      </button>
+                    </div>
+                    {ncConfirm && ncPassword !== ncConfirm && (
+                      <p className="mt-1 text-[11px] font-semibold text-red-600">Passwords do not match.</p>
+                    )}
                   </div>
                 </div>
                 <div>
@@ -3880,6 +3912,9 @@ export function AdminPanel({
                     });
                     if (ok) {
                       setNcUsername('');
+                      setNcPassword('Welcome@123');
+                      setNcConfirm('Welcome@123');
+                      setNcShowPass(false);
                       setNcPin('');
                       setNcEmail('');
                       setNcPhone('');

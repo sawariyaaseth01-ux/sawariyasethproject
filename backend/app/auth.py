@@ -26,23 +26,45 @@ def verify_secret(plain: str, hashed: str) -> bool:
 
 
 def ensure_pin_unique(sb, pin: str, exclude_client_id: Optional[str] = None) -> None:
-    rows = sb.table("clients").select("id,pin_hash").execute().data or []
+    """Reject a PIN that an ACTIVATED client is already using.
+
+    Only clients who have completed first-time setup are considered. The initial
+    PIN an admin hands out is never able to resolve a PIN-only login (see
+    ``find_client_by_pin`` and the guard in ``/client/pin-login``), so the same
+    starter PIN may be given to any number of pending clients without ambiguity.
+    """
+    rows = sb.table("clients").select("id,pin_hash,first_login_completed").execute().data or []
     for row in rows:
         if exclude_client_id and row.get("id") == exclude_client_id:
+            continue
+        if not bool(row.get("first_login_completed", False)):
             continue
         if verify_secret(pin, row.get("pin_hash") or ""):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="This 4-digit PIN is already existing. Please choose a different PIN.",
+                detail="This 4-digit PIN is already in use by an activated client. Please choose a different PIN.",
             )
 
 
 def find_client_by_pin(sb, pin: str) -> Optional[dict]:
+    """Resolve a PIN-only login.
+
+    An activated client always wins. A client still on their starter PIN is only
+    returned when nothing else matches, so that ``/client/pin-login`` can still
+    answer with the "use First-Time Login" message instead of "Invalid PIN".
+    Without this ordering, a shared starter PIN would shadow the activated
+    client who legitimately owns that PIN.
+    """
     rows = sb.table("clients").select("*").execute().data or []
+    pending_match = None
     for row in rows:
-        if verify_secret(pin, row.get("pin_hash") or ""):
+        if not verify_secret(pin, row.get("pin_hash") or ""):
+            continue
+        if bool(row.get("first_login_completed", False)):
             return row
-    return None
+        if pending_match is None:
+            pending_match = row
+    return pending_match
 
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
