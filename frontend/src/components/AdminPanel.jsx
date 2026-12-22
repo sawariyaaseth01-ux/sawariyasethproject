@@ -218,17 +218,19 @@ export function AdminPanel({
   };
 
   /**
-   * Upload a delivery screenshot, check it, then send it as a separate step.
+   * The image block on its own: Upload Token Image first, and only once an
+   * image exists do View, Edit and Save appear.
    *
    * The file picker used to complete the order the instant a file was chosen,
-   * so a wrong image could not be caught. Now the image is staged with View,
-   * Edit and Save, and sending is its own action below the block.
+   * so a wrong image could not be caught. The image is staged here and sent
+   * by a separate action, which may sit right below (renderDeliveryUpload) or
+   * at the foot of the order (renderSendCompleteButton).
    */
-  const renderDeliveryUpload = ({ key, label, sendLabel, onSend }) => {
+  const renderTokenImageBlock = ({ key, label }) => {
     const staged = stagedDelivery[key];
     const isSending = sendingDeliveryKey === key;
     return (
-      <div className="w-full space-y-2">
+      <div className="w-full">
         <div className="p-2.5 rounded-xl bg-white border border-dashed border-navy-400 space-y-2">
           <label className="px-3.5 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold text-xs shadow cursor-pointer inline-flex items-center gap-1">
             <span>{staged ? '🔄 Replace Token Image' : '📤 Upload Token Image'}</span>
@@ -303,8 +305,20 @@ export function AdminPanel({
             </>
           )}
         </div>
+      </div>
+    );
+  };
 
-        {/* Outside the upload block: one action that sends and moves the order. */}
+  /**
+   * The send action on its own, for the foot of an order. It sends the image
+   * already staged in the block above under the same key, so the admin is not
+   * asked to pick the file a second time.
+   */
+  const renderSendCompleteButton = ({ key, sendLabel, waitingLabel, onSend }) => {
+    const staged = stagedDelivery[key];
+    const isSending = sendingDeliveryKey === key;
+    return (
+      <div className="w-full space-y-1">
         <button
           type="button"
           disabled={!staged || isSending}
@@ -324,9 +338,20 @@ export function AdminPanel({
         >
           {isSending ? '⏳ Sending to Client...' : sendLabel}
         </button>
+        {!staged && waitingLabel && (
+          <div className="text-[10px] text-slate-500 text-center leading-snug">{waitingLabel}</div>
+        )}
       </div>
     );
   };
+
+  /** Block and send action together, for places that want them adjacent. */
+  const renderDeliveryUpload = ({ key, label, sendLabel, onSend }) => (
+    <div className="w-full space-y-2">
+      {renderTokenImageBlock({ key, label })}
+      {renderSendCompleteButton({ key, sendLabel, onSend })}
+    </div>
+  );
 
   const getAdminOrderLocation = (item) => {
     if (!item) return 'Head Office Counter';
@@ -709,6 +734,9 @@ export function AdminPanel({
     photoLabel,
     onUpdateDestToken,
     onAutoCompleted,
+    // The image staged here is sent by the action at the foot of the order,
+    // so both sides have to agree on one key.
+    imageKey,
   }) => {
     const dest = item.destinationToken;
     const draft = destTokenUpdateDrafts[draftKey] || {};
@@ -801,6 +829,15 @@ export function AdminPanel({
               >
                 📲 Send Token to WhatsApp
               </button>
+              {/* Correcting the client's token is kept, but named plainly: the
+                  View / Edit / Save trio below belongs to the token image. */}
+              <button
+                type="button"
+                onClick={openDestEdit}
+                className="flex-1 min-w-[150px] py-1.5 px-3 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 font-bold text-[11px]"
+              >
+                ✏️ Edit Token Fields
+              </button>
             </div>
           </div>
         ) : (
@@ -848,63 +885,56 @@ export function AdminPanel({
               placeholder="7. Remark"
               className="w-full px-2.5 py-1.5 border rounded-lg bg-slate-50 text-xs"
             />
+            <div className="grid grid-cols-2 gap-1.5 pt-1">
+              <button
+                type="button"
+                onClick={openDestEdit}
+                className="py-1.5 px-2 rounded-lg bg-white hover:bg-slate-100 text-navy-900 border border-slate-300 font-bold text-[11px]"
+              >
+                ✖ Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveDestUpdate}
+                className="py-1.5 px-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white border border-blue-700 font-bold text-[11px]"
+              >
+                💾 Save Token Fields
+              </button>
+            </div>
           </div>
         )}
 
-        {/* Token images are uploaded once, at the bottom "Move to Completed" step. */}
+        {/* An image already sent to the client stays reachable here. */}
         {item.adminReceivedTokenPhotoName && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-mono text-emerald-800 font-bold text-[11px] truncate">
               ✔ {item.adminReceivedTokenPhotoName}
             </span>
-          </div>
-        )}
-
-        {/* 3 Options: View, Edit, Save — and right below Save: Send to Client */}
-        <div className="p-2.5 rounded-xl bg-white border border-slate-200 space-y-2">
-          <div className="grid grid-cols-3 gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                if (item.adminReceivedTokenPhotoUrl) {
+            {item.adminReceivedTokenPhotoUrl && (
+              <button
+                type="button"
+                onClick={() =>
                   onOpenPhotoModal({
                     title: photoLabel,
                     subtitle: 'Uploaded Token Image',
                     location: getAdminOrderLocation(item),
                     fileName: item.adminReceivedTokenPhotoName || 'token_image.png',
                     previewUrl: item.adminReceivedTokenPhotoUrl,
-                  });
-                } else {
-                  onOpenTokenModal({ title: tokenTitle, token: activeToken });
+                  })
                 }
-              }}
-              className="py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-navy-900 border border-slate-300 font-bold text-[11px]"
-            >
-              👁️ View
-            </button>
-            <button
-              type="button"
-              onClick={openDestEdit}
-              className="py-1.5 px-2 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 font-bold text-[11px]"
-            >
-              ✏️ {draft.editing ? 'Done Edit' : 'Edit'}
-            </button>
-            <button
-              type="button"
-              onClick={handleSaveDestUpdate}
-              className={`py-1.5 px-2 rounded-lg font-bold text-[11px] border ${
-                draft.saved
-                  ? 'bg-emerald-600 text-white border-emerald-700'
-                  : 'bg-blue-600 hover:bg-blue-700 text-white border-blue-700'
-              }`}
-            >
-              {draft.saved ? '✔ Saved' : '💾 Save'}
-            </button>
+                className="px-2.5 py-1 rounded-lg bg-navy-900 text-gold-300 font-bold text-[11px]"
+              >
+                🔍 View
+              </button>
+            )}
           </div>
-          {/* The separate "Send to Client" button was removed: Save above now
-              persists the change, and the action at the bottom of the order
-              sends the token image to the client and moves it to Completed. */}
-        </div>
+        )}
+
+        {/* Directly beneath the token card: Upload Token Image first, with
+            View / Edit / Save appearing only once an image exists. The
+            separate "Send to Client" control here is gone -- the action at the
+            foot of the order sends this image and closes the transaction. */}
+        {imageKey && renderTokenImageBlock({ key: imageKey, label: photoLabel })}
       </div>
     );
   };
@@ -1467,6 +1497,7 @@ export function AdminPanel({
                     tokenTitle: `Client Receiving Token (${item.id})`,
                     tokenLabel: `${destLabel} Token`,
                     photoLabel: `Admin Token Photo (${item.id})`,
+                    imageKey: `aed-complete-${item.id}`,
                     onUpdateDestToken: isBuy ? onUpdateBuyDestToken : onUpdateSellDestToken,
                     onAutoCompleted: (newStatus) => {
                       if (newStatus === 'Completed Sale') setAedSaleFilter('Completed Sale');
@@ -1514,12 +1545,17 @@ export function AdminPanel({
                     🔒 Waiting for the client to confirm their bank account before the receipt can be uploaded.
                   </div>
                 ) : !isCompleted ? (
-                  renderDeliveryUpload({
+                  // The upload block normally sits beneath the token card, so
+                  // here only the send action is needed. A bank payout has no
+                  // receiving token, and so no block above it -- there the
+                  // receipt is uploaded and sent in one place, as before.
+                  (isBankPayout || !item.destinationToken ? renderDeliveryUpload : renderSendCompleteButton)({
                     key: `aed-complete-${item.id}`,
                     label: isBankPayout
                       ? `Bank Payment Receipt (${item.id})`
                       : `Completed Token Proof (${item.id})`,
                     sendLabel: '📤 SEND TO CLIENT AND MOVE TO COMPLETED SECTION',
+                    waitingLabel: 'Upload the token image beneath the token card above first.',
                     onSend: async (file) => {
                       const res = isBuy
                         ? await onCompleteBuyOrder(item.id, file)
@@ -3328,6 +3364,7 @@ export function AdminPanel({
                                   tokenTitle: `${item.toCity} Receiver Token (${item.id})`,
                                   tokenLabel: `${item.toCity} Receiver Token`,
                                   photoLabel: `Uploaded Token Image (${item.id})`,
+                                  imageKey: `dt-complete-${item.id}`,
                                   onUpdateDestToken: onUpdateDomesticDestToken,
                                 })
                               ) : (
@@ -3354,19 +3391,27 @@ export function AdminPanel({
                           {item.paymentReceiptUploaded && item.paymentConfirmedByAdmin && (
                             <div className="flex flex-wrap items-center gap-2 pt-1">
                               {item.status !== 'Completed' ? (
-                                <label className="px-3.5 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold cursor-pointer inline-flex items-center gap-1 shadow">
-                                  <span>📤 Upload Delivery Screenshot &amp; Complete</span>
-                                  <input
-                                    type="file"
-                                    accept="image/*"
-                                    onChange={(e) =>
-                                      stageAdminImage(`Delivery Screenshot (${item.id})`, e, (f) =>
-                                        onCompleteDomesticTransfer(item.id, f)
-                                      )
+                                // The token image is uploaded beneath the
+                                // receiver token card above; this only sends
+                                // it. Without a receiver token there is no
+                                // block above, so upload and send sit here.
+                                (item.destinationToken ? renderSendCompleteButton : renderDeliveryUpload)({
+                                  key: `dt-complete-${item.id}`,
+                                  label: `Uploaded Token Image (${item.id})`,
+                                  sendLabel: '📤 SEND TOKEN IMAGE TO CLIENT AND MAKE THIS TRANSACTION COMPLETE',
+                                  waitingLabel:
+                                    'Upload the token image beneath the receiver token card above first.',
+                                  onSend: async (file) => {
+                                    const res = await onCompleteDomesticTransfer(item.id, file);
+                                    if (res) {
+                                      // 4.5: close the open transfer and go
+                                      // back to the admin home screen.
+                                      resetSelectedRowViews();
+                                      setActiveModule('home');
                                     }
-                                    className="hidden"
-                                  />
-                                </label>
+                                    return res;
+                                  },
+                                })
                               ) : (
                                 <div className="flex flex-wrap items-center gap-2">
                                   <span className="text-emerald-700 font-bold">

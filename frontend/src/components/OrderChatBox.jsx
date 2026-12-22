@@ -17,6 +17,12 @@ export function OrderChatBox({
   // Shown briefly after a send lands. Without it the button looked unchanged,
   // so clients tapped again and the same message went four or five times.
   const [justSent, setJustSent] = useState(false);
+  // "Sending..." then "Sent to Admin" / "Sent to Client": the send button
+  // already names the recipient, so the confirmation reuses that wording
+  // rather than a bare "Sent" that leaves the client guessing.
+  const sentLabel = /\bSend\b/i.test(buttonLabel)
+    ? `✅ ${buttonLabel.replace(/\bSend\b/i, 'Sent')}`
+    : '✅ Sent';
   const sentTimer = useRef(null);
   const mounted = useRef(true);
 
@@ -130,7 +136,7 @@ export function OrderChatBox({
                 onClick={handleSend}
                 className="px-3 py-1.5 rounded-lg bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap"
               >
-                {sending ? '⏳ Sending...' : justSent ? '✅ Sent' : buttonLabel}
+                {sending ? '⏳ Sending...' : justSent ? sentLabel : buttonLabel}
               </button>
             </div>
           )}

@@ -115,6 +115,11 @@ class FakeSupabase:
 
 class TestSSTWBackend(unittest.TestCase):
     def setUp(self):
+        # These helpers keep in-process fallbacks for the life of the process.
+        # Left alone, one test's domestic-transfer chat shows up in the next
+        # test that reuses the same transfer id.
+        from app.utils import reset_in_process_fallbacks
+        reset_in_process_fallbacks()
         self.store = {
             "admins": [
                 {
@@ -1636,6 +1641,104 @@ class TestSSTWBackend(unittest.TestCase):
             self.assertEqual(moved.status_code, 200)
             self.assertEqual(moved.json()["order"]["city"], "Delhi")
             self.assertEqual(moved.json()["order"]["charges"], "0")
+
+    def test_domestic_transfer_runs_through_to_completed(self):
+        """Sec 4.3 / 4.4 / 4.6: the fields the transfer screen reads.
+
+        The client's inline "Payment Confirmed by Admin" line, the View under
+        their own token, and the plain "Transaction Completed by the Admin"
+        all read from the transfer record, so the walk has to end with the
+        confirmation flag set, the admin's image stored and status Completed.
+        """
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from app.utils import ttl_invalidate
+        ttl_invalidate()
+
+        self.store["platform_settings"] = [
+            {
+                "id": 1,
+                "working_hours_start": "00:00",
+                "working_hours_end": "23:59",
+                "working_days": [0, 1, 2, 3, 4, 5, 6],
+                "admin_after_hours_override": True,
+                "supported_indian_cities": ["Jaipur", "Delhi"],
+            }
+        ]
+        self.store["clients"][0]["first_login_completed"] = True
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.now_ist", return_value=datetime(2026, 12, 21, 14, 0, tzinfo=ZoneInfo("Asia/Kolkata"))),
+        ):
+            cli = self.client.post("/api/auth/client/pin-login", json={"pin": "2580"}).json()
+            ch = {"Authorization": f"Bearer {cli['access_token']}"}
+            adm_tok = self.client.post(
+                "/api/auth/admin/login",
+                json={"username": "admin", "password": "Admin@123"},
+            ).json()["access_token"]
+            ah = {"Authorization": f"Bearer {adm_tok}"}
+
+            dt = self.client.post(
+                "/api/client/domestic-transfers",
+                headers=ch,
+                json={"from_city": "Jaipur", "to_city": "Delhi", "amount_inr": 50000},
+            ).json()["transfer"]
+            did = dt["id"]
+            self.assertFalse(dt["paymentConfirmedByAdmin"])
+
+            self.client.post(f"/api/admin/domestic-transfers/{did}/reply", headers=ah, json={"charges": "500"})
+            self.client.post(f"/api/client/domestic-transfers/{did}/agree", headers=ch)
+            self.client.post(
+                f"/api/admin/domestic-transfers/{did}/issue-token",
+                headers=ah,
+                json={"denomination": "500", "serial": "JP-1", "name": "Payer",
+                      "mobile": "9999999999", "city": "Jaipur", "amount": "50000", "remark": "pay here"},
+            )
+
+            # The client pays and uploads the Jaipur token image.
+            paid = self.client.post(
+                f"/api/client/domestic-transfers/{did}/receipt",
+                headers=ch,
+                files={"file": ("paid_jaipur.png", b"PAIDDATA", "image/png")},
+            )
+            self.assertEqual(paid.status_code, 200)
+            self.assertTrue(paid.json()["transfer"]["paymentReceiptUploaded"])
+
+            # 4.3: confirming payment is what lights up the inline banner.
+            confirmed = self.client.post(f"/api/admin/domestic-transfers/{did}/confirm-receipt", headers=ah)
+            self.assertEqual(confirmed.status_code, 200)
+            self.assertTrue(confirmed.json()["transfer"]["paymentConfirmedByAdmin"])
+
+            # The client submits the Delhi receiver token.
+            dest = self.client.post(
+                f"/api/client/domestic-transfers/{did}/destination-token",
+                headers=ch,
+                json={"denomination": "500", "serial": "DL-9", "name": "Receiver",
+                      "mobile": "8888888888", "city": "Delhi", "amount": "50000", "remark": "collect"},
+            )
+            self.assertEqual(dest.status_code, 200)
+            self.assertEqual(dest.json()["transfer"]["destinationToken"]["serial"], "DL-9")
+
+            # 4.4 / 4.5: one send finishes the transfer.
+            done = self.client.post(
+                f"/api/admin/domestic-transfers/{did}/complete",
+                headers=ah,
+                files={"file": ("delhi_token.png", b"TOKENIMG", "image/png")},
+            )
+            self.assertEqual(done.status_code, 200)
+            final = done.json()["transfer"]
+            self.assertEqual(final["status"], "Completed")
+            self.assertTrue(final["deliveryScreenshotUploaded"])
+            self.assertTrue(final["deliveryScreenshotFileName"])
+            # 4.6 reads these to open the image under the client's own token.
+            self.assertTrue(final["paymentConfirmedByAdmin"])
+            self.assertIsNotNone(final["destinationToken"])
 
 
 if __name__ == "__main__":

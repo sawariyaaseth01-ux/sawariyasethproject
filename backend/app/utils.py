@@ -30,6 +30,42 @@ def ttl_set(key: str, value: object, ttl_seconds: float) -> None:
         _TTL_CACHE[key] = (pytime.monotonic() + ttl_seconds, value)
 
 
+def reset_in_process_fallbacks() -> None:
+    """Clear the in-process fallbacks these helpers keep when a write fails.
+
+    They live for the life of the process, which is right in production and
+    wrong in a test run: one test's domestic-transfer chat was still in
+    _DT_CHAT_FALLBACK when the next test reused the same transfer id, so that
+    test saw five messages where it had sent three. Tests call this in setUp.
+    """
+    global _SYSTEM_OFFLINE_FALLBACK, _ACTIVITY_NOTIFS_TABLE_DISABLED
+    with _CACHE_LOCK:
+        _TTL_CACHE.clear()
+    with _SYSTEM_OFFLINE_LOCK:
+        _SYSTEM_OFFLINE_FALLBACK = False
+    with _PRODUCT_STOCK_SIDE_LOCK:
+        _PRODUCT_STOCK_SIDE_FALLBACK.clear()
+    with _ORDER_UNREAD_LOCK:
+        _ORDER_UNREAD_FALLBACK.clear()
+    with _FLYER_PLACEMENT_LOCK:
+        _FLYER_PLACEMENT_FALLBACK.clear()
+    with _DT_CHAT_LOCK:
+        _DT_CHAT_FALLBACK.clear()
+    with _DT_UNREAD_LOCK:
+        _DT_UNREAD_FALLBACK.clear()
+    with _ATTENDANCE_LOCK:
+        _ATTENDANCE_FALLBACK.clear()
+    with _ACTIVE_CLIENTS_LOCK:
+        _ACTIVE_CLIENTS.clear()
+    with _PROFILE_LOGS_LOCK:
+        _PROFILE_LOGS_FALLBACK.clear()
+    with _RATE_HISTORY_LOCK:
+        _RATE_HISTORY_FALLBACK.clear()
+    with _ACTIVITY_NOTIFS_LOCK:
+        _ACTIVITY_NOTIFS_FALLBACK.clear()
+        _ACTIVITY_NOTIFS_TABLE_DISABLED = False
+
+
 def ttl_invalidate(*prefixes: str) -> None:
     with _CACHE_LOCK:
         if not prefixes:

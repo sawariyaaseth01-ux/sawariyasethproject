@@ -3987,6 +3987,22 @@ export function ClientPortal({
                                       uploadedPreviewUrl: dt.paymentReceiptPreviewUrl,
                                       onSend: (file) => onUploadDomesticReceipt(dt.id, file),
                                     })}
+                                    {/* 4.3: the confirmation is shown here too,
+                                        right under the token the client
+                                        uploaded, not only in Notifications. */}
+                                    {dt.paymentConfirmedByAdmin && (
+                                      <div className="p-2.5 rounded-xl bg-emerald-100 border-2 border-emerald-500 text-emerald-950 space-y-1 shadow-sm">
+                                        <div className="font-extrabold text-emerald-900 flex items-center gap-1.5">
+                                          <span>✅</span>
+                                          <span>Payment Confirmed by Admin</span>
+                                        </div>
+                                        <div className="font-semibold leading-relaxed text-[11px]">
+                                          Your payment at origin city {dt.fromCity} (amount{' '}
+                                          {dt.originToken?.amount || formatINR(dt.amountInr)}) has been
+                                          confirmed/received by the admin.
+                                        </div>
+                                      </div>
+                                    )}
                                   </div>
                                 </div>
 
@@ -4006,6 +4022,33 @@ export function ClientPortal({
                                       <div>5. City: {dt.destinationToken.city}</div>
                                       <div>6. Amount: {dt.destinationToken.amount}</div>
                                       <div>7. Remark: {dt.destinationToken.remark}</div>
+                                      {/* 4.6: the admin's image opens right
+                                          here, under the client's own token,
+                                          instead of only in a tab at the
+                                          bottom of the transfer. */}
+                                      {(dt.deliveryScreenshotPreviewUrl || dt.adminReceivedTokenPhotoUrl) && (
+                                        <div className="pt-1.5 font-sans">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              onOpenPhotoModal({
+                                                title: `Token Image from Admin (${dt.id})`,
+                                                subtitle: `${dt.fromCity} → ${dt.toCity}`,
+                                                fileName:
+                                                  dt.deliveryScreenshotFileName ||
+                                                  dt.adminReceivedTokenPhotoName ||
+                                                  `token_image_${dt.id}.png`,
+                                                previewUrl:
+                                                  dt.deliveryScreenshotPreviewUrl ||
+                                                  dt.adminReceivedTokenPhotoUrl,
+                                              })
+                                            }
+                                            className="w-full py-1.5 px-3 rounded-lg bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold text-[11px]"
+                                          >
+                                            🔍 View Uploaded Image by Admin
+                                          </button>
+                                        </div>
+                                      )}
                                     </div>
                                   ) : (
                                     <>
@@ -4158,76 +4201,12 @@ export function ClientPortal({
                           </div>
                         )}
 
+                        {/* 4.6: the Admin Delivery Confirmation Screenshot tab
+                            is gone. The image opens under the client's own
+                            token above; here only the plain result is shown. */}
                         {dt.deliveryScreenshotUploaded && (
-                          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2.5">
-                              {dt.deliveryScreenshotPreviewUrl ? (
-                                <img
-                                  src={dt.deliveryScreenshotPreviewUrl}
-                                  alt="Admin Delivery Proof"
-                                  onClick={() =>
-                                    onOpenPhotoModal({
-                                      title: `Admin Delivery Screenshot (${dt.id})`,
-                                      subtitle: `${dt.fromCity} → ${dt.toCity} Completed`,
-                                      fileName: dt.deliveryScreenshotFileName || `delivery_proof_${dt.id}.png`,
-                                      previewUrl: dt.deliveryScreenshotPreviewUrl,
-                                    })
-                                  }
-                                  className="w-12 h-12 rounded-lg object-cover border border-emerald-500 cursor-pointer bg-white"
-                                />
-                              ) : (
-                                <span className="text-lg">📸</span>
-                              )}
-                              <div>
-                                <div className="font-bold text-emerald-950">Admin Delivery Confirmation Screenshot</div>
-                                <div className="text-[11px] font-mono text-emerald-800">
-                                  {dt.deliveryScreenshotFileName || `delivery_proof_${dt.id}.png`}
-                                </div>
-                              </div>
-                            </div>
-                            <div className="flex flex-wrap gap-1.5">
-                              <button
-                                onClick={() =>
-                                  onOpenPhotoModal({
-                                    title: `Admin Delivery Screenshot (${dt.id})`,
-                                    subtitle: `${dt.fromCity} → ${dt.toCity} Completed`,
-                                    fileName: dt.deliveryScreenshotFileName || `delivery_proof_${dt.id}.png`,
-                                    previewUrl: dt.deliveryScreenshotPreviewUrl,
-                                  })
-                                }
-                                className="px-2.5 py-1 rounded-xl bg-navy-900 text-gold-300 font-bold text-[11px]"
-                              >
-                                🔍 View
-                              </button>
-                              <button
-                                onClick={() =>
-                                  downloadTokenOrProofImage(
-                                    dt.deliveryScreenshotFileName || `delivery_proof_${dt.id}.png`,
-                                    dt.deliveryScreenshotPreviewUrl,
-                                    `Admin Delivery Screenshot (${dt.id})`,
-                                    `${dt.fromCity} → ${dt.toCity}`,
-                                    showToast
-                                  )
-                                }
-                                className="px-2.5 py-1 rounded-xl gold-gradient text-navy-950 font-bold text-[11px]"
-                              >
-                                ⬇️ Download
-                              </button>
-                              <button
-                                onClick={() =>
-                                  shareTokenOrProofViaWhatsApp(
-                                    `Admin Delivery Screenshot (${dt.id})`,
-                                    `${dt.fromCity} → ${dt.toCity}`,
-                                    dt.deliveryScreenshotFileName || `delivery_proof_${dt.id}.png`,
-                                    dt.deliveryScreenshotPreviewUrl,
-                                    showToast
-                                  )
-                                }
-                                className="px-2.5 py-1 rounded-xl bg-emerald-600 text-white font-bold text-[11px]"
-                              >
-                                📲 Share via WhatsApp
-                              </button>
-                            </div>
+                          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-950 font-extrabold text-center">
+                            ✅ Transaction Completed by the Admin
                           </div>
                         )}
                           </>
