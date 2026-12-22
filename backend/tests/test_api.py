@@ -2112,6 +2112,102 @@ class TestSSTWBackend(unittest.TestCase):
             self.assertEqual(declined.json()["order"]["status"], "Cancelled")
             self.assertFalse(declined.json()["order"]["cancelledByClient"])
 
+    def test_every_client_cancel_actually_cancels(self):
+        """"Jaha bhi cancel ka option hein, cancel hi ho" -- every cancel.
+
+        Each one must reach its own client endpoint, end as Cancelled, and be
+        marked so the portal drops it from the client's screen instead of
+        leaving it sitting in pending.
+        """
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from app.utils import ttl_invalidate
+        ttl_invalidate()
+
+        self.store["platform_settings"] = [
+            {
+                "id": 1,
+                "working_hours_start": "00:00",
+                "working_hours_end": "23:59",
+                "working_days": [0, 1, 2, 3, 4, 5, 6],
+                "admin_after_hours_override": True,
+                "supported_indian_cities": ["Jaipur", "Delhi"],
+            }
+        ]
+        self.store["products"] = [
+            {
+                "id": "aed", "name": "AED (DHIRAM)", "short_name": "AED (DHIRAM)",
+                "is_live": True, "buy_enabled": True, "sell_enabled": True,
+                "buy_suspended": False, "sell_suspended": False,
+                "selling_out_of_stock": False, "purchasing_out_of_stock": False,
+                "base_buy_rate": 27.10, "base_sell_rate": 26.70, "sort_order": 1,
+                "buy_robot_mode": True, "sell_robot_mode": False,
+                "direct_sell_open": False, "sell_note": "", "disclaimer": "",
+            }
+        ]
+        self.store["product_slabs"] = [
+            {"id": "abs1", "product_id": "aed", "side": "buy", "label": "SLAB 1",
+             "min_qty": 1000, "max_qty": 50000, "range_text": "1,000 - 50,000",
+             "offset_value": 0.0, "sort_order": 1},
+            {"id": "ass1", "product_id": "aed", "side": "sell", "label": "SLAB 1",
+             "min_qty": 1000, "max_qty": 50000, "range_text": "1,000 - 50,000",
+             "offset_value": 0.0, "sort_order": 1},
+        ]
+        self.store["clients"][0]["first_login_completed"] = True
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.now_ist", return_value=datetime(2026, 12, 21, 14, 0, tzinfo=ZoneInfo("Asia/Kolkata"))),
+        ):
+            cli = self.client.post("/api/auth/client/pin-login", json={"pin": "2580"}).json()
+            ch = {"Authorization": f"Bearer {cli['access_token']}"}
+
+            # AED purchase
+            buy_id = self.client.post(
+                "/api/client/buy-orders",
+                headers=ch,
+                json={"product_id": "aed", "slab_id": "abs1", "quantity": 5000},
+            ).json()["order"]["id"]
+            c1 = self.client.post(f"/api/client/buy-orders/{buy_id}/cancel", headers=ch)
+            self.assertEqual(c1.status_code, 200, c1.text)
+            self.assertEqual(c1.json()["order"]["status"], "Cancelled")
+            self.assertTrue(c1.json()["order"]["cancelledByClient"])
+
+            # AED sell
+            sell_id = self.client.post(
+                "/api/client/sell-orders",
+                headers=ch,
+                json={"product_id": "aed", "slab_id": "ass1", "quantity": 5000,
+                      "settlement_mode": "Cash in India", "city": "Delhi"},
+            ).json()["order"]["id"]
+            c2 = self.client.post(f"/api/client/sell-orders/{sell_id}/cancel", headers=ch)
+            self.assertEqual(c2.status_code, 200, c2.text)
+            self.assertEqual(c2.json()["order"]["status"], "Cancelled")
+            self.assertTrue(c2.json()["order"]["cancelledByClient"])
+
+            # Domestic transfer
+            dt_id = self.client.post(
+                "/api/client/domestic-transfers",
+                headers=ch,
+                json={"from_city": "Jaipur", "to_city": "Delhi", "amount_inr": 50000},
+            ).json()["transfer"]["id"]
+            c3 = self.client.post(f"/api/client/domestic-transfers/{dt_id}/cancel", headers=ch)
+            self.assertEqual(c3.status_code, 200, c3.text)
+            self.assertEqual(c3.json()["transfer"]["status"], "Cancelled")
+            self.assertTrue(c3.json()["transfer"]["cancelledByClient"])
+
+            # None of the three is left anywhere a pending list would pick up.
+            boot = self.client.get("/api/client/bootstrap", headers=ch).json()
+            for row in boot["buyOrders"] + boot["sellOrders"] + boot["domesticTransfers"]:
+                if row["id"] in (buy_id, sell_id, dt_id):
+                    self.assertEqual(row["status"], "Cancelled")
+                    self.assertTrue(row["cancelledByClient"], row["id"])
+
     def test_hand_typed_token_also_returns_to_the_pool(self):
         """An AED token the admin typed carries no token_id.
 

@@ -3868,7 +3868,12 @@ export function ClientPortal({
                 </div>
 
                 <div className="space-y-3">
-                  {domesticTransfers.map((dt) => {
+                  {/* A transfer the client cancelled themselves leaves their
+                      screen. One the ADMIN declined stays, so they can see
+                      that it was refused. */}
+                  {domesticTransfers
+                    .filter((dt) => !dt.cancelledByClient)
+                    .map((dt) => {
                     const key = `dt-${dt.id}`;
                     const destForm = destTokenForms[key] || { city: dt.toCity };
                     const isDtOpen = Boolean(expandedDtIds[dt.id]);

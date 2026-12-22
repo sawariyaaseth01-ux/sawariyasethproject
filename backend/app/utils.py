@@ -503,7 +503,9 @@ def _was_cancelled_by_client(o: dict) -> bool:
     """
     if o.get("status") != "Cancelled":
         return False
-    for entry in (o.get("aed_conversation") or []):
+    # Buy and sell keep their thread in aed_conversation, a transfer in
+    # conversation.
+    for entry in (o.get("aed_conversation") or o.get("conversation") or []):
         if isinstance(entry, dict) and entry.get("event") == "client_cancelled":
             return True
     return False
@@ -642,11 +644,21 @@ def update_dt_with_unread(sb, dt_row: dict, updates: dict, *, increment: int = 0
         return row
 
 
-def append_dt_chat(sb, dt_row: dict, sender: str, text: str, extra_updates: dict | None = None, stage: str = "") -> dict:
+def append_dt_chat(
+    sb,
+    dt_row: dict,
+    sender: str,
+    text: str,
+    extra_updates: dict | None = None,
+    stage: str = "",
+    event: str = "",
+) -> dict:
     dt_id = dt_row["id"]
     entry = {"sender": sender, "text": text}
     if stage:
         entry["stage"] = stage
+    if event:
+        entry["event"] = event
     with _DT_CHAT_LOCK:
         existing = list(dt_row.get("conversation") or _DT_CHAT_FALLBACK.get(dt_id) or [])
         existing.append(entry)
@@ -719,6 +731,7 @@ def serialize_domestic_transfer(d: dict) -> dict:
         "unreadByAdmin": bool(d.get("unread_by_admin", False) or unread_count > 0),
         "unreadCount": unread_count,
         "clientAgreed": bool(d.get("client_agreed", False)),
+        "cancelledByClient": _was_cancelled_by_client({**d, "conversation": convo}),
         "originToken": d.get("origin_token"),
         "paymentReceiptUploaded": bool(d.get("payment_receipt_uploaded", False)),
         "paymentReceiptFileName": d.get("payment_receipt_file_name") or "",

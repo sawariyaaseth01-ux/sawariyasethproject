@@ -1128,6 +1128,7 @@ def cancel_client_domestic_transfer(dt_id: str, client: dict = Depends(get_curre
         "Client",
         "Client declined / cancelled this domestic transfer.",
         extra_updates={"status": "Cancelled", "unread_by_admin": True},
+        event="client_cancelled",
     )
     record_activity_notification(
         sb,
