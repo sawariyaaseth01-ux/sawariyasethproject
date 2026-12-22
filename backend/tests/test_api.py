@@ -719,6 +719,114 @@ class TestSSTWBackend(unittest.TestCase):
             on_again = self.client.post("/api/admin/platform/go-offline", headers=ah)
             self.assertFalse(on_again.json()["systemOffline"])
 
+    def test_lock_moves_client_out_of_active_and_unlock_restores_login(self):
+        """Lock -> client cannot log in and shows as Locked. Unlock -> Active and can log in again."""
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+        ):
+            adm_tok = self.client.post(
+                "/api/auth/admin/login",
+                json={"username": "admin", "password": "Admin@123"},
+            ).json()["access_token"]
+            ah = {"Authorization": f"Bearer {adm_tok}"}
+
+            def login():
+                return self.client.post(
+                    "/api/auth/client/login",
+                    json={"username": "Rameshwar Sharma", "password": "Password@123"},
+                )
+
+            def status_of(code):
+                rows = self.client.get("/api/admin/clients", headers=ah).json()["clients"]
+                return next(c["status"] for c in rows if c["id"] == code)
+
+            self.assertEqual(login().status_code, 200)
+            self.assertEqual(status_of("CL-101"), "Active")
+
+            # Lock -> moves to the Locked list and login is refused.
+            locked = self.client.post("/api/admin/clients/CL-101/toggle-lock", headers=ah)
+            self.assertEqual(locked.status_code, 200, locked.text)
+            self.assertEqual(locked.json()["client"]["status"], "Locked")
+            self.assertEqual(status_of("CL-101"), "Locked")
+            blocked = login()
+            self.assertEqual(blocked.status_code, 403)
+            self.assertIn("locked", blocked.json()["detail"].lower())
+
+            # Unlock -> back to Active and the same credentials work again.
+            unlocked = self.client.post("/api/admin/clients/CL-101/toggle-lock", headers=ah)
+            self.assertEqual(unlocked.status_code, 200, unlocked.text)
+            self.assertEqual(unlocked.json()["client"]["status"], "Active")
+            self.assertEqual(status_of("CL-101"), "Active")
+            self.assertEqual(login().status_code, 200)
+
+    def test_admin_can_edit_client_and_reset_password_and_pin(self):
+        """The Edit button's three actions: update details, reset password, reset PIN."""
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+        ):
+            adm_tok = self.client.post(
+                "/api/auth/admin/login",
+                json={"username": "admin", "password": "Admin@123"},
+            ).json()["access_token"]
+            ah = {"Authorization": f"Bearer {adm_tok}"}
+
+            edited = self.client.put(
+                "/api/admin/clients/CL-101",
+                headers=ah,
+                json={
+                    "username": "Rameshwar Sharma Ji",
+                    "phone": "+91 99999 11111",
+                    "email": "ram@trustmail.in",
+                    "referred_by": "Direct Walk-in",
+                    "group_name": "Mewar Royal Bullion",
+                },
+            )
+            self.assertEqual(edited.status_code, 200, edited.text)
+            body = edited.json()["client"]
+            self.assertEqual(body["username"], "Rameshwar Sharma Ji")
+            self.assertEqual(body["phone"], "+91 99999 11111")
+            self.assertEqual(body["referredBy"], "Direct Walk-in")
+
+            # Reset password -> the old one stops working, the new one works.
+            pw = self.client.post(
+                "/api/admin/clients/CL-101/change-password",
+                headers=ah,
+                json={"password": "FreshPass@2026"},
+            )
+            self.assertEqual(pw.status_code, 200, pw.text)
+            old_pw = self.client.post(
+                "/api/auth/client/login",
+                json={"username": "Rameshwar Sharma Ji", "password": "Password@123"},
+            )
+            self.assertEqual(old_pw.status_code, 401)
+            new_pw = self.client.post(
+                "/api/auth/client/login",
+                json={"username": "Rameshwar Sharma Ji", "password": "FreshPass@2026", "pin": "2580"},
+            )
+            self.assertEqual(new_pw.status_code, 200, new_pw.text)
+
+            # Reset PIN -> the old PIN stops working, the new one works.
+            rp = self.client.post(
+                "/api/admin/clients/CL-101/reset-pin", headers=ah, json={"pin": "7788"}
+            )
+            self.assertEqual(rp.status_code, 200, rp.text)
+            old_pin = self.client.post(
+                "/api/auth/client/login",
+                json={"username": "Rameshwar Sharma Ji", "password": "FreshPass@2026", "pin": "2580"},
+            )
+            self.assertEqual(old_pin.status_code, 401)
+            new_pin = self.client.post(
+                "/api/auth/client/login",
+                json={"username": "Rameshwar Sharma Ji", "password": "FreshPass@2026", "pin": "7788"},
+            )
+            self.assertEqual(new_pin.status_code, 200, new_pin.text)
+
     def test_default_starter_pin_can_be_reused_across_new_clients(self):
         """Admin may hand the same starter PIN (e.g. 1234) to every new client.
 

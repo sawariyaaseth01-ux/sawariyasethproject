@@ -163,7 +163,8 @@ export function AdminPanel({
   const [destTokenUpdateDrafts, setDestTokenUpdateDrafts] = useState({});
 
   // Client & Token management modals
-  const [clientModal, setClientModal] = useState(null); // { mode: 'view'|'edit'|'password'|'pin', client }
+  const [clientModal, setClientModal] = useState(null); // { mode: 'view'|'edit', client }
+  const [editShowPass, setEditShowPass] = useState(false);
   const [clientProfileLogs, setClientProfileLogs] = useState([]);
   const [loadingClientProfileLogs, setLoadingClientProfileLogs] = useState(false);
   const [tokenPoolModal, setTokenPoolModal] = useState(null); // { mode: 'view'|'edit', token }
@@ -4038,7 +4039,7 @@ export function AdminPanel({
                   return visibleClients.map((c, idx) => (
                     <div
                       key={c.id}
-                      className="bg-white rounded-xl border border-slate-200 px-4 py-2.5 shadow-sm flex items-center justify-between gap-3"
+                      className="bg-white rounded-xl border border-slate-200 px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-y-2 gap-x-3"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <span className="text-xs font-bold text-slate-400 shrink-0">{idx + 1}.</span>
@@ -4047,7 +4048,26 @@ export function AdminPanel({
                           <span className="text-xs text-slate-500 shrink-0">({c.phone})</span>
                         )}
                       </div>
-                      <div className="flex items-center gap-2 shrink-0 text-xs">
+                      <div className="flex items-center gap-2 shrink-0 text-xs ml-auto">
+                        <button
+                          onClick={() => {
+                            setEditShowPass(false);
+                            setClientModal({
+                              mode: 'edit',
+                              client: c,
+                              username: c.username || '',
+                              phone: c.phone || '',
+                              email: c.email || '',
+                              referredBy: c.referredBy || '',
+                              groupName: c.groupName || '',
+                              password: '',
+                              pin: '',
+                            });
+                          }}
+                          className="px-3.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold border border-amber-200 transition"
+                        >
+                          Edit
+                        </button>
                         <button
                           onClick={() => onToggleClientLock(c.id)}
                           className={`px-3.5 py-1.5 rounded-xl font-bold border transition ${
@@ -5469,32 +5489,6 @@ export function AdminPanel({
             </div>
           </div>
         )}
-        {clientModal?.mode === 'password' && (
-          <div className="space-y-3 text-xs">
-            <div className="flex justify-between items-center border-b pb-2">
-              <h3 className="font-bold text-navy-900">Change Password — {clientModal.client.username}</h3>
-              <button onClick={() => setClientModal(null)} className="text-slate-400 hover:text-slate-700 font-bold">
-                ✕
-              </button>
-            </div>
-            <input
-              type="text"
-              value={clientModal.password}
-              onChange={(e) => setClientModal((m) => ({ ...m, password: e.target.value }))}
-              placeholder="Enter new password..."
-              className="w-full px-3 py-2 border rounded-xl font-mono"
-            />
-            <button
-              onClick={async () => {
-                await onChangeClientPassword(clientModal.client.id, clientModal.password);
-                setClientModal(null);
-              }}
-              className="w-full py-2 rounded-xl gold-gradient text-navy-950 font-bold"
-            >
-              Save Password
-            </button>
-          </div>
-        )}
         {clientModal?.mode === 'edit' && (
           <div className="space-y-3 text-xs">
             <div className="flex justify-between items-center border-b pb-2">
@@ -5528,6 +5522,14 @@ export function AdminPanel({
               />
             </div>
             <div>
+              <label className="font-semibold">Referred By</label>
+              <input
+                value={clientModal.referredBy}
+                onChange={(e) => setClientModal((m) => ({ ...m, referredBy: e.target.value }))}
+                className="w-full px-3 py-2 border rounded-xl"
+              />
+            </div>
+            <div>
               <label className="font-semibold">Group</label>
               <select
                 value={clientModal.groupName}
@@ -5541,29 +5543,72 @@ export function AdminPanel({
                 ))}
               </select>
             </div>
-            <div>
-              <label className="font-semibold">Reset 4-Digit PIN (optional)</label>
-              <input
-                maxLength={4}
-                value={clientModal.pin}
-                onChange={(e) =>
-                  setClientModal((m) => ({ ...m, pin: e.target.value.replace(/\D/g, '').slice(0, 4) }))
-                }
-                placeholder="Leave blank to keep existing PIN"
-                className="w-full px-3 py-2 border rounded-xl font-mono"
-              />
+            <div className="border-t pt-3 space-y-3">
+              <p className="font-bold text-navy-900">
+                Reset Login Credentials{' '}
+                <span className="font-normal text-slate-500">(leave blank to keep the current one)</span>
+              </p>
+              <div>
+                <label className="font-semibold">Reset Password</label>
+                <div className="relative">
+                  <input
+                    type={editShowPass ? 'text' : 'password'}
+                    value={clientModal.password}
+                    onChange={(e) => setClientModal((m) => ({ ...m, password: e.target.value }))}
+                    placeholder="Enter a new password for this client"
+                    className="w-full pl-3 pr-10 py-2 border rounded-xl font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setEditShowPass((v) => !v)}
+                    title={editShowPass ? 'Hide password' : 'Show password'}
+                    aria-label={editShowPass ? 'Hide password' : 'Show password'}
+                    className="absolute inset-y-0 right-0 px-3 flex items-center text-base leading-none"
+                  >
+                    {editShowPass ? '\uD83D\uDE48' : '\uD83D\uDC41\uFE0F'}
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label className="font-semibold">Reset 4-Digit PIN</label>
+                <input
+                  maxLength={4}
+                  value={clientModal.pin}
+                  onChange={(e) =>
+                    setClientModal((m) => ({ ...m, pin: e.target.value.replace(/\D/g, '').slice(0, 4) }))
+                  }
+                  placeholder="Enter a new 4-digit PIN"
+                  className="w-full px-3 py-2 border rounded-xl font-mono tracking-widest"
+                />
+              </div>
             </div>
             <button
               onClick={async () => {
+                const newPin = (clientModal.pin || '').trim();
+                const newPass = clientModal.password || '';
+                // Warn instead of silently skipping a half-typed credential.
+                if (newPin && !/^\d{4}$/.test(newPin)) {
+                  showToast('\u26A0\uFE0F The new PIN must be exactly 4 digits.', 'error');
+                  return;
+                }
+                if (newPass && newPass.length < 4) {
+                  showToast('\u26A0\uFE0F The new password must be at least 4 characters.', 'error');
+                  return;
+                }
                 await onUpdateClient(clientModal.client.id, {
                   username: clientModal.username,
                   phone: clientModal.phone,
                   email: clientModal.email,
+                  referred_by: clientModal.referredBy,
                   group_name: clientModal.groupName,
                 });
-                if (clientModal.pin && /^\d{4}$/.test(clientModal.pin)) {
-                  await onResetClientPin(clientModal.client.id, clientModal.pin);
+                if (newPass) {
+                  await onChangeClientPassword(clientModal.client.id, newPass);
                 }
+                if (newPin) {
+                  await onResetClientPin(clientModal.client.id, newPin);
+                }
+                setEditShowPass(false);
                 setClientModal(null);
               }}
               className="w-full py-2 rounded-xl gold-gradient text-navy-950 font-bold"
