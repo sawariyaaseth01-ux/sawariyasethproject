@@ -430,31 +430,45 @@ async def upload_buy_order_receipt(
 @router.post("/buy-orders/{order_id}/scanner")
 async def upload_buy_order_scanner(
     order_id: str,
-    wallet_address: str = Form(...),
+    wallet_address: str = Form(""),
     embedded_address: str = Form(""),
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(None),
     client: dict = Depends(get_current_client),
 ):
+    """Record the client's wallet, from a QR image, a typed address, or both.
+
+    Either one on its own identifies the wallet to pay into, so requiring both
+    only blocked clients who had a screenshot but no text, or the reverse.
+    """
     sb = get_supabase()
     _get_client_buy_order(sb, order_id, client["id"])
     entered = wallet_address.strip()
     decoded = embedded_address.strip()
-    if not entered:
-        raise HTTPException(status_code=400, detail="Wallet address is required.")
-    if decoded and decoded.lower() != entered.lower():
+    has_file = file is not None and bool(getattr(file, "filename", ""))
+    if not entered and not has_file:
+        raise HTTPException(
+            status_code=400,
+            detail="Please provide your Wallet QR Scanner image or your Wallet Address. Either one is enough.",
+        )
+    # Only meaningful when the client supplied both; with one of them there is
+    # nothing to cross-check against.
+    if entered and decoded and decoded.lower() != entered.lower():
         raise HTTPException(
             status_code=400,
             detail=f'Wallet Address mismatch! Scanner QR contains "{decoded}" which does not match your entered address.',
         )
-    filename, url = await upload_file_to_storage(file, f"scanners/{order_id}")
-    updated = sb.table("buy_orders").update({
+
+    patch = {
         "scanner_uploaded": True,
-        "scanner_file_name": filename,
-        "scanner_url": url,
         "entered_wallet_address": entered,
         "scanner_embedded_address": decoded or entered,
         "unread_by_admin": True,
-    }).eq("id", order_id).execute().data[0]
+    }
+    if has_file:
+        filename, url = await upload_file_to_storage(file, f"scanners/{order_id}")
+        patch["scanner_file_name"] = filename
+        patch["scanner_url"] = url
+    updated = sb.table("buy_orders").update(patch).eq("id", order_id).execute().data[0]
     bump_order_unread(order_id)
     record_activity_notification(
         sb,
@@ -466,7 +480,12 @@ async def upload_buy_order_scanner(
         ref_id=order_id,
         target_view="usdt-sale",
         title=f"🔍 Wallet QR Scanner Uploaded ({order_id})",
-        message=f"{client['username']} submitted QR Scanner & Wallet ({entered}). Ready for delivery.",
+        message=(
+            f"{client['username']} submitted "
+            + ("QR Scanner & Wallet" if (has_file and entered) else "QR Scanner" if has_file else "Wallet Address")
+            + (f" ({entered})" if entered else "")
+            + ". Ready for delivery."
+        ),
     )
     return {"order": serialize_buy_order(updated)}
 

@@ -188,6 +188,144 @@ export function AdminPanel({
     }
   };
 
+  const putStagedDelivery = (key, file) => {
+    setStagedDelivery((prev) => {
+      const old = prev[key];
+      if (old?.previewUrl) {
+        try {
+          URL.revokeObjectURL(old.previewUrl);
+        } catch {
+          // The URL was already released; nothing to clean up.
+        }
+      }
+      return { ...prev, [key]: { file, previewUrl: URL.createObjectURL(file), saved: false } };
+    });
+  };
+
+  const clearStagedDelivery = (key) => {
+    setStagedDelivery((prev) => {
+      const next = { ...prev };
+      if (next[key]?.previewUrl) {
+        try {
+          URL.revokeObjectURL(next[key].previewUrl);
+        } catch {
+          // Already released.
+        }
+      }
+      delete next[key];
+      return next;
+    });
+  };
+
+  /**
+   * Upload a delivery screenshot, check it, then send it as a separate step.
+   *
+   * The file picker used to complete the order the instant a file was chosen,
+   * so a wrong image could not be caught. Now the image is staged with View,
+   * Edit and Save, and sending is its own action below the block.
+   */
+  const renderDeliveryUpload = ({ key, label, sendLabel, onSend }) => {
+    const staged = stagedDelivery[key];
+    const isSending = sendingDeliveryKey === key;
+    return (
+      <div className="w-full space-y-2">
+        <div className="p-2.5 rounded-xl bg-white border border-dashed border-navy-400 space-y-2">
+          <label className="px-3.5 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold text-xs shadow cursor-pointer inline-flex items-center gap-1">
+            <span>{staged ? '🔄 Replace Token Image' : '📤 Upload Token Image'}</span>
+            <input
+              type="file"
+              accept="image/*"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) putStagedDelivery(key, file);
+              }}
+              className="hidden"
+            />
+          </label>
+
+          {staged && (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="font-mono font-bold text-navy-900 truncate">📎 {staged.file.name}</span>
+                {staged.saved && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white font-bold text-[10px]">
+                    ✔ Saved
+                  </span>
+                )}
+              </div>
+              {/* Only once an image exists: View, Edit, Save. */}
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  disabled={isSending}
+                  onClick={() =>
+                    onOpenPhotoModal({
+                      title: label,
+                      subtitle: staged.file.name,
+                      fileName: staged.file.name,
+                      previewUrl: staged.previewUrl,
+                    })
+                  }
+                  className="py-1.5 px-2 rounded-lg bg-white hover:bg-slate-100 text-navy-900 border border-slate-300 font-bold text-[11px]"
+                >
+                  👁️ View
+                </button>
+                <button
+                  type="button"
+                  disabled={isSending}
+                  onClick={() =>
+                    onPreviewImageUpload?.(label, staged.file, (edited) => putStagedDelivery(key, edited))
+                  }
+                  className="py-1.5 px-2 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 font-bold text-[11px]"
+                >
+                  ✏️ Edit
+                </button>
+                <button
+                  type="button"
+                  disabled={isSending}
+                  onClick={() => {
+                    setStagedDelivery((prev) => ({
+                      ...prev,
+                      [key]: prev[key] ? { ...prev[key], saved: true } : prev[key],
+                    }));
+                    showToast('💾 Token image saved! Use the button below to send it to the client.', 'success');
+                  }}
+                  className={`py-1.5 px-2 rounded-lg font-bold text-[11px] border ${
+                    staged.saved
+                      ? 'bg-emerald-600 text-white border-emerald-700'
+                      : 'bg-blue-600 hover:bg-blue-700 text-white border-blue-700'
+                  }`}
+                >
+                  {staged.saved ? '✔ Saved' : '💾 Save'}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Outside the upload block: one action that sends and moves the order. */}
+        <button
+          type="button"
+          disabled={!staged || isSending}
+          onClick={async () => {
+            if (!staged) return;
+            setSendingDeliveryKey(key);
+            try {
+              const res = await onSend(staged.file);
+              if (res !== false) clearStagedDelivery(key);
+            } finally {
+              setSendingDeliveryKey('');
+            }
+          }}
+          className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px] shadow disabled:opacity-50 disabled:cursor-not-allowed leading-snug"
+        >
+          {isSending ? '⏳ Sending to Client...' : sendLabel}
+        </button>
+      </div>
+    );
+  };
+
   const getAdminOrderLocation = (item) => {
     if (!item) return 'Head Office Counter';
     if (item.fromCity || item.toCity) {
@@ -309,6 +447,11 @@ export function AdminPanel({
 
   // Section 7.3: Auto minimize & maximize Admin Notice and Conversation
   const [minimizedPanels, setMinimizedPanels] = useState({});
+  // Delivery screenshots are now staged before sending, so the admin can look
+  // at the image and correct it rather than the file picker completing the
+  // order the moment a file is chosen.
+  const [stagedDelivery, setStagedDelivery] = useState({});
+  const [sendingDeliveryKey, setSendingDeliveryKey] = useState('');
   const autoMinimizedAgreedRef = useRef(new Set());
 
   const setPanelMinimized = (panelKey, value) =>
@@ -3484,25 +3627,18 @@ export function AdminPanel({
                           ✔ Verify Token &amp; Confirm Payment (Unlock Client Scanner)
                         </button>
                       )}
-                      <label className="px-3.5 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold text-xs shadow cursor-pointer inline-flex items-center gap-1">
-                        <span>📤 Upload Delivery Screenshot &amp; Complete</span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={(e) =>
-                            stageAdminImage(`Delivery Screenshot (${ord.id})`, e, (f) =>
-                              onCompleteBuyOrder(ord.id, f)
-                            )
-                          }
-                          className="hidden"
-                        />
-                      </label>
                       <button
                         onClick={() => onCancelBuyOrder(ord.id)}
                         className="px-3.5 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold text-xs"
                       >
                         ✖ Cancel Order (Return Token ★)
                       </button>
+                      {renderDeliveryUpload({
+                        key: `usdt-delivery-${ord.id}`,
+                        label: `Delivery Screenshot (${ord.id})`,
+                        sendLabel: '📤 SEND TO CLIENT AND MOVE TO COMPLETED PURCHASE SECTION',
+                        onSend: (file) => onCompleteBuyOrder(ord.id, file),
+                      })}
                     </div>
                   ) : ord.status === 'Completed Sale' ? (
                     <div className="flex items-center gap-2 pt-1">

@@ -263,6 +263,67 @@ class TestSSTWBackend(unittest.TestCase):
         mark_activity_notifications_read(self.fake_sb, target_role="client", client_id="c1")
         self.assertEqual(unread(), set())
 
+    def test_wallet_accepts_scanner_or_address_or_both(self):
+        """A client needs only one of the two to identify their wallet.
+
+        Requiring both blocked anyone who had a QR screenshot but had not typed
+        the address, or had the address but no screenshot.
+        """
+        async def fake_upload(_file, _prefix):
+            return ("scanner.png", "https://example.test/scanner.png")
+
+        self.fake_sb.store["buy_orders"] = [
+            {"id": "BUY-1", "client_id": "c1", "client_name": "Tester", "status": "Unsettled Sale"},
+        ]
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.upload_file_to_storage", side_effect=fake_upload),
+            patch("app.routers.client._get_client_buy_order", return_value={"id": "BUY-1"}),
+            patch("app.routers.client.serialize_buy_order", side_effect=lambda r: {"id": r["id"]}),
+            patch("app.routers.client.record_activity_notification"),
+            patch("app.routers.client.bump_order_unread"),
+        ):
+            login = self.client.post(
+                "/api/auth/client/login",
+                json={"username": "CL-101", "password": "Password@123"},
+            )
+            self.assertEqual(login.status_code, 200)
+            headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+            url = "/api/client/buy-orders/BUY-1/scanner"
+
+            # Neither one: still refused, with a message naming both options.
+            none_given = self.client.post(url, headers=headers, data={"wallet_address": ""})
+            self.assertEqual(none_given.status_code, 400)
+            self.assertIn("Either one is enough", none_given.json()["detail"])
+
+            # Address only, no image.
+            addr_only = self.client.post(
+                url, headers=headers, data={"wallet_address": "0xABCDEF"}
+            )
+            self.assertEqual(addr_only.status_code, 200)
+
+            # Image only, no typed address.
+            file_only = self.client.post(
+                url,
+                headers=headers,
+                data={"wallet_address": ""},
+                files={"file": ("qr.png", b"fake-png-bytes", "image/png")},
+            )
+            self.assertEqual(file_only.status_code, 200)
+
+            # Both, and they disagree: still rejected, as before.
+            mismatch = self.client.post(
+                url,
+                headers=headers,
+                data={"wallet_address": "0xABCDEF", "embedded_address": "0x999999"},
+                files={"file": ("qr.png", b"fake-png-bytes", "image/png")},
+            )
+            self.assertEqual(mismatch.status_code, 400)
+            self.assertIn("mismatch", mismatch.json()["detail"].lower())
+
     def test_change_counter_bumps_only_on_successful_writes(self):
         """The live-update stream is driven by this counter.
 

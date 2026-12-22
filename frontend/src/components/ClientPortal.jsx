@@ -251,6 +251,9 @@ export function ClientPortal({
     uploaded = false,
     uploadedFileName = '',
     uploadedPreviewUrl = '',
+    // Shown between the saved image and Send to Admin, where the client's
+    // guide asks for it. Only the places named there pass one.
+    note = '',
     onSend,
   }) => {
     const staged = stagedTokenImages[stageKey];
@@ -375,6 +378,18 @@ export function ClientPortal({
                 {staged.saved ? '✔ Saved' : '💾 Save'}
               </button>
             </div>
+
+            {note && (
+              <div
+                className={`p-2.5 rounded-xl border text-[11px] font-semibold leading-relaxed ${
+                  dark
+                    ? 'bg-navy-900/80 border-gold-500/40 text-gold-100'
+                    : 'bg-white border-amber-300 text-navy-900'
+                }`}
+              >
+                {note}
+              </div>
+            )}
 
             {/* Right below Save: Send to Admin */}
             <button
@@ -665,16 +680,16 @@ export function ClientPortal({
   const handleVerifyScanner = async (orderId) => {
     const file = scannerFiles[orderId];
     const enteredAddr = (walletInputs[orderId] || '').trim();
-    if (!file) {
-      showToast('⚠️ Please upload your Wallet QR Scanner image from mobile gallery or laptop.', 'error');
+    // Either one is enough. A client with only a QR screenshot, or only the
+    // address text, could not submit at all before this.
+    if (!file && !enteredAddr) {
+      showToast('⚠️ Please upload your Wallet QR Scanner image or enter your Wallet Address. Either one is enough.', 'error');
       return;
     }
-    if (!enteredAddr) {
-      showToast('⚠️ Please enter or paste your Wallet Address.', 'error');
-      return;
-    }
-    const decoded = await decodeQrFromFile(file);
-    if (decoded && decoded.toLowerCase() !== enteredAddr.toLowerCase()) {
+    // The cross-check only applies when both were given; with one of them the
+    // there is nothing to compare against.
+    const decoded = file ? await decodeQrFromFile(file) : '';
+    if (file && enteredAddr && decoded && decoded.toLowerCase() !== enteredAddr.toLowerCase()) {
       showToast(`❌ Wallet Address mismatch! Scanner QR contains "${decoded}" which does not match your entered address.`, 'error');
       return;
     }
@@ -2923,6 +2938,8 @@ export function ClientPortal({
                                 uploaded: ord.paymentReceiptUploaded,
                                 uploadedFileName: ord.paymentReceiptFileName,
                                 uploadedPreviewUrl: ord.paymentReceiptPreviewUrl,
+                                note:
+                                  'Once you upload your payment token image, please save it. You can verify or edit your token image right here. After sending the token image to the admin, your purchase will appear in the Unsettled section — please check Unsettled for further updates on your purchase.',
                                 onSend: (file) => onUploadBuyReceipt(ord.id, file),
                               })}
                             </div>
@@ -3309,11 +3326,15 @@ export function ClientPortal({
                             ) : !ord.scannerUploaded ? (
                               <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 space-y-2.5">
                                 <div className="font-bold text-emerald-900">
-                                  ✔ Admin Confirmed Payment! Upload Your Wallet QR Scanner & Address:
+                                  ✔ Admin Confirmed Payment! Send Your Wallet QR Scanner or Address:
+                                </div>
+                                <div className="px-2.5 py-1.5 rounded-lg bg-white border border-emerald-200 text-[11px] font-semibold text-emerald-900">
+                                  You can send the scanner image, the wallet address, or both — either one on
+                                  its own is enough.
                                 </div>
                                 <div>
                                   <label className="block font-semibold mb-1">
-                                    1. Upload Your Scanner (Mobile Gallery / Laptop File)
+                                    1. Upload Your Scanner (Mobile Gallery / Laptop File) — optional
                                   </label>
                                   <input
                                     type="file"
@@ -3348,7 +3369,7 @@ export function ClientPortal({
                                 </div>
                                 <div>
                                   <label className="block font-semibold mb-1">
-                                    2. Wallet Address (Paste or type the exact address on your QR scanner)
+                                    2. Wallet Address (Paste or type the exact address on your QR scanner) — optional
                                   </label>
                                   <input
                                     type="text"
@@ -3358,12 +3379,13 @@ export function ClientPortal({
                                     className="w-full px-3 py-2 border rounded-xl font-mono bg-white"
                                   />
                                 </div>
-                                <button
+                                <ActionButton
                                   onClick={() => handleVerifyScanner(ord.id)}
+                                  doneLabel="✅ Sent to Admin"
                                   className="px-4 py-2 rounded-xl gold-gradient text-navy-950 font-bold"
                                 >
                                   Send Scanner Details to Admin
-                                </button>
+                                </ActionButton>
                               </div>
                             ) : (
                               <div className="p-3 rounded-xl bg-emerald-100 border border-emerald-400 text-emerald-950 space-y-1.5">
@@ -4522,16 +4544,16 @@ export function ClientPortal({
                   </button>
                 )}
                 <div className="w-full p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-[11px] font-semibold leading-relaxed">
-                  If you have copied the details of the token or shared on WhatsApp, and if you are willing to make the payment on the above token, then move this purchase to Pending Purchase and upload your token image in Pending Purchase. To move to your pending purchase, click the tab below.
+                  If you have copied the token details or shared them on WhatsApp and wish to pay against this token, this purchase will appear in Pending Purchase. Please upload the payment token image there. Click the tab below to move this purchase to Pending Purchase, or cancel it if you do not wish to proceed.
                 </div>
                 <button
                   onClick={() => {
                     setIssuedTokenModal(null);
                     setActiveView('pending');
                   }}
-                  className="w-full py-2.5 rounded-xl gold-gradient text-navy-950 font-bold text-xs"
+                  className="w-full py-2.5 rounded-xl gold-gradient text-navy-950 font-bold text-xs leading-snug"
                 >
-                  Pending
+                  TO MOVE THIS PURCHASE TO PENDING CLICK HERE
                 </button>
               </div>
             </div>

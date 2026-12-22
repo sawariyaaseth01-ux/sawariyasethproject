@@ -197,8 +197,11 @@ export const api = {
   },
   uploadBuyScanner: (orderId, file, walletAddress, embeddedAddress) => {
     const fd = new FormData();
-    fd.append('file', file);
-    fd.append('wallet_address', walletAddress);
+    // Either the scanner image or the typed address is enough, so only append
+    // what the client actually gave; appending an absent file would send the
+    // string "undefined" as a filename.
+    if (file) fd.append('file', file);
+    fd.append('wallet_address', walletAddress || '');
     fd.append('embedded_address', embeddedAddress || '');
     return request(`/api/client/buy-orders/${orderId}/scanner`, { method: 'POST', body: fd });
   },
