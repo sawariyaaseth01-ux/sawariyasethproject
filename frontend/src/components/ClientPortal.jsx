@@ -525,6 +525,23 @@ export function ClientPortal({
     text: m.text,
   }));
 
+  // Two-way seen sync. Opening a section counts as having seen the
+  // notifications that pointed at it, so the bell stops advertising updates
+  // the client has already read in place. This watches activeView rather than
+  // hooking navigateTo because several places set the view directly.
+  useEffect(() => {
+    if (!activeView || activeView === 'notifications') return;
+    const ids = notifications.filter((n) => n.unread && n.targetView === activeView).map((n) => n.id);
+    if (ids.length > 0) onMarkNotificationsRead?.(ids);
+  }, [activeView, notifications, onMarkNotificationsRead]);
+
+  // The help chat is not a view of its own, so it needs its own sync.
+  useEffect(() => {
+    if (!chatOpen) return;
+    const ids = notifications.filter((n) => n.unread && n.targetView === 'chat').map((n) => n.id);
+    if (ids.length > 0) onMarkNotificationsRead?.(ids);
+  }, [chatOpen, notifications, onMarkNotificationsRead]);
+
   // 1-Hour Inactivity / Quick PIN Lock screen (Web & Mobile)
   if (mobileAppLocked) {
     const submitPinUnlock = async (e) => {
@@ -607,23 +624,6 @@ export function ClientPortal({
   const unsettledCount = unsettledBuys.length + unsettledSells.length;
   const settledCount = settledBuys.length + settledSells.length;
   const unreadNotifCount = notifications.filter((n) => n.unread).length;
-
-  // Two-way seen sync. Opening a section counts as having seen the
-  // notifications that pointed at it, so the bell stops advertising updates
-  // the client has already read in place. This watches activeView rather than
-  // hooking navigateTo because several places set the view directly.
-  useEffect(() => {
-    if (!activeView || activeView === 'notifications') return;
-    const ids = notifications.filter((n) => n.unread && n.targetView === activeView).map((n) => n.id);
-    if (ids.length > 0) onMarkNotificationsRead?.(ids);
-  }, [activeView, notifications, onMarkNotificationsRead]);
-
-  // The help chat is not a view of its own, so it needs its own sync.
-  useEffect(() => {
-    if (!chatOpen) return;
-    const ids = notifications.filter((n) => n.unread && n.targetView === 'chat').map((n) => n.id);
-    if (ids.length > 0) onMarkNotificationsRead?.(ids);
-  }, [chatOpen, notifications, onMarkNotificationsRead]);
 
   const activeChannelFlyers = flyers.filter((f) => {
     if (f.isActive === false) return false;
