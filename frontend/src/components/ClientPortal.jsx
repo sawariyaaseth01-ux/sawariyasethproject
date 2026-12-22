@@ -2835,7 +2835,7 @@ export function ClientPortal({
                                       {verticalToken}
                                     </div>
                                   </div>
-                                  <div className="flex flex-wrap gap-1.5 shrink-0">
+                                  <div className="flex flex-wrap gap-1.5 min-w-0">
                                     <button
                                       onClick={() => copyTextToClipboard(verticalToken, 'Token Details', showToast)}
                                       className="px-2.5 py-1 rounded-lg bg-navy-900 text-gold-300 font-bold text-[11px]"
@@ -3226,7 +3226,7 @@ export function ClientPortal({
                                       {verticalToken}
                                     </div>
                                   </div>
-                                  <div className="flex flex-wrap gap-1.5 shrink-0">
+                                  <div className="flex flex-wrap gap-1.5 min-w-0">
                                     <button
                                       onClick={() => copyTextToClipboard(verticalToken, 'Token Details', showToast)}
                                       className="px-2.5 py-1 rounded-lg bg-navy-900 text-gold-300 font-bold text-[11px]"

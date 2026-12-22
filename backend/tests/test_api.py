@@ -2005,6 +2005,88 @@ class TestSSTWBackend(unittest.TestCase):
             self.assertNotIn("Match Order", d_amt)
             self.assertIn("₹", d_amt)
 
+    def test_pool_token_assigned_on_purchase_shows_the_real_amount(self):
+        """The pool assigns a token with no admin in between.
+
+        The earlier fix covered the three admin issue-token endpoints, so the
+        pure resolver and those routes were green while this path, which runs
+        when a client places a USDT purchase, still copied the pool row's
+        "Open / Match Order" straight into the token the client reads. Driving
+        the portal in a browser showed "6. Amount: Open / Match Order" on a
+        pending order whose payable was known all along.
+        """
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from app.utils import ttl_invalidate
+        ttl_invalidate()
+
+        self.store["platform_settings"] = [
+            {
+                "id": 1,
+                "working_hours_start": "00:00",
+                "working_hours_end": "23:59",
+                "working_days": [0, 1, 2, 3, 4, 5, 6],
+                "admin_after_hours_override": True,
+            }
+        ]
+        self.store["products"] = [
+            {
+                "id": "usdt", "name": "USDT", "short_name": "USDT",
+                "is_live": True, "buy_enabled": True, "sell_enabled": True,
+                "buy_suspended": False, "sell_suspended": False,
+                "selling_out_of_stock": False, "purchasing_out_of_stock": False,
+                "base_buy_rate": 100.90, "base_sell_rate": 100.20, "sort_order": 1,
+                "buy_robot_mode": False, "sell_robot_mode": False,
+                "direct_sell_open": False, "sell_note": "", "disclaimer": "",
+            }
+        ]
+        self.store["product_slabs"] = [
+            {"id": "ubs5", "product_id": "usdt", "side": "buy", "label": "SLAB 5",
+             "min_qty": 10000, "max_qty": 19999, "range_text": "10,000 - 19999",
+             "offset_value": 0.0, "sort_order": 5},
+        ]
+        self.store["tokens"] = [
+            {"id": "TOK-950", "product_id": "open", "denomination": "ZZ Note",
+             "serial_number": "ZZT 100001", "holder_name": "ZZ Test Receiver",
+             "mobile": "9000000001", "city": "Jaipur",
+             "amount": "Open / Match Order", "remarks": "pool token",
+             "status": "Open", "returned_star": False},
+        ]
+        self.store["clients"][0]["first_login_completed"] = True
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.now_ist", return_value=datetime(2026, 12, 22, 14, 0, tzinfo=ZoneInfo("Asia/Kolkata"))),
+        ):
+            cli = self.client.post("/api/auth/client/pin-login", json={"pin": "2580"}).json()
+            ch = {"Authorization": f"Bearer {cli['access_token']}"}
+
+            res = self.client.post(
+                "/api/client/buy-orders",
+                headers=ch,
+                json={"product_id": "usdt", "slab_id": "ubs5", "quantity": 10000},
+            )
+            self.assertEqual(res.status_code, 200, res.text)
+            order = res.json()["order"]
+
+            # 100.90 x 10,000, the figure the portal showed on the order itself.
+            payable = "\u20b9 10,09,000.00"
+            self.assertEqual(order["originToken"]["amount"], payable)
+            self.assertIn(f"6. Amount: {payable}", order["tokenSummary"])
+            self.assertNotIn("Open / Match Order", order["tokenSummary"])
+
+            # And the client reads it off their own pending list, not just the
+            # create response.
+            boot = self.client.get("/api/client/bootstrap", headers=ch).json()
+            mine = [o for o in boot["buyOrders"] if o["id"] == order["id"]]
+            self.assertEqual(len(mine), 1)
+            self.assertNotIn("Open / Match Order", mine[0]["tokenSummary"])
+
     def test_client_cancel_releases_the_token_and_leaves_their_screen(self):
         """A client cancelling their own purchase.
 

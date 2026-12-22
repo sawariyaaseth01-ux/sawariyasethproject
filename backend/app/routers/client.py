@@ -38,6 +38,7 @@ from app.utils import (
     serialize_buy_order,
     serialize_client,
     serialize_domestic_transfer,
+    resolve_issued_token_amount,
     return_token_to_saved_pool,
     serialize_faq,
     serialize_sell_order,
@@ -343,7 +344,15 @@ def create_buy_order(body: BuyOrderCreateRequest, client: dict = Depends(get_cur
         "name": open_tok.get("holder_name") or "-",
         "mobile": open_tok.get("mobile") or "-",
         "city": open_tok.get("city") or "-",
-        "amount": open_tok.get("amount") or "-",
+        # A token waiting in the pool carries "Open / Match Order", because its
+        # amount is only known once it is matched to an order. Handing that
+        # text to the client leaves them a token with no figure to pay, so the
+        # order's own payable is substituted here. The admin's issue-token
+        # endpoints resolve the same way; this is the path where the pool
+        # assigns a token on its own, with no admin in between.
+        "amount": resolve_issued_token_amount(
+            open_tok.get("amount"), "", total_amount,
+        ) or "-",
         "remark": open_tok.get("remarks") or "-",
     }
     token_summary = (
