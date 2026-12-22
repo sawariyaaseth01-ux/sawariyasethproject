@@ -2005,6 +2005,139 @@ class TestSSTWBackend(unittest.TestCase):
             self.assertNotIn("Match Order", d_amt)
             self.assertIn("₹", d_amt)
 
+    def test_client_cancel_releases_the_token_and_leaves_their_screen(self):
+        """A client cancelling their own purchase.
+
+        The Cancel Purchase button was calling the ADMIN cancel endpoint, so
+        it answered "Admin access required." and the order stayed where it
+        was. The client endpoint must accept it, put the token back in Saved
+        Tokens, and mark it so the portal can drop it from their screen.
+        """
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from app.utils import ttl_invalidate
+        ttl_invalidate()
+
+        self.store["platform_settings"] = [
+            {
+                "id": 1,
+                "working_hours_start": "00:00",
+                "working_hours_end": "23:59",
+                "working_days": [0, 1, 2, 3, 4, 5, 6],
+                "admin_after_hours_override": True,
+            }
+        ]
+        self.store["products"] = [
+            {
+                "id": "usdt", "name": "USDT", "short_name": "USDT",
+                "is_live": True, "buy_enabled": True, "sell_enabled": True,
+                "buy_suspended": False, "sell_suspended": False,
+                "selling_out_of_stock": False, "purchasing_out_of_stock": False,
+                "base_buy_rate": 100.0, "base_sell_rate": 98.8, "sort_order": 1,
+            }
+        ]
+        self.store["product_slabs"] = [
+            {"id": "ubs1", "product_id": "usdt", "side": "buy", "label": "SLAB 1",
+             "min_qty": 1, "max_qty": 50000, "range_text": "1 - 50,000",
+             "offset_value": 0.0, "sort_order": 1},
+        ]
+        self.store["tokens"] = [
+            {"id": "TOK-901", "product_id": "open", "denomination": "5",
+             "serial_number": "Bhg 552245", "holder_name": "Raja",
+             "mobile": "9990099900", "city": "Delhi",
+             "amount": "Open / Match Order", "remarks": "Watsapp call only",
+             "status": "Open", "returned_star": False},
+        ]
+        self.store["clients"][0]["first_login_completed"] = True
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.now_ist", return_value=datetime(2026, 12, 21, 14, 0, tzinfo=ZoneInfo("Asia/Kolkata"))),
+        ):
+            cli = self.client.post("/api/auth/client/pin-login", json={"pin": "2580"}).json()
+            ch = {"Authorization": f"Bearer {cli['access_token']}"}
+
+            order = self.client.post(
+                "/api/client/buy-orders",
+                headers=ch,
+                json={"product_id": "usdt", "slab_id": "ubs1", "quantity": 3000},
+            ).json()["order"]
+            oid = order["id"]
+            # The order consumed the pooled token.
+            self.assertEqual(order["tokenId"], "TOK-901")
+            self.assertNotEqual(self.store["tokens"][0]["status"], "Open")
+            self.assertFalse(order["cancelledByClient"])
+
+            # The admin endpoint is what the button used to call, and it is
+            # still closed to a client token.
+            self.assertEqual(
+                self.client.post(f"/api/admin/buy-orders/{oid}/cancel", headers=ch).status_code,
+                403,
+            )
+
+            # The client's own endpoint accepts it.
+            cancelled = self.client.post(f"/api/client/buy-orders/{oid}/cancel", headers=ch)
+            self.assertEqual(cancelled.status_code, 200, cancelled.text)
+            body = cancelled.json()["order"]
+            self.assertEqual(body["status"], "Cancelled")
+            # Marked, so the portal drops it from the client's screen.
+            self.assertTrue(body["cancelledByClient"])
+
+            # The token is back in Saved Tokens, starred as returned.
+            tok = self.store["tokens"][0]
+            self.assertEqual(tok["status"], "Open")
+            self.assertTrue(tok["returned_star"])
+
+            # An order the ADMIN declines is NOT marked, so the client still
+            # sees it and knows it was refused.
+            second = self.client.post(
+                "/api/client/buy-orders",
+                headers=ch,
+                json={"product_id": "usdt", "slab_id": "ubs1", "quantity": 1000},
+            ).json()["order"]
+            adm_tok = self.client.post(
+                "/api/auth/admin/login",
+                json={"username": "admin", "password": "Admin@123"},
+            ).json()["access_token"]
+            declined = self.client.post(
+                f"/api/admin/buy-orders/{second['id']}/cancel",
+                headers={"Authorization": f"Bearer {adm_tok}"},
+            )
+            self.assertEqual(declined.status_code, 200, declined.text)
+            self.assertEqual(declined.json()["order"]["status"], "Cancelled")
+            self.assertFalse(declined.json()["order"]["cancelledByClient"])
+
+    def test_hand_typed_token_also_returns_to_the_pool(self):
+        """An AED token the admin typed carries no token_id.
+
+        It is matched back to the pool on its serial instead, otherwise a
+        token issued that way would stay Used forever and drain the pool.
+        """
+        from app.utils import return_token_to_saved_pool
+
+        self.store["tokens"] = [
+            {"id": "TOK-777", "serial_number": "Bhg 552245", "status": "Used", "returned_star": False},
+        ]
+        returned = return_token_to_saved_pool(
+            self.fake_sb,
+            {"token_id": "", "origin_token": {"serial": "Bhg 552245"}},
+        )
+        self.assertEqual(returned, "TOK-777")
+        self.assertEqual(self.store["tokens"][0]["status"], "Open")
+        self.assertTrue(self.store["tokens"][0]["returned_star"])
+
+        # Nothing to match: no crash, nothing touched.
+        self.assertEqual(return_token_to_saved_pool(self.fake_sb, {"token_id": ""}), "")
+        self.assertEqual(
+            return_token_to_saved_pool(self.fake_sb, {"token_id": "", "origin_token": {"serial": "NOPE"}}),
+            "",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

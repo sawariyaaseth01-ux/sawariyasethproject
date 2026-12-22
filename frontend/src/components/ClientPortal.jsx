@@ -593,12 +593,15 @@ export function ClientPortal({
   );
   const unsettledBuys = buyOrders.filter((o) => o.status === 'Unsettled Sale' && o.paymentReceiptUploaded);
   const settledBuys = buyOrders.filter((o) => o.status === 'Completed Sale');
-  const cancelledBuys = buyOrders.filter((o) => o.status === 'Cancelled');
+  // A purchase the client cancelled themselves leaves their screen entirely.
+  // One the ADMIN declined stays, so the client can see that it was refused
+  // and why.
+  const cancelledBuys = buyOrders.filter((o) => o.status === 'Cancelled' && !o.cancelledByClient);
 
   const pendingSells = sellOrders.filter((s) => s.status === 'Pending Purchase' && !s.paymentReceiptUploaded);
   const unsettledSells = sellOrders.filter((s) => s.status === 'Pending Purchase' && s.paymentReceiptUploaded);
   const settledSells = sellOrders.filter((s) => s.status === 'Completed Purchase');
-  const cancelledSells = sellOrders.filter((s) => s.status === 'Cancelled');
+  const cancelledSells = sellOrders.filter((s) => s.status === 'Cancelled' && !s.cancelledByClient);
 
   const pendingCount = pendingBuys.length + pendingSells.length;
   const unsettledCount = unsettledBuys.length + unsettledSells.length;

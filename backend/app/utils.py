@@ -180,6 +180,34 @@ def compute_charge_breakdown(charges: str, base_amount: float | int | None, weig
     return (charge_val, real_amt, round(real_amt + charge_val, 2))
 
 
+def return_token_to_saved_pool(sb, order_row: dict) -> str:
+    """Put a cancelled order's token back in Saved Tokens. Returns its id.
+
+    Orders that drew a token from the pool carry token_id. An AED token the
+    admin typed in by hand does not, so the token is matched on its serial
+    instead -- otherwise a token issued that way would stay Used forever and
+    quietly drain the pool.
+    """
+    token_id = str(order_row.get("token_id") or "").strip()
+    if not token_id:
+        origin = order_row.get("origin_token") or {}
+        serial = str(origin.get("serial") or "").strip()
+        if not serial:
+            return ""
+        try:
+            found = sb.table("tokens").select("id").eq("serial_number", serial).limit(1).execute().data or []
+        except Exception:
+            return ""
+        if not found:
+            return ""
+        token_id = found[0]["id"]
+    try:
+        sb.table("tokens").update({"status": "Open", "returned_star": True}).eq("id", token_id).execute()
+    except Exception:
+        return ""
+    return token_id
+
+
 def resolve_issued_token_amount(
     raw_amount: str,
     charges: str,
@@ -467,9 +495,24 @@ def get_flyer_placement(row: dict) -> str:
         return _FLYER_PLACEMENT_FALLBACK.get(row.get("id") or "", "Top Banner")
 
 
+def _was_cancelled_by_client(o: dict) -> bool:
+    """True when the client cancelled this order themselves.
+
+    Read from the conversation's own marker rather than its wording, so a
+    change of wording cannot quietly turn this off.
+    """
+    if o.get("status") != "Cancelled":
+        return False
+    for entry in (o.get("aed_conversation") or []):
+        if isinstance(entry, dict) and entry.get("event") == "client_cancelled":
+            return True
+    return False
+
+
 def serialize_buy_order(o: dict) -> dict:
     return {
         "id": o["id"],
+        "cancelledByClient": _was_cancelled_by_client(o),
         "clientId": o["client_id"],
         "clientName": o["client_name"],
         "productId": o["product_id"],
@@ -513,6 +556,7 @@ def serialize_buy_order(o: dict) -> dict:
 def serialize_sell_order(s: dict) -> dict:
     return {
         "id": s["id"],
+        "cancelledByClient": _was_cancelled_by_client(s),
         "clientId": s["client_id"],
         "clientName": s["client_name"],
         "productId": s["product_id"],

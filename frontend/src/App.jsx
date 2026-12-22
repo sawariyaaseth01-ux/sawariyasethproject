@@ -1110,7 +1110,7 @@ export default function App() {
           }
           onCancelBuyOrder={(id) =>
             wrapAction(
-              () => api.cancelBuyOrder(id),
+              () => api.adminCancelBuyOrder(id),
               `★ Order ${id} cancelled. Unused token returned to Open Token pool with Star (★) badge!`,
               (r) => {
                 upsertById(setBuyOrders, r.order);

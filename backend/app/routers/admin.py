@@ -49,6 +49,7 @@ from app.utils import (
     run_parallel,
     run_weekly_sunday_purge_if_due,
     resolve_issued_token_amount,
+    return_token_to_saved_pool,
     serialize_faq,
     serialize_buy_order,
     serialize_client,
@@ -549,8 +550,7 @@ def cancel_buy_order(order_id: str):
         "unread_by_admin": False,
     }).eq("id", order_id).execute().data[0]
     reset_order_unread(order_id)
-    if ord_row.get("token_id"):
-        sb.table("tokens").update({"status": "Open", "returned_star": True}).eq("id", ord_row["token_id"]).execute()
+    return_token_to_saved_pool(sb, ord_row)
     record_activity_notification(
         sb,
         target_role="client",

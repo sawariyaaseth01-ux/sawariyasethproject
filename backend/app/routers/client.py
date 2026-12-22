@@ -38,6 +38,7 @@ from app.utils import (
     serialize_buy_order,
     serialize_client,
     serialize_domestic_transfer,
+    return_token_to_saved_pool,
     serialize_faq,
     serialize_sell_order,
     set_dt_unread_fallback,
@@ -628,15 +629,21 @@ def cancel_client_buy_order(order_id: str, client: dict = Depends(get_current_cl
             detail="Order cannot be cancelled after receipt upload or completion.",
         )
     convo = list(ord_row.get("aed_conversation") or [])
-    convo.append({"sender": "Client", "text": "Client declined / cancelled this purchase order."})
+    # The marker, not the text, is what the portal reads: a purchase the
+    # client cancelled themselves disappears from their screen, while one the
+    # admin declined stays visible so they can see why.
+    convo.append({
+        "sender": "Client",
+        "event": "client_cancelled",
+        "text": "Client declined / cancelled this purchase order.",
+    })
     updated = sb.table("buy_orders").update({
         "status": "Cancelled",
         "aed_conversation": convo,
         "unread_by_admin": True,
     }).eq("id", order_id).execute().data[0]
     bump_order_unread(order_id)
-    if ord_row.get("token_id"):
-        sb.table("tokens").update({"status": "Open", "returned_star": True}).eq("id", ord_row["token_id"]).execute()
+    return_token_to_saved_pool(sb, ord_row)
     record_activity_notification(
         sb,
         target_role="admin",
@@ -958,7 +965,11 @@ def cancel_client_sell_order(sell_id: str, client: dict = Depends(get_current_cl
             detail="Sell order cannot be cancelled after token receipt upload or completion.",
         )
     convo = list(row.get("aed_conversation") or [])
-    convo.append({"sender": "Client", "text": "Client declined / cancelled this sell order."})
+    convo.append({
+        "sender": "Client",
+        "event": "client_cancelled",
+        "text": "Client declined / cancelled this sell order.",
+    })
     updated = sb.table("sell_orders").update({
         "status": "Cancelled",
         "aed_conversation": convo,

@@ -278,7 +278,7 @@ export const api = {
     if (file) fd.append('file', file);
     return request(`/api/admin/buy-orders/${orderId}/complete`, { method: 'POST', body: fd });
   },
-  cancelBuyOrder: (orderId) => request(`/api/admin/buy-orders/${orderId}/cancel`, { method: 'POST' }),
+  adminCancelBuyOrder: (orderId) => request(`/api/admin/buy-orders/${orderId}/cancel`, { method: 'POST' }),
   adminReplyBuyOrder: (orderId, payload) =>
     request(`/api/admin/buy-orders/${orderId}/reply`, { method: 'POST', body: JSON.stringify(payload) }),
   adminIssueBuyToken: (orderId, token) =>
