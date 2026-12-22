@@ -97,12 +97,12 @@ export function ClientPortal({
 
   // Buy form state
   const [buySlabId, setBuySlabId] = useState('');
-  const [buyQty, setBuyQty] = useState('16788');
+  const [buyQty, setBuyQty] = useState('');
   const [aedBuyCity, setAedBuyCity] = useState('Dubai (DXB)');
 
   // AED Sell form state
   const [aedSellSlabId, setAedSellSlabId] = useState('');
-  const [aedSellQty, setAedSellQty] = useState('25000');
+  const [aedSellQty, setAedSellQty] = useState('');
   // Sell payout — Option 1: cash in an Indian city
   const [aedCashCity, setAedCashCity] = useState('');
   const [aedCashNote, setAedCashNote] = useState('');
@@ -462,6 +462,19 @@ export function ClientPortal({
     if (sellPanelOpen && onOpenChat) onOpenChat();
   }, [sellPanelOpen]);
 
+  // Which product/action panel is open, as a stable string. Changing it means the
+  // client opened a different panel, so the quantity boxes start empty again and
+  // no slab is shown as ACTIVE before they have typed anything.
+  const openSlabKey = Object.entries(openSlabActionByProduct)
+    .filter(([, action]) => Boolean(action))
+    .map(([pid, action]) => `${pid}:${action}`)
+    .join(',');
+  useEffect(() => {
+    if (!openSlabKey) return;
+    setBuyQty('');
+    setAedSellQty('');
+  }, [openSlabKey]);
+
   // Admin support thread, shaped for <OrderChatBox />
   const supportChatMessages = (chatMessages || []).map((m) => ({
     sender: m.sender === 'admin' ? 'Admin' : m.sender === 'user' ? 'You' : 'Support Desk',
@@ -709,6 +722,9 @@ export function ClientPortal({
     const previewRate = activeBuySlab ? getSlabEffectiveRate(prod, activeBuySlab, false) : 0;
     const previewValid = Boolean(matchedBuySlab && previewQty > 0);
     const matchedSellSlab = findMatchingSlab(prod.sellSlabs, aedSellQty);
+    // An untouched box is not a mistake, so it must not be shown in red.
+    const buyQtyEntered = String(buyQty ?? '').trim() !== '';
+    const sellQtyEntered = String(aedSellQty ?? '').trim() !== '';
 
     const sellFieldCls =
       'w-full px-2.5 py-1.5 text-xs rounded-lg bg-navy-800/90 border border-gold-500/40 text-white placeholder:text-slate-400 focus:outline-none focus:border-gold-400';
@@ -929,7 +945,11 @@ export function ClientPortal({
                     <span className={`w-1.5 h-1.5 rounded-full ${sellingOos || ratesSuspended ? 'bg-amber-400' : 'bg-gold-400'}`} />
                     <span>BUY</span>
                   </span>
-                  <span className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-white tracking-tight leading-tight">
+                  <span
+                    className={`${
+                      ratesSuspended || sellingOos ? '' : 'rate-blink '
+                    }text-lg sm:text-xl font-extrabold font-mono tabular-nums text-white tracking-tight leading-tight`}
+                  >
                     ₹{Number(prod.baseBuyRate).toFixed(2)}
                   </span>
                 </button>
@@ -977,7 +997,11 @@ export function ClientPortal({
                     <span className={`w-1.5 h-1.5 rounded-full ${purchasingOos || ratesSuspended ? 'bg-amber-500' : 'bg-emerald-500'}`} />
                     <span>SELL</span>
                   </span>
-                  <span className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-emerald-700 tracking-tight leading-tight">
+                  <span
+                    className={`${
+                      ratesSuspended || purchasingOos ? '' : 'rate-blink '
+                    }text-lg sm:text-xl font-extrabold font-mono tabular-nums text-emerald-700 tracking-tight leading-tight`}
+                  >
                     ₹{Number(prod.baseSellRate).toFixed(2)}
                   </span>
                 </button>
@@ -1120,12 +1144,16 @@ export function ClientPortal({
                           className={`w-full px-2.5 py-1.5 text-xs border rounded-lg font-semibold truncate ${
                             matchedBuySlab
                               ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
-                              : 'bg-rose-500/15 border-rose-400/45 text-rose-200'
+                              : buyQtyEntered
+                              ? 'bg-rose-500/15 border-rose-400/45 text-rose-200'
+                              : 'bg-navy-800/60 border-gold-500/25 text-slate-400 font-normal'
                           }`}
                         >
                           {matchedBuySlab
                             ? `${matchedBuySlab.label}: ${matchedBuySlab.rangeText} (@ ₹${previewRate.toFixed(2)})`
-                            : 'Enter valid quantity to match slab'}
+                            : buyQtyEntered
+                            ? 'Enter valid quantity to match slab'
+                            : '—'}
                         </div>
                       </div>
                     </div>
@@ -1145,9 +1173,15 @@ export function ClientPortal({
                     )}
                     <div className="p-2.5 rounded-xl bg-navy-900/95 border border-gold-500/40 text-xs">
                       {!previewValid ? (
-                        <span className="text-rose-300 font-semibold text-[11px]">
-                          ⚠️ Enter a valid quantity within the available slab ranges above.
-                        </span>
+                        buyQtyEntered ? (
+                          <span className="text-rose-300 font-semibold text-[11px]">
+                            ⚠️ Enter a valid quantity within the available slab ranges above.
+                          </span>
+                        ) : (
+                          <span className="text-slate-400 text-[11px]">
+                            Enter your quantity above to see the applicable slab, rate and amount.
+                          </span>
+                        )
                       ) : (
                         (() => {
                           const totalPayable = previewQty * previewRate;
@@ -1281,12 +1315,16 @@ export function ClientPortal({
                   className={`w-full px-2.5 py-1.5 text-xs rounded-lg border font-semibold truncate ${
                     matchedSellSlab
                       ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
-                      : 'bg-rose-500/15 border-rose-400/45 text-rose-200'
+                      : sellQtyEntered
+                      ? 'bg-rose-500/15 border-rose-400/45 text-rose-200'
+                      : 'bg-navy-800/60 border-gold-500/25 text-slate-400 font-normal'
                   }`}
                 >
                   {matchedSellSlab
                     ? `${matchedSellSlab.label}: ${matchedSellSlab.rangeText} (@ ₹${getSlabEffectiveRate(prod, matchedSellSlab, true).toFixed(2)})`
-                    : 'Enter valid AED quantity'}
+                    : sellQtyEntered
+                    ? 'Enter valid AED quantity'
+                    : '—'}
                 </div>
               </div>
             </div>
