@@ -48,6 +48,112 @@ async function request(path, options = {}) {
   return data;
 }
 
+/**
+ * Subscribe to "something changed" pushes from the server.
+ *
+ * The app used to re-fetch its entire bootstrap every 5 seconds, which made
+ * updates feel slow and put every open tab on a constant drip of heavy
+ * requests. The server now holds a stream open and says the moment anything
+ * changes, so a change reaches the screen in well under a second.
+ *
+ * This uses fetch + ReadableStream rather than the browser's EventSource on
+ * purpose: EventSource cannot send an Authorization header, which would force
+ * the login token into the query string, where proxy and access logs would
+ * record it.
+ *
+ * @param {{ onChange: () => void }} handlers
+ * @returns {() => void} call to stop listening
+ */
+export function subscribeToChanges({ onChange }) {
+  let stopped = false;
+  let controller = null;
+  let retryStep = 0;
+  let retryTimer = null;
+
+  const scheduleReconnect = () => {
+    if (stopped) return;
+    retryStep = Math.min(retryStep + 1, 6);
+    const waitMs = Math.min(1000 * 2 ** (retryStep - 1), 30000);
+    retryTimer = setTimeout(connect, waitMs);
+  };
+
+  async function connect() {
+    if (stopped) return;
+    const token = getStoredToken();
+    if (!token) {
+      scheduleReconnect();
+      return;
+    }
+    controller = new AbortController();
+    try {
+      const res = await fetch(`${API_BASE}/api/events/stream`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+      if (!res.ok || !res.body) throw new Error(`stream failed (${res.status})`);
+
+      retryStep = 0;
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let lastVersion = null;
+
+      while (!stopped) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        let split = buffer.indexOf('\n\n');
+        while (split !== -1) {
+          const frame = buffer.slice(0, split);
+          buffer = buffer.slice(split + 2);
+          // Lines starting with ":" are keep-alive comments, not events.
+          const dataLine = frame.split('\n').find((line) => line.startsWith('data:'));
+          if (dataLine) {
+            try {
+              const payload = JSON.parse(dataLine.slice(5).trim());
+              if (typeof payload.v === 'number') {
+                // The first frame only reports where the counter stands; the
+                // app has just loaded its data, so there is nothing to do.
+                if (lastVersion !== null && payload.v !== lastVersion) onChange();
+                lastVersion = payload.v;
+              }
+            } catch {
+              // A truncated or malformed frame is not worth dropping the
+              // stream over; the next one will carry the current version.
+            }
+          }
+          split = buffer.indexOf('\n\n');
+        }
+      }
+    } catch {
+      // Network blip, server restart, or the tab being frozen. Reconnect.
+    }
+    if (!stopped) scheduleReconnect();
+  }
+
+  connect();
+
+  return () => {
+    stopped = true;
+    if (retryTimer) clearTimeout(retryTimer);
+    try {
+      controller?.abort();
+    } catch {
+      // Already closed.
+    }
+  };
+}
+
+// A mark-read call takes nothing (clear every unread one), a single id, or an
+// array of ids, so that opening a section can clear all of its notifications
+// in one request.
+function markReadBody(target) {
+  if (Array.isArray(target)) return JSON.stringify({ notification_ids: target });
+  return JSON.stringify(target ? { notification_id: target } : {});
+}
+
 export const api = {
   // Auth
   clientLogin: (payload) => request('/api/auth/client/login', { method: 'POST', body: JSON.stringify(payload) }),
@@ -105,10 +211,10 @@ export const api = {
     request(`/api/client/buy-orders/${orderId}/destination-token`, { method: 'POST', body: JSON.stringify(token) }),
   cancelBuyOrder: (orderId) => request(`/api/client/buy-orders/${orderId}/cancel`, { method: 'POST' }),
   cancelSellOrder: (sellId) => request(`/api/client/sell-orders/${sellId}/cancel`, { method: 'POST' }),
-  markClientNotificationsRead: (notification_id = null) =>
+  markClientNotificationsRead: (target = null) =>
     request('/api/client/notifications/mark-read', {
       method: 'POST',
-      body: JSON.stringify(notification_id ? { notification_id } : {}),
+      body: markReadBody(target),
     }),
 
   createSellOrder: (payload) => request('/api/client/sell-orders', { method: 'POST', body: JSON.stringify(payload) }),
@@ -213,10 +319,10 @@ export const api = {
   },
   adminCancelDomesticTransfer: (dtId) =>
     request(`/api/admin/domestic-transfers/${dtId}/cancel`, { method: 'POST' }),
-  adminMarkNotificationsRead: (notification_id = null) =>
+  adminMarkNotificationsRead: (target = null) =>
     request('/api/admin/notifications/mark-read', {
       method: 'POST',
-      body: JSON.stringify(notification_id ? { notification_id } : {}),
+      body: markReadBody(target),
     }),
 
   adminListClients: () => request('/api/admin/clients'),

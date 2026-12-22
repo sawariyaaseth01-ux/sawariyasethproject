@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { api, clearAuthSession, getStoredToken, setAuthSession } from './api';
+import { api, clearAuthSession, getStoredToken, setAuthSession, subscribeToChanges } from './api';
 import { AdminPanel } from './components/AdminPanel';
 import { AuthGate } from './components/AuthGate';
 import { BrandLogo } from './components/BrandLogo';
@@ -433,15 +433,68 @@ export default function App() {
     refreshData(roleRef.current);
   }, [refreshData]);
 
+  /**
+   * Mark notifications as read: locally first, so the badge drops at once,
+   * then on the server.
+   *
+   * `target` is null for every unread one, a single id, or an array of ids.
+   * An empty array means "nothing matched", which must not be mistaken for
+   * "clear everything".
+   */
+  const applyNotificationsRead = useCallback((target, apiFn) => {
+    const isList = Array.isArray(target);
+    if (isList && target.length === 0) return;
+    const matches = (n) => (isList ? target.includes(n.id) : !target || n.id === target);
+
+    setNotifications((prev) => prev.map((n) => (matches(n) ? { ...n, unread: false } : n)));
+
+    apiFn(target)
+      .then((res) => {
+        if (!Array.isArray(res?.notifications)) return;
+        setNotifications((prev) => {
+          // Locally derived entries are not stored server-side, so carry them
+          // across the refresh rather than letting the server reply drop them.
+          const derived = prev
+            .filter((x) => String(x.id).startsWith('DIFF-'))
+            .map((x) => (matches(x) ? { ...x, unread: false } : x));
+          return [...res.notifications, ...derived].slice(0, 100);
+        });
+      })
+      .catch(() => {});
+  }, []);
+
+  // Live updates. The server holds a stream open and says the moment anything
+  // changes, so an update reaches the screen in well under a second instead of
+  // waiting out a polling tick. The slow interval below is only a safety net,
+  // for a dropped stream or a deployment running more than one worker.
   useEffect(() => {
-    if (!role) return;
-    const interval = setInterval(() => {
-      if (document.visibilityState === 'visible' && busyRef.current === 0 && !mobileAppLocked) {
-        refreshData(role);
+    if (!role) return undefined;
+    let retryTimer = null;
+
+    const pull = () => {
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
       }
-    }, 5000);
-    return () => clearInterval(interval);
-  }, [role, mobileAppLocked, refreshData]);
+      if (document.visibilityState !== 'visible' || mobileAppLockedRef.current) return;
+      if (busyRef.current !== 0) {
+        // A write of our own is in flight. Re-check shortly so a change that
+        // landed mid-write is not held back until the safety net fires.
+        retryTimer = setTimeout(pull, 1200);
+        return;
+      }
+      refreshData(role);
+    };
+
+    const unsubscribe = subscribeToChanges({ onChange: pull });
+    const safetyNet = setInterval(pull, 30000);
+
+    return () => {
+      unsubscribe();
+      clearInterval(safetyNet);
+      if (retryTimer) clearTimeout(retryTimer);
+    };
+  }, [role, refreshData]);
 
   useEffect(() => {
     if (!role) return;
@@ -693,22 +746,9 @@ export default function App() {
           chatMessages={chatMessages}
           rateHistory={rateHistory}
           notifications={notifications}
-          onMarkNotificationsRead={(notifId = null) => {
-            setNotifications((prev) =>
-              prev.map((n) => (!notifId || n.id === notifId ? { ...n, unread: false } : n))
-            );
-            api
-              .markClientNotificationsRead(notifId)
-              .then((r) => {
-                if (Array.isArray(r?.notifications)) {
-                  setNotifications((prev) => {
-                    const diffs = prev.filter((x) => String(x.id).startsWith('DIFF-')).map((x) => (!notifId || x.id === notifId ? { ...x, unread: false } : x));
-                    return [...r.notifications, ...diffs].slice(0, 100);
-                  });
-                }
-              })
-              .catch(() => {});
-          }}
+          onMarkNotificationsRead={(target = null) =>
+            applyNotificationsRead(target, api.markClientNotificationsRead)
+          }
           mobileAppLocked={mobileAppLocked}
           onUnlockMobilePin={async (pin) => {
             try {
@@ -941,22 +981,9 @@ export default function App() {
           liveClients={liveClients}
           rateHistory={rateHistory}
           notifications={notifications}
-          onMarkNotificationsRead={(notifId = null) => {
-            setNotifications((prev) =>
-              prev.map((n) => (!notifId || n.id === notifId ? { ...n, unread: false } : n))
-            );
-            api
-              .adminMarkNotificationsRead(notifId)
-              .then((r) => {
-                if (Array.isArray(r?.notifications)) {
-                  setNotifications((prev) => {
-                    const diffs = prev.filter((x) => String(x.id).startsWith('DIFF-')).map((x) => (!notifId || x.id === notifId ? { ...x, unread: false } : x));
-                    return [...r.notifications, ...diffs].slice(0, 100);
-                  });
-                }
-              })
-              .catch(() => {});
-          }}
+          onMarkNotificationsRead={(target = null) =>
+            applyNotificationsRead(target, api.adminMarkNotificationsRead)
+          }
           onToggleAfterHoursOverride={() =>
             wrapAction(
               () => api.toggleAfterHoursOverride(),

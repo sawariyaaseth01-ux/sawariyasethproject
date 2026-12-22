@@ -174,7 +174,7 @@ export function AdminPanel({
   const [selectedUsdtPurchaseId, setSelectedUsdtPurchaseId] = useState(null);
   const [selectedAedSaleId, setSelectedAedSaleId] = useState(null);
   const [selectedAedPurchaseId, setSelectedAedPurchaseId] = useState(null);
-  const [notifFilter, setNotifFilter] = useState('All');
+  const [notifFilter, setNotifFilter] = useState('Active');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   const stageAdminImage = (label, event, onConfirm) => {
@@ -276,6 +276,15 @@ export function AdminPanel({
   const unreadChatCount = chatMessages.filter((m) => m.sender === 'user' && m.unreadByAdmin).length;
   const unreadAttendanceCount = attendanceLogs.filter((a) => a.unreadByAdmin).length;
   const unreadNotifCount = notifications.filter((n) => n.unread).length;
+
+  // Two-way seen sync. Opening a section counts as having seen the
+  // notifications that pointed at it, so the bell stops carrying items the
+  // admin has already dealt with inside the section itself.
+  useEffect(() => {
+    if (!activeModule || activeModule === 'notifications') return;
+    const ids = notifications.filter((n) => n.unread && n.targetView === activeModule).map((n) => n.id);
+    if (ids.length > 0) onMarkNotificationsRead?.(ids);
+  }, [activeModule, notifications, onMarkNotificationsRead]);
   const liveClientCount = liveClients.length;
 
   // Section 7.1: Admin notification alert sound selector + auto-play on new unread alerts
@@ -1653,7 +1662,12 @@ export function AdminPanel({
           <div className="max-w-5xl mx-auto space-y-4">
           {/* 0. NOTIFICATIONS */}
           {activeModule === 'notifications' && (() => {
+            const viewedNotifCount = notifications.filter((n) => !n.unread).length;
             const filteredNotifs = notifications.filter((n) => {
+              // "Active" is the default so read items clear out of the way
+              // instead of stacking up as stale icons.
+              if (notifFilter === 'Active') return n.unread;
+              if (notifFilter === 'Viewed') return !n.unread;
               if (notifFilter === 'Accepted') return n.eventType === 'accepted';
               if (notifFilter === 'Declined') return n.eventType === 'declined';
               if (notifFilter === 'Submitted & Messages') return n.eventType === 'submitted' || n.eventType === 'info';
@@ -1720,14 +1734,16 @@ export function AdminPanel({
                   )}
                 </div>
                 {renderFilterTabs(
-                  ['All', 'Accepted', 'Declined', 'Submitted & Messages'],
+                  ['Active', 'Accepted', 'Declined', 'Submitted & Messages', 'Viewed', 'All'],
                   notifFilter,
                   setNotifFilter,
                   null
                 )}
                 {filteredNotifs.length === 0 ? (
                   <div className="p-6 bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
-                    No client activity notifications in this filter yet.
+                    {notifFilter === 'Active'
+                      ? '✅ All caught up — no unread client activity.'
+                      : 'No client activity notifications in this filter yet.'}
                   </div>
                 ) : (
                   <div className="space-y-2 max-w-4xl">

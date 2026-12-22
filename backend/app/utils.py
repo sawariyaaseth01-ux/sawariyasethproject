@@ -1009,15 +1009,31 @@ def mark_activity_notifications_read(
     target_role: str,
     client_id: str | None = None,
     notif_id: str | None = None,
+    notif_ids: list | None = None,
 ) -> None:
+    """Mark one notification, a named set of them, or every unread one, as read.
+
+    The set form exists so that opening a section can clear every notification
+    that pointed at it in a single request, instead of one request per
+    notification.
+    """
     global _ACTIVITY_NOTIFS_TABLE_DISABLED
+    ids = [str(i) for i in (notif_ids or []) if str(i).strip()]
+    if notif_id:
+        ids.append(str(notif_id))
+    # A caller that asked to clear a specific set, but whose set came out
+    # empty, meant "nothing to do" -- not "clear everything".
+    if notif_ids is not None and not ids:
+        return
     if not _ACTIVITY_NOTIFS_TABLE_DISABLED:
         try:
             q = sb.table("activity_notifications").update({"unread": False}).eq("target_role", target_role)
             if target_role == "client" and client_id:
                 q = q.eq("client_id", client_id)
-            if notif_id:
-                q = q.eq("id", notif_id)
+            if len(ids) == 1:
+                q = q.eq("id", ids[0])
+            elif ids:
+                q = q.in_("id", ids)
             else:
                 q = q.eq("unread", True)
             q.execute()

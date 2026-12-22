@@ -16,6 +16,8 @@ import {
 import { BrandLogo } from './BrandLogo';
 import { ClientProfileModal, ModalShell } from './Modals';
 import { OrderChatBox } from './OrderChatBox';
+import { ActionButton } from './ActionButton';
+import { TransactionLog } from './TransactionLog';
 import { RateHistoryTable } from './RateHistoryTable';
 
 export function ClientPortal({
@@ -87,7 +89,10 @@ export function ClientPortal({
     setActiveView(view);
   };
   const [txSubTab, setTxSubTab] = useState('all');
-  const [notifFilter, setNotifFilter] = useState('all');
+  const [notifFilter, setNotifFilter] = useState('active');
+  // Transaction History: 'purchase' = things the client bought, 'sell' = sold.
+  const [historyTab, setHistoryTab] = useState('purchase');
+  const [openHistoryId, setOpenHistoryId] = useState('');
   const [selectedProductId, setSelectedProductId] = useState('usdt');
   const [openSlabActionByProduct, setOpenSlabActionByProduct] = useState({});
   const [chatOpen, setChatOpen] = useState(false);
@@ -560,6 +565,23 @@ export function ClientPortal({
   const unsettledCount = unsettledBuys.length + unsettledSells.length;
   const settledCount = settledBuys.length + settledSells.length;
   const unreadNotifCount = notifications.filter((n) => n.unread).length;
+
+  // Two-way seen sync. Opening a section counts as having seen the
+  // notifications that pointed at it, so the bell stops advertising updates
+  // the client has already read in place. This watches activeView rather than
+  // hooking navigateTo because several places set the view directly.
+  useEffect(() => {
+    if (!activeView || activeView === 'notifications') return;
+    const ids = notifications.filter((n) => n.unread && n.targetView === activeView).map((n) => n.id);
+    if (ids.length > 0) onMarkNotificationsRead?.(ids);
+  }, [activeView, notifications, onMarkNotificationsRead]);
+
+  // The help chat is not a view of its own, so it needs its own sync.
+  useEffect(() => {
+    if (!chatOpen) return;
+    const ids = notifications.filter((n) => n.unread && n.targetView === 'chat').map((n) => n.id);
+    if (ids.length > 0) onMarkNotificationsRead?.(ids);
+  }, [chatOpen, notifications, onMarkNotificationsRead]);
 
   const activeChannelFlyers = flyers.filter((f) => {
     if (f.isActive === false) return false;
@@ -1211,12 +1233,14 @@ export function ClientPortal({
                       )}
                     </div>
                     <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                      <button
+                      <ActionButton
                         onClick={() => handleProceedBuy(prod)}
+                        busyLabel="⏳ Sending request..."
+                        doneLabel="✅ Request sent"
                         className="px-4 py-2 rounded-xl gold-gradient text-navy-950 font-extrabold text-xs shadow hover:brightness-105 transition"
                       >
                         {prod.id === 'aed' ? '🔔 Notify Admin & Request AED BUY Token →' : 'Proceed to BUY →'}
-                      </button>
+                      </ActionButton>
                     </div>
                   </>
                 )}
@@ -1403,13 +1427,14 @@ export function ClientPortal({
                     className={sellFieldCls}
                   />
                 </div>
-                <button
-                  type="button"
+                <ActionButton
                   onClick={() => submitAedSellRequest('Cash in India')}
+                  busyLabel="⏳ Notifying Admin..."
+                  doneLabel="✅ Sent to Admin"
                   className="w-full px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-navy-950 font-extrabold text-xs shadow transition"
                 >
                   🔔 Notify to Admin
-                </button>
+                </ActionButton>
               </div>
 
               {/* ---- OR divider ---- */}
@@ -1517,13 +1542,13 @@ export function ClientPortal({
                   Fill UPI only, bank details only, or both. Admin pays to exactly what you submit here,
                   so please re-check every digit before sending.
                 </div>
-                <button
-                  type="button"
+                <ActionButton
                   onClick={() => submitAedSellRequest('Bank / UPI Transfer')}
+                  doneLabel="✅ Sent to Admin"
                   className="w-full px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-navy-950 font-extrabold text-xs shadow transition"
                 >
                   📤 Send to Admin
-                </button>
+                </ActionButton>
               </div>
             </div>
 
@@ -1954,16 +1979,17 @@ export function ClientPortal({
                       />
                     </div>
                     <div className="flex justify-end pt-1">
-                      <button
+                      <ActionButton
                         onClick={() =>
                           isBuy
                             ? onSubmitAedBuyDestToken(item.id, destForm)
                             : onSubmitSellDestToken(item.id, destForm)
                         }
+                        doneLabel="✅ Sent to Admin"
                         className="px-3 py-1.5 rounded-lg gold-gradient text-navy-950 font-bold"
                       >
                         Send Receiving Token to Admin
-                      </button>
+                      </ActionButton>
                     </div>
                   </>
                 )}
@@ -2232,7 +2258,16 @@ export function ClientPortal({
                     }}
                     className="w-full text-left px-4 py-2 hover:bg-slate-100"
                   >
-                    🧾 Purchase History ({settledCount})
+                    ✅ Completed ({settledCount})
+                  </button>
+                  <button
+                    onClick={() => {
+                      setActiveView('history');
+                      setProfileDropdownOpen(false);
+                    }}
+                    className="w-full text-left px-4 py-2 hover:bg-slate-100"
+                  >
+                    📚 Transaction History ({settledCount})
                   </button>
                   <button
                     onClick={() => {
@@ -2593,7 +2628,7 @@ export function ClientPortal({
                     activeView === 'settled' ? 'gold-gradient text-navy-950 font-bold' : 'text-slate-200 hover:bg-navy-800'
                   }`}
                 >
-                  <span>🧾 Purchase History</span>
+                  <span>✅ Completed</span>
                   <span
                     className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
                       activeView === 'settled' ? 'bg-navy-950 text-gold-300' : 'bg-emerald-500/20 text-emerald-300'
@@ -2601,6 +2636,15 @@ export function ClientPortal({
                   >
                     {settledCount}
                   </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('history')}
+                  className={`text-left px-3 py-2 rounded-xl text-xs font-semibold transition shrink-0 flex items-center justify-between gap-2 ${
+                    activeView === 'history' ? 'gold-gradient text-navy-950 font-bold' : 'text-slate-200 hover:bg-navy-800'
+                  }`}
+                >
+                  <span>📚 Transaction History</span>
                 </button>
               </div>
             </div>
@@ -2944,8 +2988,109 @@ export function ClientPortal({
               </div>
             )}
 
+            {activeView === 'history' && (() => {
+              const rows = historyTab === 'purchase' ? settledBuys : settledSells;
+              const kind = historyTab === 'purchase' ? 'buy' : 'sell';
+              const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+              return (
+                <div className="space-y-4">
+                  <div className="bg-white rounded-2xl border border-gold-500/40 p-4 sm:p-5 shadow-sm space-y-3">
+                    <div className="border-b pb-3">
+                      <h2 className="text-lg font-bold text-navy-900">📚 Transaction History</h2>
+                      <p className="text-xs text-slate-500">
+                        Every completed deal, with the full log behind each one — which token was issued,
+                        what you uploaded and when, and which token the payment was made against.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2 text-xs font-bold">
+                      {[
+                        { id: 'purchase', label: `🧾 Purchase History (${settledBuys.length})` },
+                        { id: 'sell', label: `💰 Sell History (${settledSells.length})` },
+                      ].map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => {
+                            setHistoryTab(tab.id);
+                            setOpenHistoryId('');
+                          }}
+                          className={`px-3.5 py-1.5 rounded-xl border transition ${
+                            historyTab === tab.id
+                              ? 'bg-navy-900 text-gold-300 border-gold-500'
+                              : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-[11px] font-semibold leading-relaxed">
+                      ⏳ History is cleared every <strong>Sunday at 11:55 PM IST</strong> along with the rest of
+                      your portal. Please download any token image or receipt you want to keep before then.
+                    </div>
+                  </div>
+
+                  {rows.length === 0 ? (
+                    <div className="bg-white rounded-2xl border border-slate-200 p-6 text-xs text-slate-500">
+                      {historyTab === 'purchase'
+                        ? 'No completed purchases yet this week.'
+                        : 'No completed sells yet this week.'}
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {rows.map((ord) => {
+                        const isOpen = openHistoryId === ord.id;
+                        return (
+                          <div
+                            key={ord.id}
+                            className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3 text-xs"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-mono font-bold text-navy-900">{ord.id}</span>
+                                  <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-bold uppercase">
+                                    {ord.status}
+                                  </span>
+                                  {ord.createdAt && (
+                                    <span className="text-[11px] text-slate-500">• {ord.createdAt}</span>
+                                  )}
+                                </div>
+                                <div className="text-slate-700">
+                                  <strong>{ord.productName}</strong> —{' '}
+                                  {Number(ord.quantity || 0).toLocaleString('en-IN')} @ {money(ord.rate)} ={' '}
+                                  <strong>{money(ord.totalAmount)}</strong>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setOpenHistoryId(isOpen ? '' : ord.id)}
+                                className="px-3.5 py-1.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold shrink-0"
+                              >
+                                {isOpen ? 'Hide Log ↑' : 'View Full Log →'}
+                              </button>
+                            </div>
+                            {isOpen && (
+                              <div className="pt-1 border-t border-slate-200">
+                                <TransactionLog order={ord} kind={kind} />
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             {activeView === 'notifications' && (() => {
+              const viewedCount = notifications.filter((n) => !n.unread).length;
               const filteredNotifs = notifications.filter((n) => {
+                // "Active" is the default so that read items clear themselves
+                // out of the way instead of stacking up as stale icons.
+                if (notifFilter === 'active') return n.unread;
+                if (notifFilter === 'viewed') return !n.unread;
                 if (notifFilter === 'accepted') return n.eventType === 'accepted' || n.eventType === 'completed';
                 if (notifFilter === 'declined') return n.eventType === 'declined';
                 if (notifFilter === 'updates') return n.eventType !== 'accepted' && n.eventType !== 'completed' && n.eventType !== 'declined';
@@ -2981,10 +3126,12 @@ export function ClientPortal({
                     </div>
                     <div className="flex flex-wrap gap-2 text-xs font-bold">
                       {[
-                        { id: 'all', label: `All (${notifications.length})` },
+                        { id: 'active', label: `🔔 Active (${unreadNotifCount})` },
                         { id: 'accepted', label: '✅ Accepted / Completed' },
                         { id: 'declined', label: '❌ Declined / Cancelled' },
                         { id: 'updates', label: '💬 Quotes & Updates' },
+                        { id: 'viewed', label: `✓ Viewed (${viewedCount})` },
+                        { id: 'all', label: `All (${notifications.length})` },
                       ].map((tab) => (
                         <button
                           key={tab.id}
@@ -3004,7 +3151,9 @@ export function ClientPortal({
 
                   {filteredNotifs.length === 0 ? (
                     <div className="bg-white rounded-2xl border border-slate-200 p-6 text-xs text-slate-500">
-                      No notifications in this category yet.
+                      {notifFilter === 'active'
+                        ? '✅ You are all caught up — nothing new to read.'
+                        : 'No notifications in this category yet.'}
                     </div>
                   ) : (
                     <div className="space-y-2">
@@ -3265,7 +3414,7 @@ export function ClientPortal({
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-lg font-bold text-navy-900">
-                    🧾 Purchase History — Settled Deals ({settledCount})
+                    ✅ Completed Transactions ({settledCount})
                   </h2>
                 </div>
                 <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs font-semibold leading-relaxed">
@@ -3625,7 +3774,7 @@ export function ClientPortal({
                           />
                         </div>
                       </div>
-                      <button
+                      <ActionButton
                         onClick={async () => {
                           const ok = await onCreateDomesticTransfer({
                             from_city: dtFrom,
@@ -3640,10 +3789,12 @@ export function ClientPortal({
                             setDtWeight('');
                           }
                         }}
+                        busyLabel="⏳ Sending request..."
+                        doneLabel="✅ Sent to Admin"
                         className="px-5 py-2.5 rounded-xl gold-gradient text-navy-950 font-bold shadow"
                       >
                         Send Request to Admin
-                      </button>
+                      </ActionButton>
                     </>
                   )}
                 </div>
@@ -4178,7 +4329,9 @@ export function ClientPortal({
 
         {isMobile && (
           <div className="bg-navy-900 text-white px-2.5 py-2 border-t border-gold-500/30 shrink-0 z-20">
-            <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+            {/* Four tabs now (Pending, Unsettled, Completed, History), so the
+                grid and type size are tuned to keep them on one row on a phone. */}
+            <div className="grid grid-cols-4 gap-1 text-[10px]">
               <button
                 onClick={() => setActiveView('pending')}
                 className={`py-2 px-1 rounded-xl font-semibold text-center truncate transition ${
@@ -4207,7 +4360,17 @@ export function ClientPortal({
                     : 'bg-navy-800 text-slate-200 border border-slate-700'
                 }`}
               >
-                🧾 Purchase History ({settledCount})
+                ✅ Done ({settledCount})
+              </button>
+              <button
+                onClick={() => setActiveView('history')}
+                className={`py-2 px-1 rounded-xl font-semibold text-center truncate transition ${
+                  activeView === 'history'
+                    ? 'gold-gradient text-navy-950 font-bold shadow'
+                    : 'bg-navy-800 text-slate-200 border border-slate-700'
+                }`}
+              >
+                📚 History
               </button>
             </div>
           </div>

@@ -7,8 +7,9 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from app import events as change_events
 from app.config import get_settings
-from app.routers import admin, auth, client, public
+from app.routers import admin, auth, client, events, public
 from app.utils import run_weekly_sunday_purge_if_due
 
 settings = get_settings()
@@ -43,6 +44,54 @@ app = FastAPI(
 )
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
+
+
+class ChangeAnnouncer:
+    """Bump the change counter after any successful write to the API.
+
+    Doing this in one place means a newly added endpoint is covered
+    automatically and cannot forget to notify. The counter carries no detail
+    about what changed: browsers watching the event stream simply re-fetch.
+
+    This is written as plain ASGI middleware rather than with
+    ``@app.middleware("http")`` on purpose. That decorator wraps every request
+    in ``BaseHTTPMiddleware``, whose per-request task group gets in the way of
+    a long-lived streaming response and of noticing that the browser has gone
+    away -- exactly what the Server-Sent Events endpoint depends on.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        path = scope.get("path", "")
+        watched = (
+            scope.get("method") in ("POST", "PUT", "PATCH", "DELETE")
+            and path.startswith("/api/")
+            and not path.startswith("/api/events")
+        )
+        if not watched:
+            await self.app(scope, receive, send)
+            return
+
+        status_code = 500
+
+        async def send_wrapper(message):
+            nonlocal status_code
+            if message["type"] == "http.response.start":
+                status_code = message["status"]
+            await send(message)
+
+        await self.app(scope, receive, send_wrapper)
+        if status_code < 400:
+            change_events.bump()
+
+
+app.add_middleware(ChangeAnnouncer)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list or ["*"],
@@ -55,6 +104,7 @@ app.include_router(auth.router)
 app.include_router(public.router)
 app.include_router(client.router)
 app.include_router(admin.router)
+app.include_router(events.router)
 
 
 @app.get("/api/health")

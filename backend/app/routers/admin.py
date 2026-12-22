@@ -109,8 +109,16 @@ def admin_bootstrap():
 @router.post("/notifications/mark-read")
 def admin_mark_notifications_read(body: dict | None = None):
     sb = get_supabase()
-    notif_id = ((body or {}).get("notification_id") or "").strip() or None
-    mark_activity_notifications_read(sb, target_role="admin", notif_id=notif_id)
+    payload = body or {}
+    notif_id = (payload.get("notification_id") or "").strip() or None
+    raw_ids = payload.get("notification_ids")
+    notif_ids = [str(i) for i in raw_ids] if isinstance(raw_ids, list) else None
+    mark_activity_notifications_read(
+        sb,
+        target_role="admin",
+        notif_id=notif_id,
+        notif_ids=notif_ids,
+    )
     return {"notifications": get_activity_notifications(sb, target_role="admin")}
 
 

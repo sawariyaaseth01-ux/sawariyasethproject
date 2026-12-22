@@ -196,8 +196,17 @@ def get_client_bootstrap(client: dict = Depends(get_current_client)):
 @router.post("/notifications/mark-read")
 def mark_client_notifications_read(body: dict | None = None, client: dict = Depends(get_current_client)):
     sb = get_supabase()
-    notif_id = ((body or {}).get("notification_id") or "").strip() or None
-    mark_activity_notifications_read(sb, target_role="client", client_id=client["id"], notif_id=notif_id)
+    payload = body or {}
+    notif_id = (payload.get("notification_id") or "").strip() or None
+    raw_ids = payload.get("notification_ids")
+    notif_ids = [str(i) for i in raw_ids] if isinstance(raw_ids, list) else None
+    mark_activity_notifications_read(
+        sb,
+        target_role="client",
+        client_id=client["id"],
+        notif_id=notif_id,
+        notif_ids=notif_ids,
+    )
     return {"notifications": get_activity_notifications(sb, target_role="client", client_id=client["id"])}
 
 

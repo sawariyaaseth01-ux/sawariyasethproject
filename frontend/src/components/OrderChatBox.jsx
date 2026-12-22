@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 export function OrderChatBox({
   title = '💬 Chat with Admin',
@@ -14,6 +14,19 @@ export function OrderChatBox({
 }) {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  // Shown briefly after a send lands. Without it the button looked unchanged,
+  // so clients tapped again and the same message went four or five times.
+  const [justSent, setJustSent] = useState(false);
+  const sentTimer = useRef(null);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (sentTimer.current) clearTimeout(sentTimer.current);
+    };
+  }, []);
 
   const handleSend = async () => {
     const txt = draft.trim();
@@ -22,8 +35,13 @@ export function OrderChatBox({
     setDraft('');
     try {
       await onSend(txt);
+      if (!mounted.current) return;
+      setJustSent(true);
+      sentTimer.current = setTimeout(() => {
+        if (mounted.current) setJustSent(false);
+      }, 1800);
     } finally {
-      setSending(false);
+      if (mounted.current) setSending(false);
     }
   };
 
@@ -110,9 +128,9 @@ export function OrderChatBox({
                 type="button"
                 disabled={sending}
                 onClick={handleSend}
-                className="px-3 py-1.5 rounded-lg bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold disabled:opacity-60"
+                className="px-3 py-1.5 rounded-lg bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap"
               >
-                {buttonLabel}
+                {sending ? '⏳ Sending...' : justSent ? '✅ Sent' : buttonLabel}
               </button>
             </div>
           )}

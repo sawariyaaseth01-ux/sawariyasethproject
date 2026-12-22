@@ -52,6 +52,10 @@ class FakeQuery:
         self._filters.append(("lt", col, val))
         return self
 
+    def in_(self, col, vals):
+        self._filters.append(("in", col, list(vals)))
+        return self
+
     def order(self, *_args, **_kwargs):
         return self
 
@@ -68,6 +72,8 @@ class FakeQuery:
             if op == "ilike" and rv.lower() != str(val).lower():
                 return False
             if op == "lt" and rv >= str(val):
+                return False
+            if op == "in" and row.get(col) not in val:
                 return False
         return True
 
@@ -225,6 +231,83 @@ class TestSSTWBackend(unittest.TestCase):
             self.assertTrue(res_unlock.json()["unlocked"])
             res_lock = self.client.post("/api/auth/client/pin-lock", headers=re_headers, json={"source": "Web Portal", "reason": "1 Hr Inactivity"})
             self.assertEqual(res_lock.status_code, 200)
+
+    def test_marking_notifications_read_by_id_set(self):
+        """Opening a section clears only the notifications that pointed at it.
+
+        The empty-list case matters most: a section with nothing waiting for it
+        must not be read as "clear every notification I have".
+        """
+        from app.utils import mark_activity_notifications_read
+
+        self.fake_sb.store["activity_notifications"] = [
+            {"id": "n1", "target_role": "client", "client_id": "c1", "unread": True},
+            {"id": "n2", "target_role": "client", "client_id": "c1", "unread": True},
+            {"id": "n3", "target_role": "client", "client_id": "c1", "unread": True},
+        ]
+        unread = lambda: {r["id"] for r in self.fake_sb.store["activity_notifications"] if r["unread"]}
+
+        # An empty set means "nothing matched", never "clear everything".
+        mark_activity_notifications_read(
+            self.fake_sb, target_role="client", client_id="c1", notif_ids=[]
+        )
+        self.assertEqual(unread(), {"n1", "n2", "n3"})
+
+        # A named set clears exactly those.
+        mark_activity_notifications_read(
+            self.fake_sb, target_role="client", client_id="c1", notif_ids=["n1", "n3"]
+        )
+        self.assertEqual(unread(), {"n2"})
+
+        # No target at all still means "clear every unread one".
+        mark_activity_notifications_read(self.fake_sb, target_role="client", client_id="c1")
+        self.assertEqual(unread(), set())
+
+    def test_change_counter_bumps_only_on_successful_writes(self):
+        """The live-update stream is driven by this counter.
+
+        If a write failed to bump it, every open browser would sit on stale
+        data until the 30-second safety net; if a read bumped it, every browser
+        would re-fetch the whole bootstrap for nothing.
+        """
+        from app import events
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+        ):
+            start = events.current()
+
+            # A read changes nothing, so it must not wake anybody up.
+            self.assertEqual(self.client.get("/api/health").status_code, 200)
+            self.assertEqual(events.current(), start)
+
+            # A rejected write changed nothing either.
+            bad = self.client.post(
+                "/api/auth/admin/login",
+                json={"username": "admin", "password": "wrong-password"},
+            )
+            self.assertEqual(bad.status_code, 401)
+            self.assertEqual(events.current(), start)
+
+            # A successful write bumps exactly once.
+            ok = self.client.post(
+                "/api/auth/admin/login",
+                json={"username": "admin", "password": "Admin@123"},
+            )
+            self.assertEqual(ok.status_code, 200)
+            self.assertEqual(events.current(), start + 1)
+
+    def test_event_stream_requires_a_valid_token(self):
+        """The stream reveals when data changes, so it is not public."""
+        self.assertEqual(self.client.get("/api/events/stream").status_code, 401)
+        self.assertEqual(
+            self.client.get(
+                "/api/events/stream",
+                headers={"Authorization": "Bearer not-a-real-token"},
+            ).status_code,
+            401,
+        )
 
     def test_admin_create_client_validates_pin_format_and_allows_shared_starter_pin(self):
         with (
