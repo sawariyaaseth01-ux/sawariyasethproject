@@ -964,6 +964,12 @@ export function AdminPanel({
       return;
     }
     const orderTotalAmt = getComputedOrderTokenAmount(item, isBuy);
+    // A pool token holds "Open / Match Order" until it is matched to an order.
+    // Never carry that placeholder across: the client would be shown it in
+    // place of what they owe. The server refuses it too.
+    const poolAmount = /open|match order/i.test(String(openTok.amount || ''))
+      ? ''
+      : openTok.amount;
     setTokenIssueDrafts((prev) => ({
       ...prev,
       [key]: {
@@ -972,7 +978,7 @@ export function AdminPanel({
         name: openTok.name,
         mobile: openTok.mobile,
         city: openTok.city,
-        amount: orderTotalAmt || openTok.amount,
+        amount: orderTotalAmt || poolAmount,
         remark: openTok.remarks,
       },
     }));

@@ -48,6 +48,7 @@ from app.utils import (
     reset_order_unread,
     run_parallel,
     run_weekly_sunday_purge_if_due,
+    resolve_issued_token_amount,
     serialize_faq,
     serialize_buy_order,
     serialize_client,
@@ -614,17 +615,11 @@ def issue_aed_buy_token(order_id: str, body: SevenFieldToken):
         raise HTTPException(status_code=404, detail="Order not found.")
     existing_row = existing.data[0]
     tok = body.model_dump()
-    breakdown = compute_charge_breakdown(existing_row.get("charges") or "", existing_row.get("total_amount"))
-    if breakdown:
-        _, base_val, total_val = breakdown
-        raw_amt = str(tok.get("amount") or "").strip()
-        amt_digits = re.sub(r"[^0-9.]", "", raw_amt)
-        try:
-            entered_num = float(amt_digits) if amt_digits else 0.0
-        except ValueError:
-            entered_num = 0.0
-        if not raw_amt or abs(entered_num - base_val) < 0.01 or raw_amt.lower().startswith("open"):
-            tok["amount"] = format_inr_amount(total_val)
+    tok["amount"] = resolve_issued_token_amount(
+        tok.get("amount"),
+        existing_row.get("charges") or "",
+        existing_row.get("total_amount"),
+    )
     summary = (
         f"1. Denomination: {tok.get('denomination') or '-'}\n"
         f"2. Serial: {tok.get('serial') or '-'}\n"
@@ -782,7 +777,19 @@ def reply_sell_admin(sell_id: str, body: AdminReplyOrderRequest):
 @router.post("/sell-orders/{sell_id}/issue-token")
 def issue_sell_token(sell_id: str, body: SevenFieldToken):
     sb = get_supabase()
+    existing = sb.table("sell_orders").select("*").eq("id", sell_id).limit(1).execute()
+    if not existing.data:
+        raise HTTPException(status_code=404, detail="Sell order not found.")
     tok = body.model_dump()
+    # This is the Dubai desk token, so it carries the AED figure, not the INR
+    # payout. Indian city charges are not deducted from it: that would be the
+    # wrong currency's arithmetic.
+    tok["amount"] = resolve_issued_token_amount(
+        tok.get("amount"),
+        "",
+        existing.data[0].get("amount_foreign"),
+        suffix=" AED",
+    )
     res = sb.table("sell_orders").update({
         "origin_token": tok,
         "client_agreed": True,
@@ -1099,17 +1106,12 @@ def issue_domestic_token(dt_id: str, body: SevenFieldToken):
         raise HTTPException(status_code=404, detail="Domestic transfer not found.")
     row = existing.data[0]
     tok = body.model_dump()
-    breakdown = compute_charge_breakdown(row.get("charges") or "", row.get("amount_inr"), row.get("weight_kg") or "")
-    if breakdown:
-        _, base_val, total_val = breakdown
-        raw_amt = str(tok.get("amount") or "").strip()
-        amt_digits = re.sub(r"[^0-9.]", "", raw_amt)
-        try:
-            entered_num = float(amt_digits) if amt_digits else 0.0
-        except ValueError:
-            entered_num = 0.0
-        if not raw_amt or abs(entered_num - base_val) < 0.01 or raw_amt.lower().startswith("open"):
-            tok["amount"] = format_inr_amount(total_val)
+    tok["amount"] = resolve_issued_token_amount(
+        tok.get("amount"),
+        row.get("charges") or "",
+        row.get("amount_inr"),
+        row.get("weight_kg") or "",
+    )
     updated = update_dt_with_unread(
         sb,
         row,

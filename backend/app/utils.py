@@ -180,6 +180,56 @@ def compute_charge_breakdown(charges: str, base_amount: float | int | None, weig
     return (charge_val, real_amt, round(real_amt + charge_val, 2))
 
 
+def resolve_issued_token_amount(
+    raw_amount: str,
+    charges: str,
+    base_amount: float | int | None,
+    weight_kg: str = "",
+    suffix: str = "",
+) -> str:
+    """The amount a token handed to a client should carry.
+
+    A token sitting in the pool holds "Open / Match Order", because its amount
+    is only known once it is matched to an order. That placeholder reached
+    clients: the guard that replaced it only ran when the order had extra
+    charges, so an order with no charges, which is the ordinary case, showed
+    "Amount: Open / Match Order" against a real payable.
+
+    What the admin typed is kept. It is replaced when it is blank, when it is
+    a pool placeholder, or when it is the pre-charges base, which would bill
+    the client less than they owe.
+    """
+    typed = str(raw_amount or "").strip()
+    breakdown = compute_charge_breakdown(charges or "", base_amount, weight_kg)
+    if breakdown:
+        _, base_val, payable = breakdown
+    else:
+        base_val = float(base_amount or 0)
+        payable = base_val
+    if payable <= 0:
+        # Nothing trustworthy to fall back to, so leave the admin's text be.
+        return typed
+
+    computed = f"{base_val:,.0f}{suffix}" if suffix else format_inr_amount(payable)
+
+    if not typed:
+        return computed
+    lowered = typed.lower()
+    if lowered.startswith("open") or "match order" in lowered:
+        return computed
+    digits = re.sub(r"[^0-9.]", "", typed)
+    try:
+        entered = float(digits) if digits else 0.0
+    except ValueError:
+        entered = 0.0
+    if entered <= 0:
+        return computed
+    # The base without its charges: the client would be told to pay too little.
+    if not suffix and abs(entered - base_val) < 0.01 and abs(payable - base_val) >= 0.01:
+        return computed
+    return typed
+
+
 _SYSTEM_OFFLINE_LOCK = threading.Lock()
 _SYSTEM_OFFLINE_FALLBACK = False
 

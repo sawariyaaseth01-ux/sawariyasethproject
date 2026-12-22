@@ -1877,6 +1877,134 @@ class TestSSTWBackend(unittest.TestCase):
             self.assertEqual(self.client.delete(f"/api/admin/faqs/{draft_id}", headers=ah).status_code, 200)
             self.assertEqual(len(self.client.get("/api/client/faqs", headers=ch).json()["faqs"]), 1)
 
+    def test_pool_placeholder_never_reaches_the_client_token(self):
+        """A token issued from the pool must show the real payable.
+
+        Pool tokens hold "Open / Match Order" until they are matched to an
+        order. The guard that replaced it only ran when the order carried
+        extra charges, so an ordinary order with no charges reached the client
+        reading "6. Amount: Open / Match Order" against a real payable.
+        """
+        from app.utils import resolve_issued_token_amount as resolve
+
+        # The case from the client's screenshot: no charges on the order.
+        self.assertEqual(resolve("Open / Match Order", "", 303150), "₹ 3,03,150.00")
+        # Still replaced when there are charges, and the charges are added.
+        self.assertEqual(resolve("Open / Match Order", "500", 303150), "₹ 3,03,650.00")
+        self.assertEqual(resolve("open", "", 303150), "₹ 3,03,150.00")
+        self.assertEqual(resolve("", "", 303150), "₹ 3,03,150.00")
+        # The base without its charges would under-bill, so it is corrected.
+        self.assertEqual(resolve("303150", "500", 303150), "₹ 3,03,650.00")
+        # A figure the admin deliberately typed is left alone.
+        self.assertEqual(resolve("305000", "500", 303150), "305000")
+        # A Dubai desk token is in AED and takes no Indian charges.
+        self.assertEqual(resolve("Open / Match Order", "", 25000, suffix=" AED"), "25,000 AED")
+        # With no amount to fall back to, the admin's own text stands.
+        self.assertEqual(resolve("Open / Match Order", "", 0), "Open / Match Order")
+
+    def test_issued_tokens_carry_a_real_amount_end_to_end(self):
+        """The same rule, through the three issue-token endpoints."""
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from app.utils import ttl_invalidate
+        ttl_invalidate()
+
+        self.store["platform_settings"] = [
+            {
+                "id": 1,
+                "working_hours_start": "00:00",
+                "working_hours_end": "23:59",
+                "working_days": [0, 1, 2, 3, 4, 5, 6],
+                "admin_after_hours_override": True,
+                "supported_indian_cities": ["Jaipur", "Delhi"],
+            }
+        ]
+        self.store["products"] = [
+            {
+                "id": "aed", "name": "AED (DHIRAM)", "short_name": "AED (DHIRAM)",
+                "is_live": True, "buy_enabled": True, "sell_enabled": True,
+                "buy_suspended": False, "sell_suspended": False,
+                "selling_out_of_stock": False, "purchasing_out_of_stock": False,
+                "base_buy_rate": 27.10, "base_sell_rate": 26.70, "sort_order": 1,
+            }
+        ]
+        self.store["product_slabs"] = [
+            {"id": "abs1", "product_id": "aed", "side": "buy", "label": "SLAB 1",
+             "min_qty": 1000, "max_qty": 50000, "range_text": "1,000 - 50,000",
+             "offset_value": 0.0, "sort_order": 1},
+            {"id": "ass1", "product_id": "aed", "side": "sell", "label": "SLAB 1",
+             "min_qty": 1000, "max_qty": 50000, "range_text": "1,000 - 50,000",
+             "offset_value": 0.0, "sort_order": 1},
+        ]
+        self.store["clients"][0]["first_login_completed"] = True
+
+        placeholder = {
+            "denomination": "5", "serial": "Bhg 552245", "name": "Raja",
+            "mobile": "9990099900", "city": "Delhi",
+            "amount": "Open / Match Order", "remark": "Watsapp call only",
+        }
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.now_ist", return_value=datetime(2026, 12, 21, 14, 0, tzinfo=ZoneInfo("Asia/Kolkata"))),
+        ):
+            cli = self.client.post("/api/auth/client/pin-login", json={"pin": "2580"}).json()
+            ch = {"Authorization": f"Bearer {cli['access_token']}"}
+            adm_tok = self.client.post(
+                "/api/auth/admin/login",
+                json={"username": "admin", "password": "Admin@123"},
+            ).json()["access_token"]
+            ah = {"Authorization": f"Bearer {adm_tok}"}
+
+            # BUY, with no extra charges: the screenshot's case.
+            buy = self.client.post(
+                "/api/client/buy-orders",
+                headers=ch,
+                json={"product_id": "aed", "slab_id": "abs1", "quantity": 10000},
+            ).json()["order"]
+            issued = self.client.post(
+                f"/api/admin/buy-orders/{buy['id']}/issue-token", headers=ah, json=placeholder
+            )
+            self.assertEqual(issued.status_code, 200, issued.text)
+            amt = issued.json()["order"]["originToken"]["amount"]
+            self.assertNotIn("Match Order", amt)
+            self.assertIn("₹", amt)
+
+            # SELL: the Dubai desk token, which had no guard at all.
+            sell = self.client.post(
+                "/api/client/sell-orders",
+                headers=ch,
+                json={"product_id": "aed", "slab_id": "ass1", "quantity": 5000,
+                      "settlement_mode": "Cash in India", "city": "Delhi"},
+            ).json()["order"]
+            s_issued = self.client.post(
+                f"/api/admin/sell-orders/{sell['id']}/issue-token", headers=ah, json=placeholder
+            )
+            self.assertEqual(s_issued.status_code, 200, s_issued.text)
+            s_amt = s_issued.json()["order"]["originToken"]["amount"]
+            self.assertNotIn("Match Order", s_amt)
+            self.assertIn("AED", s_amt)
+
+            # DOMESTIC TRANSFER, again with no charges set.
+            dt = self.client.post(
+                "/api/client/domestic-transfers",
+                headers=ch,
+                json={"from_city": "Jaipur", "to_city": "Delhi", "amount_inr": 50000},
+            ).json()["transfer"]
+            self.client.post(f"/api/client/domestic-transfers/{dt['id']}/agree", headers=ch)
+            d_issued = self.client.post(
+                f"/api/admin/domestic-transfers/{dt['id']}/issue-token", headers=ah, json=placeholder
+            )
+            self.assertEqual(d_issued.status_code, 200, d_issued.text)
+            d_amt = d_issued.json()["transfer"]["originToken"]["amount"]
+            self.assertNotIn("Match Order", d_amt)
+            self.assertIn("₹", d_amt)
+
 
 if __name__ == "__main__":
     unittest.main()
