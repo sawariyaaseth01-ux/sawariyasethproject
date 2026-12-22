@@ -286,6 +286,12 @@ export const api = {
   adminUpdateBuyDestToken: (orderId, token) =>
     request(`/api/admin/buy-orders/${orderId}/update-destination-token`, { method: 'POST', body: JSON.stringify(token) }),
 
+  adminListFaqs: () => request('/api/admin/faqs'),
+  adminCreateFaq: (payload) => request('/api/admin/faqs', { method: 'POST', body: JSON.stringify(payload) }),
+  adminUpdateFaq: (faqId, payload) =>
+    request(`/api/admin/faqs/${faqId}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  adminToggleFaq: (faqId) => request(`/api/admin/faqs/${faqId}/toggle`, { method: 'POST' }),
+  adminDeleteFaq: (faqId) => request(`/api/admin/faqs/${faqId}`, { method: 'DELETE' }),
   adminReplySellOrder: (sellId, payload) =>
     request(`/api/admin/sell-orders/${sellId}/reply`, { method: 'POST', body: JSON.stringify(payload) }),
   adminMarkSellRead: (sellId) => request(`/api/admin/sell-orders/${sellId}/mark-read`, { method: 'POST' }),

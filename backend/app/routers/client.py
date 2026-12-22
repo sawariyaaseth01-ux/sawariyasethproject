@@ -2,7 +2,7 @@ import re
 import uuid
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
-from app.auth import ensure_pin_unique, get_current_client, hash_secret
+from app.auth import get_current_client, hash_secret
 from app.schemas import (
     BuyOrderCreateRequest,
     ChatPostRequest,
@@ -38,6 +38,7 @@ from app.utils import (
     serialize_buy_order,
     serialize_client,
     serialize_domestic_transfer,
+    serialize_faq,
     serialize_sell_order,
     set_dt_unread_fallback,
     ttl_invalidate,
@@ -124,7 +125,6 @@ def update_client_profile(body: ClientProfileUpdateRequest, client: dict = Depen
         pin_val = body.pin.strip()
         if not re.match(r"^\d{4}$", pin_val):
             raise HTTPException(status_code=400, detail="PIN must be exactly 4 numeric digits.")
-        ensure_pin_unique(sb, pin_val, exclude_client_id=client["id"])
         updates["pin_hash"] = hash_secret(pin_val)
         updates["failed_pin_attempts"] = 0
         change_records.append(("4-Digit PIN", "••••", "Updated"))
@@ -176,6 +176,7 @@ def get_client_bootstrap(client: dict = Depends(get_current_client)):
         "starred": lambda: get_starred_products(client),
         "orders": lambda: get_client_orders(client),
         "chat": lambda: get_client_chat(client),
+        "faqs": lambda: list_published_faqs(client),
         "rateHistory": lambda: get_rate_history(sb),
         "notifications": lambda: get_activity_notifications(sb, target_role="client", client_id=client["id"]),
     })
@@ -188,6 +189,7 @@ def get_client_bootstrap(client: dict = Depends(get_current_client)):
         "sellOrders": data["orders"]["sellOrders"],
         "domesticTransfers": data["orders"]["domesticTransfers"],
         "chatMessages": data["chat"]["messages"],
+        "faqs": data["faqs"]["faqs"],
         "rateHistory": data["rateHistory"],
         "notifications": data["notifications"],
     }
@@ -1194,14 +1196,57 @@ def submit_domestic_destination_token(dt_id: str, body: SevenFieldToken, client:
     return {"transfer": serialize_domestic_transfer(updated)}
 
 
+# ---------------- FAQ (read-only for clients) ----------------
+
+@router.get("/faqs")
+def list_published_faqs(_client: dict = Depends(get_current_client)):
+    """Only published FAQs, in the order the admin arranged them.
+
+    An unpublished entry is the admin's draft, so it is filtered out here
+    rather than sent and hidden in the browser.
+
+    Returns an empty list if the table is not there yet. This is loaded as
+    part of /bootstrap, where run_parallel re-raises, so a missing table
+    would otherwise stop the whole portal from loading rather than just
+    leaving the FAQ page empty.
+    """
+    sb = get_supabase()
+    try:
+        rows = (
+            sb.table("faqs")
+            .select("*")
+            .eq("is_published", True)
+            .order("sort_order", desc=False)
+            .order("created_at", desc=False)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        return {"faqs": []}
+    return {"faqs": [serialize_faq(f) for f in rows]}
+
+
 # ---------------- CHATBOT ----------------
 
 GREETING_WORKING_HOURS = (
-    "Welcome to S$TT. Our representatives will soon be available to help you. Please raise your query."
+    "Hello, welcome to SSTW Helpline. Please see our FAQ section. If your answer is not there, "
+    "then please come back to us and chat over here."
 )
 GREETING_OFF_HOURS = (
+    "Hello, welcome to SSTW Helpline. Our representative will be available in the next working "
+    "hours (that is, 11:30 AM to 7:00 PM), so we are sorry we can't serve you right now. For any "
+    "urgency regarding any product, you can leave your WhatsApp number, and our admin will contact "
+    "you on your WhatsApp number as soon as your message is seen by the admin."
+)
+
+# The wording these replaced. Kept only so that a thread greeted before the
+# change is still recognised as a greeting, and any duplicate in it can still
+# be cleaned up.
+LEGACY_GREETINGS = (
+    "Welcome to S$TT. Our representatives will soon be available to help you. Please raise your query.",
     "Our representatives are not available currently. Please contact during the working hours "
-    "(Monday to Saturday, 11:30 AM to 7:00 PM IST)."
+    "(Monday to Saturday, 11:30 AM to 7:00 PM IST).",
 )
 
 
@@ -1225,9 +1270,10 @@ def _drop_duplicate_greetings(sb, rows: list) -> list:
     both can see an empty thread and both insert. Every reader collapses the
     duplicates, and each picks the same survivor, so concurrent cleanups agree.
     """
+    known = (GREETING_WORKING_HOURS, GREETING_OFF_HOURS, *LEGACY_GREETINGS)
     greetings = [
         r for r in rows
-        if r.get("sender") == "bot" and (r.get("text") or "") in (GREETING_WORKING_HOURS, GREETING_OFF_HOURS)
+        if r.get("sender") == "bot" and (r.get("text") or "") in known
     ]
     if len(greetings) < 2:
         return rows

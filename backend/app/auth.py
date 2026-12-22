@@ -25,45 +25,41 @@ def verify_secret(plain: str, hashed: str) -> bool:
         return False
 
 
-def ensure_pin_unique(sb, pin: str, exclude_client_id: Optional[str] = None) -> None:
-    """Reject a PIN that an ACTIVATED client is already using.
+class AmbiguousPin(Exception):
+    """More than one activated client answers to this PIN.
 
-    Only clients who have completed first-time setup are considered. The initial
-    PIN an admin hands out is never able to resolve a PIN-only login (see
-    ``find_client_by_pin`` and the guard in ``/client/pin-login``), so the same
-    starter PIN may be given to any number of pending clients without ambiguity.
+    The PIN is allowed to be shared (the admin hands out 1234 to everyone),
+    so it can no longer identify a client on its own. Raised instead of
+    guessing, which would sign someone into another client's account.
     """
-    rows = sb.table("clients").select("id,pin_hash,first_login_completed").execute().data or []
-    for row in rows:
-        if exclude_client_id and row.get("id") == exclude_client_id:
-            continue
-        if not bool(row.get("first_login_completed", False)):
-            continue
-        if verify_secret(pin, row.get("pin_hash") or ""):
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="This 4-digit PIN is already in use by an activated client. Please choose a different PIN.",
-            )
 
 
 def find_client_by_pin(sb, pin: str) -> Optional[dict]:
     """Resolve a PIN-only login.
 
-    An activated client always wins. A client still on their starter PIN is only
-    returned when nothing else matches, so that ``/client/pin-login`` can still
-    answer with the "use First-Time Login" message instead of "Invalid PIN".
-    Without this ordering, a shared starter PIN would shadow the activated
-    client who legitimately owns that PIN.
+    An activated client wins over one still on their starter PIN, so that
+    ``/client/pin-login`` can answer with the "use First-Time Login" message
+    instead of "Invalid PIN". Without that ordering a shared starter PIN would
+    shadow the activated client who owns it.
+
+    PINs are no longer unique: the admin may give 1234 to everybody. When two
+    activated clients share one, this raises AmbiguousPin rather than handing
+    back whichever row came first, which would open the wrong account.
     """
     rows = sb.table("clients").select("*").execute().data or []
     pending_match = None
+    activated_matches = []
     for row in rows:
         if not verify_secret(pin, row.get("pin_hash") or ""):
             continue
         if bool(row.get("first_login_completed", False)):
-            return row
-        if pending_match is None:
+            activated_matches.append(row)
+        elif pending_match is None:
             pending_match = row
+    if len(activated_matches) > 1:
+        raise AmbiguousPin()
+    if activated_matches:
+        return activated_matches[0]
     return pending_match
 
 

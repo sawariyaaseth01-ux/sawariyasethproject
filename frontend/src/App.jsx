@@ -57,6 +57,7 @@ export default function App() {
   });
   const [products, setProducts] = useState([]);
   const [flyers, setFlyers] = useState([]);
+  const [faqs, setFaqs] = useState([]);
   const [starredProductIds, setStarredProductIds] = useState([]);
 
   // Client & Admin order/management state
@@ -159,6 +160,7 @@ export default function App() {
     if (data.platformStatus) setPlatformStatus(data.platformStatus);
     if (data.products) setProducts(data.products);
     if (data.flyers) setFlyers(data.flyers);
+    if (data.faqs) setFaqs(data.faqs);
     if (data.buyOrders) setBuyOrders(data.buyOrders);
     if (data.sellOrders) setSellOrders(data.sellOrders);
     if (data.domesticTransfers) setDomesticTransfers(data.domesticTransfers);
@@ -739,6 +741,7 @@ export default function App() {
           onRefreshNow={refreshNow}
           products={products}
           flyers={flyers}
+          faqs={faqs}
           starredProductIds={starredProductIds}
           buyOrders={buyOrders}
           sellOrders={sellOrders}
@@ -1354,6 +1357,35 @@ export default function App() {
               () => api.adminDeleteFlyer(id),
               '🗑️ Notice Flyer removed.',
               () => setFlyers((prev) => prev.filter((f) => f.id !== id))
+            )
+          }
+          faqs={faqs}
+          onCreateFaq={(payload) =>
+            wrapAction(
+              () => api.adminCreateFaq(payload),
+              '❓ FAQ added and published to the Client Portal.',
+              (r) => setFaqs((prev) => [...prev, r.faq])
+            )
+          }
+          onUpdateFaq={(id, payload) =>
+            wrapAction(
+              () => api.adminUpdateFaq(id, payload),
+              '💾 FAQ updated.',
+              (r) => upsertById(setFaqs, r.faq)
+            )
+          }
+          onToggleFaq={(id) =>
+            wrapAction(
+              () => api.adminToggleFaq(id),
+              '✅ FAQ visibility updated.',
+              (r) => upsertById(setFaqs, r.faq)
+            )
+          }
+          onDeleteFaq={(id) =>
+            wrapAction(
+              () => api.adminDeleteFaq(id),
+              '🗑️ FAQ removed.',
+              () => setFaqs((prev) => prev.filter((f) => f.id !== id))
             )
           }
           onReplyChat={(clientCode, text) =>

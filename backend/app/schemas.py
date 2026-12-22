@@ -223,3 +223,20 @@ class BusinessHoursUpdateRequest(BaseModel):
     working_days: list[int]
     working_hours_start: str = Field(..., pattern=r"^\d{2}:\d{2}$")
     working_hours_end: str = Field(..., pattern=r"^\d{2}:\d{2}$")
+
+
+class FaqSaveRequest(BaseModel):
+    """One FAQ, in English and Hindi.
+
+    Both languages are optional on their own so the admin can write the
+    English first and add the Hindi later, but an entry with no question at
+    all in either language is refused.
+    """
+
+    question_en: str = ""
+    answer_en: str = ""
+    question_hi: str = ""
+    answer_hi: str = ""
+    category: str = "General"
+    sort_order: int = 1
+    is_published: bool = True

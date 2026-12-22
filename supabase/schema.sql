@@ -321,6 +321,20 @@ CREATE TABLE IF NOT EXISTS public.attendance_logs (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- 14d. FAQ Builder (shown to clients in English and Hindi)
+CREATE TABLE IF NOT EXISTS public.faqs (
+    id TEXT PRIMARY KEY,
+    question_en TEXT NOT NULL DEFAULT '',
+    answer_en TEXT NOT NULL DEFAULT '',
+    question_hi TEXT NOT NULL DEFAULT '',
+    answer_hi TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT 'General',
+    sort_order INTEGER NOT NULL DEFAULT 1,
+    is_published BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at_label TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- 15. Indexes for Performance
 CREATE INDEX IF NOT EXISTS idx_product_slabs_product ON public.product_slabs(product_id, side, sort_order);
 CREATE INDEX IF NOT EXISTS idx_buy_orders_client ON public.buy_orders(client_id, created_at DESC);
@@ -328,6 +342,7 @@ CREATE INDEX IF NOT EXISTS idx_sell_orders_client ON public.sell_orders(client_i
 CREATE INDEX IF NOT EXISTS idx_domestic_transfers_client ON public.domestic_transfers(client_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_chat_messages_client ON public.chat_messages(client_id, created_at ASC);
 CREATE INDEX IF NOT EXISTS idx_attendance_logs_created ON public.attendance_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_faqs_order ON public.faqs(sort_order ASC, created_at ASC);
 
 -- 14c. Automatic Rate History (Main Base Rates Only, No Slab Rates)
 CREATE TABLE IF NOT EXISTS public.rate_history (
@@ -406,6 +421,7 @@ ALTER TABLE public.attendance_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rate_history ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.client_profile_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.activity_notifications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.faqs ENABLE ROW LEVEL SECURITY;
 
 -- 17. Supabase Storage Bucket for Receipts, Scanners, Delivery Proofs & Token Photos
 INSERT INTO storage.buckets (id, name, public)

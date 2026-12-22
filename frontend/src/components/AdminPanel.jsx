@@ -14,6 +14,7 @@ import {
   shareTokenTextViaWhatsApp,
   splitConversationStages,
 } from '../utils/helpers';
+import { ActionButton } from './ActionButton';
 import { NOTIFICATION_SOUNDS, playNotificationSound } from '../utils/notificationSound';
 import { ModalShell } from './Modals';
 import { OrderChatBox } from './OrderChatBox';
@@ -68,6 +69,11 @@ export function AdminPanel({
   onUpdateDomesticDestToken,
   onConfirmDomesticReceipt,
   onCompleteDomesticTransfer,
+  faqs = [],
+  onCreateFaq,
+  onUpdateFaq,
+  onToggleFaq,
+  onDeleteFaq,
   onCancelDomesticTransfer,
   onCreateClient,
   onUpdateClient,
@@ -478,6 +484,17 @@ export function AdminPanel({
   // at the image and correct it rather than the file picker completing the
   // order the moment a file is chosen.
   const [stagedDelivery, setStagedDelivery] = useState({});
+  const emptyFaqDraft = {
+    question_en: '',
+    answer_en: '',
+    question_hi: '',
+    answer_hi: '',
+    category: 'General',
+    sort_order: 1,
+    is_published: true,
+  };
+  const [faqDraft, setFaqDraft] = useState(emptyFaqDraft);
+  const [editingFaqId, setEditingFaqId] = useState('');
   const [sendingDeliveryKey, setSendingDeliveryKey] = useState('');
   const autoMinimizedAgreedRef = useRef(new Set());
 
@@ -533,6 +550,7 @@ export function AdminPanel({
   const adminControlModules = [
     { id: 'notice-flyers', icon: '📢', label: '11. NOTICE FLYERS', badge: 0 },
     { id: 'chatbot-logs', icon: '💬', label: '12. CHATBOT LOGS', badge: unreadChatCount },
+    { id: 'faq-builder', icon: '❓', label: '18. FAQ (ENGLISH & HINDI)', badge: 0 },
     { id: 'policies', icon: '📜', label: '14. TERMS & WALLET SAFETY', badge: 0 },
     { id: 'working-hours', icon: '🕒', label: '15. WORKING HOURS & GO LIVE', badge: 0 },
     { id: 'rate-history', icon: '📈', label: '16. RATE HISTORY', badge: 0 },
@@ -4727,47 +4745,78 @@ export function AdminPanel({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-sm space-y-2 text-xs">
-                    <div className="font-bold text-navy-900 border-b pb-2 px-1">Client Chat Threads</div>
-                    {clients.map((c) => {
-                      const clientMsgs = chatMessages.filter((m) => m.clientId === c.id);
-                      const unread = clientMsgs.filter((m) => m.sender === 'user' && m.unreadByAdmin).length;
-                      const lastMsg = clientMsgs[clientMsgs.length - 1];
-                      const isSel = selectedClient?.id === c.id;
-                      return (
-                        <button
-                          key={c.id}
-                          onClick={() => {
-                            setSelectedChatClientCode(c.id);
-                            onMarkChatRead(c.id);
-                          }}
-                          className={`w-full text-left p-2.5 rounded-xl border transition space-y-1 ${
-                            isSel
-                              ? 'bg-navy-900 text-white border-gold-500 shadow'
-                              : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className={`font-bold truncate ${isSel ? 'text-gold-300' : 'text-navy-900'}`}>
-                              {c.username}
-                            </span>
-                            {unread > 0 && (
-                              <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold animate-pulse">
-                                {unread} New
-                              </span>
-                            )}
-                          </div>
-                          <div className={`text-[11px] truncate ${isSel ? 'text-slate-300' : 'text-slate-500'}`}>
-                            {lastMsg ? lastMsg.text : 'No messages yet'}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
+                {/* 5.3: saved conversations in serial order, one compact row
+                    each, with a View button that opens the client's name,
+                    the date and time, and the whole chat history below. */}
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
+                  <table className="w-full text-xs min-w-[640px]">
+                    <thead className="bg-navy-900 text-gold-300">
+                      <tr>
+                        <th className="px-3 py-2 text-left font-bold w-12">#</th>
+                        <th className="px-3 py-2 text-left font-bold">Client Name</th>
+                        <th className="px-3 py-2 text-left font-bold">Last Message (Date &amp; Time)</th>
+                        <th className="px-3 py-2 text-left font-bold w-20">Messages</th>
+                        <th className="px-3 py-2 text-left font-bold w-24">Status</th>
+                        <th className="px-3 py-2 text-right font-bold w-28">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {clients.length === 0 && (
+                        <tr>
+                          <td colSpan={6} className="px-3 py-6 text-center text-slate-400">
+                            No clients yet.
+                          </td>
+                        </tr>
+                      )}
+                      {clients.map((c, idx) => {
+                        const clientMsgs = chatMessages.filter((m) => m.clientId === c.id);
+                        const unread = clientMsgs.filter((m) => m.sender === 'user' && m.unreadByAdmin).length;
+                        const lastMsg = clientMsgs[clientMsgs.length - 1];
+                        const isSel = selectedClient?.id === c.id;
+                        return (
+                          <tr
+                            key={c.id}
+                            className={`border-b border-slate-100 ${
+                              isSel ? 'bg-amber-50' : idx % 2 ? 'bg-slate-50/60' : 'bg-white'
+                            }`}
+                          >
+                            <td className="px-3 py-2 font-mono text-slate-500">{idx + 1}</td>
+                            <td className="px-3 py-2 font-bold text-navy-900 truncate">{c.username}</td>
+                            <td className="px-3 py-2 text-slate-600 whitespace-nowrap">
+                              {lastMsg?.timestamp || '—'}
+                            </td>
+                            <td className="px-3 py-2 font-mono text-slate-700">{clientMsgs.length}</td>
+                            <td className="px-3 py-2">
+                              {unread > 0 ? (
+                                <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold animate-pulse">
+                                  {unread} New
+                                </span>
+                              ) : (
+                                <span className="text-slate-400 text-[11px]">Read</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 text-right">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedChatClientCode(c.id);
+                                  onMarkChatRead(c.id);
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold text-[11px]"
+                              >
+                                👁️ View
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
 
+                <div className="grid grid-cols-1 gap-4">
                   {selectedClient && (
-                    <div className="md:col-span-2 bg-white rounded-2xl border border-gold-500/40 shadow-sm overflow-hidden flex flex-col text-xs">
+                    <div className="bg-white rounded-2xl border border-gold-500/40 shadow-sm overflow-hidden flex flex-col text-xs">
                       <div className="bg-navy-900 text-white px-4 py-3 flex items-center justify-between">
                         <div>
                           <div className="font-bold text-gold-300 text-sm">
@@ -5478,6 +5527,216 @@ export function AdminPanel({
           )}
 
           {/* 17. NOTIFICATION SOUND */}
+          {/* 5.5: FAQs written here in English and Hindi appear in the
+              Client Portal as soon as they are saved and published. */}
+          {activeModule === 'faq-builder' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-xl font-bold text-navy-900 uppercase">18. FAQ (ENGLISH &amp; HINDI)</h2>
+                  <p className="text-xs text-slate-500">
+                    Questions saved here show up in the client's FAQ section straight away. Unpublish
+                    one to hold it back without deleting it.
+                  </p>
+                </div>
+                <span className="px-3 py-1 rounded-full bg-navy-900 text-gold-300 text-xs font-bold">
+                  {faqs.filter((f) => f.isPublished).length} published / {faqs.length} total
+                </span>
+              </div>
+
+              <div className="bg-white rounded-2xl border border-gold-500/40 shadow-sm p-4 space-y-3">
+                <div className="font-bold text-navy-900 text-sm">
+                  {editingFaqId ? `✏️ Editing ${editingFaqId}` : '➕ Add a New FAQ'}
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs">
+                  <div className="space-y-2 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className="font-bold text-navy-900 uppercase text-[11px]">English</div>
+                    <input
+                      value={faqDraft.question_en}
+                      onChange={(e) => setFaqDraft((p) => ({ ...p, question_en: e.target.value }))}
+                      placeholder="Question in English"
+                      className="w-full px-3 py-2 border rounded-xl bg-white"
+                    />
+                    <textarea
+                      value={faqDraft.answer_en}
+                      onChange={(e) => setFaqDraft((p) => ({ ...p, answer_en: e.target.value }))}
+                      placeholder="Answer in English"
+                      rows={4}
+                      className="w-full px-3 py-2 border rounded-xl bg-white resize-y"
+                    />
+                  </div>
+
+                  <div className="space-y-2 p-3 rounded-xl bg-amber-50/60 border border-amber-200">
+                    <div className="font-bold text-navy-900 uppercase text-[11px]">हिंदी (Hindi)</div>
+                    <input
+                      value={faqDraft.question_hi}
+                      onChange={(e) => setFaqDraft((p) => ({ ...p, question_hi: e.target.value }))}
+                      placeholder="प्रश्न हिंदी में"
+                      className="w-full px-3 py-2 border rounded-xl bg-white"
+                    />
+                    <textarea
+                      value={faqDraft.answer_hi}
+                      onChange={(e) => setFaqDraft((p) => ({ ...p, answer_hi: e.target.value }))}
+                      placeholder="उत्तर हिंदी में"
+                      rows={4}
+                      className="w-full px-3 py-2 border rounded-xl bg-white resize-y"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end text-xs">
+                  <div>
+                    <label className="block font-semibold mb-1">Category</label>
+                    <input
+                      value={faqDraft.category}
+                      onChange={(e) => setFaqDraft((p) => ({ ...p, category: e.target.value }))}
+                      placeholder="General"
+                      className="w-full px-3 py-1.5 border rounded-xl bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Order</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={faqDraft.sort_order}
+                      onChange={(e) =>
+                        setFaqDraft((p) => ({ ...p, sort_order: Number(e.target.value) || 1 }))
+                      }
+                      className="w-full px-3 py-1.5 border rounded-xl bg-white"
+                    />
+                  </div>
+                  <label className="flex items-center gap-2 font-semibold pb-1.5">
+                    <input
+                      type="checkbox"
+                      checked={faqDraft.is_published}
+                      onChange={(e) => setFaqDraft((p) => ({ ...p, is_published: e.target.checked }))}
+                      className="w-4 h-4"
+                    />
+                    <span>Show to clients</span>
+                  </label>
+                  <div className="flex gap-1.5">
+                    {editingFaqId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingFaqId('');
+                          setFaqDraft(emptyFaqDraft);
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold border border-slate-300"
+                      >
+                        ✖ Cancel
+                      </button>
+                    )}
+                    <ActionButton
+                      busyLabel="⏳ Saving..."
+                      doneLabel="✅ Saved"
+                      onClick={async () => {
+                        if (!faqDraft.question_en.trim() && !faqDraft.question_hi.trim()) {
+                          showToast('Please enter the question in English or in Hindi.', 'warning');
+                          return;
+                        }
+                        const res = editingFaqId
+                          ? await onUpdateFaq?.(editingFaqId, faqDraft)
+                          : await onCreateFaq?.(faqDraft);
+                        if (res) {
+                          setEditingFaqId('');
+                          setFaqDraft(emptyFaqDraft);
+                        }
+                      }}
+                      className="flex-1 px-4 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold"
+                    >
+                      {editingFaqId ? '💾 Save Changes' : '➕ Add FAQ'}
+                    </ActionButton>
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
+                <table className="w-full text-xs min-w-[720px]">
+                  <thead className="bg-navy-900 text-gold-300">
+                    <tr>
+                      <th className="px-3 py-2 text-left font-bold w-12">#</th>
+                      <th className="px-3 py-2 text-left font-bold">Question (English)</th>
+                      <th className="px-3 py-2 text-left font-bold">प्रश्न (हिंदी)</th>
+                      <th className="px-3 py-2 text-left font-bold w-24">Category</th>
+                      <th className="px-3 py-2 text-left font-bold w-24">Visible</th>
+                      <th className="px-3 py-2 text-right font-bold w-44">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {faqs.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="px-3 py-8 text-center text-slate-400">
+                          No FAQs yet. Add the first one above.
+                        </td>
+                      </tr>
+                    )}
+                    {faqs.map((f, idx) => (
+                      <tr
+                        key={f.id}
+                        className={`border-b border-slate-100 ${idx % 2 ? 'bg-slate-50/60' : 'bg-white'}`}
+                      >
+                        <td className="px-3 py-2 font-mono text-slate-500">{f.sortOrder || idx + 1}</td>
+                        <td className="px-3 py-2 text-navy-900 font-semibold">{f.questionEn || '—'}</td>
+                        <td className="px-3 py-2 text-navy-900">{f.questionHi || '—'}</td>
+                        <td className="px-3 py-2 text-slate-600">{f.category}</td>
+                        <td className="px-3 py-2">
+                          {f.isPublished ? (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
+                              Published
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full bg-slate-400 text-white text-[10px] font-bold">
+                              Hidden
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2">
+                          <div className="flex flex-wrap gap-1 justify-end">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingFaqId(f.id);
+                                setFaqDraft({
+                                  question_en: f.questionEn || '',
+                                  answer_en: f.answerEn || '',
+                                  question_hi: f.questionHi || '',
+                                  answer_hi: f.answerHi || '',
+                                  category: f.category || 'General',
+                                  sort_order: f.sortOrder || 1,
+                                  is_published: f.isPublished !== false,
+                                });
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 font-bold text-[11px]"
+                            >
+                              ✏️ Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onToggleFaq?.(f.id)}
+                              className="px-2.5 py-1 rounded-lg bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold text-[11px]"
+                            >
+                              {f.isPublished ? '🙈 Hide' : '👁️ Show'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteFaq?.(f.id)}
+                              className="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-300 font-bold text-[11px]"
+                            >
+                              🗑️
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {activeModule === 'notification-sound' && (
             <div className="space-y-4 max-w-2xl">
               <h2 className="text-xl font-bold text-navy-900 uppercase">17. NOTIFICATION SOUND</h2>

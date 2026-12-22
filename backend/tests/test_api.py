@@ -1106,14 +1106,16 @@ class TestSSTWBackend(unittest.TestCase):
             # 1234 is still free for the next new client.
             self.assertEqual(make("Mohan Das").status_code, 200)
 
-            # But a client activating their OWN PIN cannot take 4321.
+            # Sec 5.7: a PIN is a screen lock on one client's device, not an
+            # identifier, so a second client may activate on 4321 as well. This
+            # used to be refused with "PIN already in use".
             l2 = self.client.post(
                 "/api/auth/client/login",
                 json={"username": "Kailash Vyas", "password": "Welcome@123", "pin": "1234"},
             )
             self.assertEqual(l2.status_code, 200, l2.text)
             ch2 = {"Authorization": f"Bearer {l2.json()['access_token']}"}
-            clash_setup = self.client.post(
+            shared_setup = self.client.post(
                 "/api/auth/client/complete-first-setup",
                 headers=ch2,
                 json={
@@ -1123,14 +1125,32 @@ class TestSSTWBackend(unittest.TestCase):
                     "new_pin": "4321",
                 },
             )
-            self.assertEqual(clash_setup.status_code, 409, clash_setup.text)
-            self.assertIn("activated client", clash_setup.json()["detail"])
+            self.assertEqual(shared_setup.status_code, 200, shared_setup.text)
 
-            # PIN-only login with 4321 resolves to the activated client, and the
-            # clients still sharing 1234 do not shadow it.
-            pin_login = self.client.post("/api/auth/client/pin-login", json={"pin": "4321"})
-            self.assertEqual(pin_login.status_code, 200, pin_login.text)
-            self.assertEqual(pin_login.json()["client"]["username"], "Govind Narayan")
+            # Two activated clients now answer to 4321, so it cannot say who is
+            # logging in. That must be refused, not guessed: opening whichever
+            # row came first would sign someone into another client's account.
+            shared_login = self.client.post("/api/auth/client/pin-login", json={"pin": "4321"})
+            self.assertEqual(shared_login.status_code, 409, shared_login.text)
+            self.assertIn("Username and Password", shared_login.json()["detail"])
+
+            # Each of them still gets in with their own username and password.
+            own = self.client.post(
+                "/api/auth/client/login",
+                json={"username": "Kailash Vyas", "password": "Kailash@2026", "pin": "4321"},
+            )
+            self.assertEqual(own.status_code, 200, own.text)
+            self.assertEqual(own.json()["client"]["username"], "Kailash Vyas")
+
+            # And the PIN still unlocks that client's own session, which is all
+            # 5.7 asks a PIN to do.
+            unlock = self.client.post(
+                "/api/auth/client/pin-unlock",
+                headers={"Authorization": f"Bearer {own.json()['access_token']}"},
+                json={"pin": "4321"},
+            )
+            self.assertEqual(unlock.status_code, 200, unlock.text)
+            self.assertTrue(unlock.json()["unlocked"])
 
             # Admin may still reset a pending client's starter PIN to the shared default.
             code = second.json()["client"]["id"]
@@ -1139,16 +1159,25 @@ class TestSSTWBackend(unittest.TestCase):
             )
             self.assertEqual(reset.status_code, 200, reset.text)
 
-            # Resetting a pending client onto an activated client's PIN is allowed
-            # (it is still only a starter PIN), and it does not steal the PIN-only
-            # login away from the activated client who owns it.
+            # Resetting a pending client onto a PIN two activated clients
+            # already share is allowed as well: no clash is ever reported.
             clash = self.client.post(
                 f"/api/admin/clients/{code}/reset-pin", headers=ah, json={"pin": "4321"}
             )
             self.assertEqual(clash.status_code, 200, clash.text)
-            still_govind = self.client.post("/api/auth/client/pin-login", json={"pin": "4321"})
-            self.assertEqual(still_govind.status_code, 200, still_govind.text)
-            self.assertEqual(still_govind.json()["client"]["username"], "Govind Narayan")
+
+            # A pending client's starter PIN never resolves a PIN-only login,
+            # so it cannot shadow anyone. With 4321 now shared by two activated
+            # clients, that login is refused for them too.
+            self.assertEqual(
+                self.client.post("/api/auth/client/pin-login", json={"pin": "4321"}).status_code,
+                409,
+            )
+            # 1234 belongs to pending clients only, so it still asks them to
+            # use First-Time Login rather than reporting a clash.
+            pending_only = self.client.post("/api/auth/client/pin-login", json={"pin": "1234"})
+            self.assertEqual(pending_only.status_code, 403, pending_only.text)
+            self.assertIn("First-Time Login", pending_only.json()["detail"])
 
     def test_sell_payout_city_cash_and_bank_upi_options(self):
         """Two separate payout boxes on the SELL screen: city cash, or bank account / UPI."""
@@ -1739,6 +1768,114 @@ class TestSSTWBackend(unittest.TestCase):
             # 4.6 reads these to open the image under the client's own token.
             self.assertTrue(final["paymentConfirmedByAdmin"])
             self.assertIsNotNone(final["destinationToken"])
+
+    def test_faq_builder_publishes_to_clients_in_both_languages(self):
+        """Sec 5.5: the admin writes FAQs, the client reads the published ones.
+
+        An unpublished entry is a draft, so it must not reach the client at
+        all, and an entry with no question in either language is refused
+        rather than stored blank.
+        """
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from app.utils import ttl_invalidate
+        ttl_invalidate()
+
+        self.store["platform_settings"] = [
+            {
+                "id": 1,
+                "working_hours_start": "00:00",
+                "working_hours_end": "23:59",
+                "working_days": [0, 1, 2, 3, 4, 5, 6],
+                "admin_after_hours_override": True,
+            }
+        ]
+        self.store["clients"][0]["first_login_completed"] = True
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.now_ist", return_value=datetime(2026, 12, 21, 14, 0, tzinfo=ZoneInfo("Asia/Kolkata"))),
+        ):
+            cli = self.client.post("/api/auth/client/pin-login", json={"pin": "2580"}).json()
+            ch = {"Authorization": f"Bearer {cli['access_token']}"}
+            adm_tok = self.client.post(
+                "/api/auth/admin/login",
+                json={"username": "admin", "password": "Admin@123"},
+            ).json()["access_token"]
+            ah = {"Authorization": f"Bearer {adm_tok}"}
+
+            # A client cannot write FAQs.
+            self.assertEqual(
+                self.client.post("/api/admin/faqs", headers=ch, json={"question_en": "Sneaky"}).status_code,
+                403,
+            )
+            # And reading them needs a token: this endpoint was briefly open to
+            # anyone, since the client router authenticates per endpoint rather
+            # than router-wide as the admin router does.
+            self.assertEqual(self.client.get("/api/client/faqs").status_code, 401)
+            self.assertEqual(self.client.get("/api/admin/faqs").status_code, 401)
+
+            # Both languages on one entry.
+            made = self.client.post(
+                "/api/admin/faqs",
+                headers=ah,
+                json={
+                    "question_en": "What are your working hours?",
+                    "answer_en": "Monday to Saturday, 11:30 AM to 7:00 PM IST.",
+                    "question_hi": "आपके काम के घंटे क्या हैं?",
+                    "answer_hi": "सोमवार से शनिवार, सुबह 11:30 से शाम 7:00 बजे तक।",
+                    "sort_order": 1,
+                },
+            )
+            self.assertEqual(made.status_code, 200)
+            faq = made.json()["faq"]
+            self.assertEqual(faq["questionHi"], "आपके काम के घंटे क्या हैं?")
+            self.assertTrue(faq["isPublished"])
+
+            # English only is allowed; Hindi can be filled in later.
+            draft = self.client.post(
+                "/api/admin/faqs",
+                headers=ah,
+                json={"question_en": "Still being written", "is_published": False, "sort_order": 2},
+            )
+            self.assertEqual(draft.status_code, 200)
+            draft_id = draft.json()["faq"]["id"]
+            self.assertFalse(draft.json()["faq"]["isPublished"])
+
+            # No question in either language is refused.
+            blank = self.client.post(
+                "/api/admin/faqs",
+                headers=ah,
+                json={"question_en": "   ", "question_hi": "", "answer_en": "Orphan answer"},
+            )
+            self.assertEqual(blank.status_code, 400)
+            self.assertIn("at least one", blank.json()["detail"])
+
+            # The client sees the published one only.
+            seen = self.client.get("/api/client/faqs", headers=ch)
+            self.assertEqual(seen.status_code, 200)
+            rows = seen.json()["faqs"]
+            self.assertEqual([r["questionEn"] for r in rows], ["What are your working hours?"])
+
+            # Publishing the draft lets it through, and the admin sees both all along.
+            self.assertEqual(len(self.client.get("/api/admin/faqs", headers=ah).json()["faqs"]), 2)
+            self.client.post(f"/api/admin/faqs/{draft_id}/toggle", headers=ah)
+            self.assertEqual(len(self.client.get("/api/client/faqs", headers=ch).json()["faqs"]), 2)
+
+            # Editing writes through, and deleting removes it.
+            edited = self.client.put(
+                f"/api/admin/faqs/{draft_id}",
+                headers=ah,
+                json={"question_en": "Now finished", "answer_en": "Yes.", "sort_order": 2},
+            )
+            self.assertEqual(edited.json()["faq"]["questionEn"], "Now finished")
+            self.assertEqual(self.client.delete(f"/api/admin/faqs/{draft_id}", headers=ah).status_code, 200)
+            self.assertEqual(len(self.client.get("/api/client/faqs", headers=ch).json()["faqs"]), 1)
 
 
 if __name__ == "__main__":

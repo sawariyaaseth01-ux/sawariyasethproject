@@ -27,6 +27,7 @@ export function ClientPortal({
   onRefreshNow,
   products,
   flyers,
+  faqs = [],
   starredProductIds,
   buyOrders,
   sellOrders,
@@ -92,6 +93,9 @@ export function ClientPortal({
   const [notifFilter, setNotifFilter] = useState('active');
   // Transaction History: 'purchase' = things the client bought, 'sell' = sold.
   const [historyTab, setHistoryTab] = useState('purchase');
+  // 5.5: the client picks the language the FAQ is read in.
+  const [faqLang, setFaqLang] = useState('en');
+  const [openFaqId, setOpenFaqId] = useState('');
   const [openHistoryId, setOpenHistoryId] = useState('');
   const [selectedProductId, setSelectedProductId] = useState('usdt');
   const [openSlabActionByProduct, setOpenSlabActionByProduct] = useState({});
@@ -2228,6 +2232,16 @@ export function ClientPortal({
                   </button>
                   <button
                     onClick={() => {
+                      setActiveView('faq');
+                      setProfileDropdownOpen(false);
+                    }}
+                    className="w-full text-left px-4 py-2 hover:bg-slate-100 flex items-center justify-between"
+                  >
+                    <span>❓ FAQ / सामान्य प्रश्न</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{faqs.length}</span>
+                  </button>
+                  <button
+                    onClick={() => {
                       setActiveView('policies');
                       setProfileDropdownOpen(false);
                     }}
@@ -2592,6 +2606,24 @@ export function ClientPortal({
                   }`}
                 >
                   {rateHistory.length}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateTo('faq')}
+                className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold transition shrink-0 flex items-center justify-between gap-2 mb-2 ${
+                  activeView === 'faq'
+                    ? 'gold-gradient text-navy-950 font-bold'
+                    : 'text-slate-200 hover:bg-navy-800 border border-gold-500/20'
+                }`}
+              >
+                <span>❓ FAQ / सामान्य प्रश्न</span>
+                <span
+                  className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
+                    activeView === 'faq' ? 'bg-navy-950 text-gold-300' : 'bg-black/25 text-gold-300'
+                  }`}
+                >
+                  {faqs.length}
                 </span>
               </button>
               <div className="text-[11px] uppercase tracking-wider text-gold-400 font-bold px-2 mb-1.5">
@@ -3655,6 +3687,106 @@ export function ClientPortal({
             )}
 
             {activeView === 'rate-history' && <RateHistoryTable rateHistory={rateHistory} />}
+
+            {/* 5.5: whatever the admin publishes shows up here. Each entry can
+                carry English, Hindi or both, so the toggle only offers a
+                language that at least one published entry actually has. */}
+            {activeView === 'faq' && (() => {
+              const hasHindi = faqs.some((f) => (f.questionHi || '').trim() || (f.answerHi || '').trim());
+              const hasEnglish = faqs.some((f) => (f.questionEn || '').trim() || (f.answerEn || '').trim());
+              const useHindi = faqLang === 'hi' && hasHindi;
+              const pick = (f) => {
+                // Fall back to the other language rather than showing a blank
+                // row when one side has not been written yet.
+                const q = useHindi ? f.questionHi || f.questionEn : f.questionEn || f.questionHi;
+                const a = useHindi ? f.answerHi || f.answerEn : f.answerEn || f.answerHi;
+                return { q: (q || '').trim(), a: (a || '').trim() };
+              };
+              return (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-lg font-bold text-navy-900">
+                        ❓ {useHindi ? 'सामान्य प्रश्न (FAQ)' : 'Frequently Asked Questions'}
+                      </h2>
+                      <p className="text-[11px] text-slate-500">
+                        {useHindi
+                          ? 'अगर आपका उत्तर यहाँ नहीं है, तो कृपया चैट में हमसे संपर्क करें।'
+                          : 'If your answer is not here, please come back to us and chat over here.'}
+                      </p>
+                    </div>
+                    {hasHindi && hasEnglish && (
+                      <div className="flex rounded-xl overflow-hidden border border-navy-900">
+                        <button
+                          type="button"
+                          onClick={() => setFaqLang('en')}
+                          className={`px-3 py-1.5 text-[11px] font-bold transition ${
+                            !useHindi ? 'bg-navy-900 text-gold-300' : 'bg-white text-navy-900'
+                          }`}
+                        >
+                          English
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFaqLang('hi')}
+                          className={`px-3 py-1.5 text-[11px] font-bold transition ${
+                            useHindi ? 'bg-navy-900 text-gold-300' : 'bg-white text-navy-900'
+                          }`}
+                        >
+                          हिंदी
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {faqs.length === 0 ? (
+                    <div className="p-6 rounded-2xl bg-slate-50 border border-slate-200 text-center text-slate-500 text-sm">
+                      No questions have been published yet. Please chat with the admin for any help.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {faqs.map((f, idx) => {
+                        const { q, a } = pick(f);
+                        if (!q) return null;
+                        const isOpen = openFaqId === f.id;
+                        return (
+                          <div
+                            key={f.id}
+                            className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setOpenFaqId(isOpen ? '' : f.id)}
+                              className="w-full flex items-start justify-between gap-3 px-3.5 py-3 text-left hover:bg-slate-50 transition"
+                            >
+                              <span className="flex items-start gap-2 min-w-0">
+                                <span className="font-mono text-[11px] text-slate-400 pt-0.5">
+                                  {String(idx + 1).padStart(2, '0')}
+                                </span>
+                                <span className="font-bold text-navy-900 text-sm leading-snug">{q}</span>
+                              </span>
+                              <span className="text-gold-600 font-bold shrink-0">{isOpen ? '−' : '+'}</span>
+                            </button>
+                            {isOpen && (
+                              <div className="px-3.5 pb-3 pt-0 border-t border-slate-100">
+                                <div className="pt-2.5 text-sm text-slate-700 leading-relaxed whitespace-pre-line">
+                                  {a || (useHindi ? 'उत्तर जल्द ही जोड़ा जाएगा।' : 'Answer coming soon.')}
+                                </div>
+                                {f.category && f.category !== 'General' && (
+                                  <div className="mt-2 inline-block px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">
+                                    {f.category}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {activeView === 'domestic-transfers' && (
               <div className="space-y-4">

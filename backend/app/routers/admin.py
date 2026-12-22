@@ -2,7 +2,7 @@ import re
 import uuid
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
-from app.auth import ensure_pin_unique, get_current_admin, hash_secret
+from app.auth import get_current_admin, hash_secret
 from app.schemas import (
     AdminClientPasswordRequest,
     AdminClientPinRequest,
@@ -10,6 +10,7 @@ from app.schemas import (
     BusinessHoursUpdateRequest,
     ClientCreateRequest,
     ClientUpdateRequest,
+    FaqSaveRequest,
     FlyerCreateRequest,
     GroupCreateRequest,
     PoliciesUpdateRequest,
@@ -47,6 +48,7 @@ from app.utils import (
     reset_order_unread,
     run_parallel,
     run_weekly_sunday_purge_if_due,
+    serialize_faq,
     serialize_buy_order,
     serialize_client,
     serialize_domestic_transfer,
@@ -83,6 +85,7 @@ def admin_bootstrap():
         "groups": list_groups,
         "tokens": list_tokens,
         "flyers": admin_list_flyers,
+        "faqs": admin_list_faqs,
         "chats": admin_list_chats,
         "attendance": admin_list_attendance,
         "rateHistory": lambda: get_rate_history(sb),
@@ -98,6 +101,7 @@ def admin_bootstrap():
         "groups": data["groups"]["groups"],
         "tokens": data["tokens"]["tokens"],
         "flyers": data["flyers"]["flyers"],
+        "faqs": data["faqs"]["faqs"],
         "chatMessages": data["chats"]["messages"],
         "attendanceLogs": data["attendance"]["logs"],
         "liveClients": data["attendance"]["liveClients"],
@@ -1415,9 +1419,9 @@ def admin_reset_client_pin(client_code: str, body: AdminClientPinRequest):
     target = sb.table("clients").select("id,first_login_completed").eq("code", client_code).limit(1).execute().data
     if not target:
         raise HTTPException(status_code=404, detail="Client not found.")
-    # Same rule as creation: only an activated client's PIN has to be unique.
-    if bool(target[0].get("first_login_completed", False)):
-        ensure_pin_unique(sb, body.pin.strip(), exclude_client_id=target[0]["id"])
+    # No uniqueness check: the admin may hand the same PIN, 1234 included, to
+    # as many clients as they like. The PIN is a screen lock on that client's
+    # own device, not an identifier.
     res = sb.table("clients").update({
         "pin_hash": hash_secret(body.pin.strip()),
         "failed_pin_attempts": 0,
@@ -1663,6 +1667,98 @@ def admin_delete_flyer(flyer_id: str):
     sb = get_supabase()
     sb.table("notice_flyers").delete().eq("id", flyer_id).execute()
     ttl_invalidate("flyers_active")
+    return {"ok": True}
+
+
+# ---------------- FAQ BUILDER ----------------
+
+def _faq_rows(sb) -> list:
+    """Every FAQ, drafts included.
+
+    Empty if the table has not been created yet: this is part of /bootstrap,
+    where run_parallel re-raises, so a missing table would stop the whole
+    admin panel from loading instead of just showing no FAQs.
+    """
+    try:
+        return (
+            sb.table("faqs")
+            .select("*")
+            .order("sort_order", desc=False)
+            .order("created_at", desc=False)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        return []
+
+
+@router.get("/faqs")
+def admin_list_faqs():
+    sb = get_supabase()
+    return {"faqs": [serialize_faq(f) for f in _faq_rows(sb)]}
+
+
+def _faq_patch(body: FaqSaveRequest) -> dict:
+    q_en = body.question_en.strip()
+    q_hi = body.question_hi.strip()
+    if not q_en and not q_hi:
+        raise HTTPException(
+            status_code=400,
+            detail="Please enter the question in English or in Hindi (at least one).",
+        )
+    return {
+        "question_en": q_en,
+        "answer_en": body.answer_en.strip(),
+        "question_hi": q_hi,
+        "answer_hi": body.answer_hi.strip(),
+        "category": (body.category or "General").strip() or "General",
+        "sort_order": int(body.sort_order or 1),
+        "is_published": bool(body.is_published),
+    }
+
+
+@router.post("/faqs")
+def admin_create_faq(body: FaqSaveRequest):
+    sb = get_supabase()
+    row = {
+        "id": f"FAQ-{uuid.uuid4().hex[:8].upper()}",
+        **_faq_patch(body),
+        "created_at_label": format_ist_label(),
+    }
+    inserted = sb.table("faqs").insert(row).execute().data[0]
+    ttl_invalidate("faqs_published")
+    return {"faq": serialize_faq(inserted)}
+
+
+@router.put("/faqs/{faq_id}")
+def admin_update_faq(faq_id: str, body: FaqSaveRequest):
+    sb = get_supabase()
+    res = sb.table("faqs").update(_faq_patch(body)).eq("id", faq_id).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="FAQ not found.")
+    ttl_invalidate("faqs_published")
+    return {"faq": serialize_faq(res.data[0])}
+
+
+@router.post("/faqs/{faq_id}/toggle")
+def admin_toggle_faq(faq_id: str):
+    """Publish or unpublish without deleting, so a draft can be held back."""
+    sb = get_supabase()
+    cur = sb.table("faqs").select("*").eq("id", faq_id).limit(1).execute().data
+    if not cur:
+        raise HTTPException(status_code=404, detail="FAQ not found.")
+    next_state = not bool(cur[0].get("is_published", True))
+    updated = sb.table("faqs").update({"is_published": next_state}).eq("id", faq_id).execute().data[0]
+    ttl_invalidate("faqs_published")
+    return {"faq": serialize_faq(updated)}
+
+
+@router.delete("/faqs/{faq_id}")
+def admin_delete_faq(faq_id: str):
+    sb = get_supabase()
+    sb.table("faqs").delete().eq("id", faq_id).execute()
+    ttl_invalidate("faqs_published")
     return {"ok": True}
 
 

@@ -3,8 +3,8 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.auth import (
+    AmbiguousPin,
     create_access_token,
-    ensure_pin_unique,
     find_client_by_pin,
     get_current_client,
     get_current_user,
@@ -92,7 +92,18 @@ def client_login(body: ClientLoginRequest):
 @router.post("/client/pin-login")
 def client_pin_login(body: ClientPinLoginRequest):
     sb = get_supabase()
-    client = find_client_by_pin(sb, body.pin.strip())
+    try:
+        client = find_client_by_pin(sb, body.pin.strip())
+    except AmbiguousPin:
+        # PINs may be shared now, so this one no longer says who is logging
+        # in. Ask for the username and password rather than guess.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "More than one account uses this PIN, so it cannot identify you on its own. "
+                "Please sign in with your Username and Password."
+            ),
+        )
     if not client:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid 4-digit PIN.")
 
@@ -146,8 +157,6 @@ def complete_first_setup(body: ClientCompleteFirstSetupRequest, client: dict = D
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Please choose a new 4-digit PIN different from your initial PIN.",
         )
-    ensure_pin_unique(sb, new_pin, exclude_client_id=client["id"])
-
     updated = sb.table("clients").update({
         "password_hash": hash_secret(body.new_password),
         "pin_hash": hash_secret(new_pin),
@@ -227,7 +236,6 @@ def client_change_pin(body: ClientChangePinRequest, client: dict = Depends(get_c
         if not verify_secret(body.current_pin.strip(), client["pin_hash"]):
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current PIN is incorrect.")
 
-    ensure_pin_unique(sb, body.new_pin.strip(), exclude_client_id=client["id"])
     sb.table("clients").update({
         "pin_hash": hash_secret(body.new_pin.strip()),
         "failed_pin_attempts": 0,

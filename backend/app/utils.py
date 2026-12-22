@@ -592,6 +592,20 @@ def append_dt_chat(sb, dt_row: dict, sender: str, text: str, extra_updates: dict
         return row
 
 
+def serialize_faq(f: dict) -> dict:
+    return {
+        "id": f["id"],
+        "questionEn": f.get("question_en") or "",
+        "answerEn": f.get("answer_en") or "",
+        "questionHi": f.get("question_hi") or "",
+        "answerHi": f.get("answer_hi") or "",
+        "category": f.get("category") or "General",
+        "sortOrder": int(f.get("sort_order") or 1),
+        "isPublished": bool(f.get("is_published", True)),
+        "createdAt": f.get("created_at_label") or "",
+    }
+
+
 def serialize_domestic_transfer(d: dict) -> dict:
     with _DT_CHAT_LOCK:
         convo = list(d.get("conversation") or _DT_CHAT_FALLBACK.get(d["id"]) or [])
