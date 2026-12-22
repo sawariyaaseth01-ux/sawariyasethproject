@@ -1,6 +1,6 @@
 {
   "packageId": "live.sstt.app",
-  "host": "sstt.live",
+  "host": "www.sstt.live",
   "name": "S$TT — Sanwariya Seth Trust Trade",
   "launcherName": "S$TT",
   "display": "standalone",
@@ -14,26 +14,26 @@
   "backgroundColor": "#060E1A",
   "enableNotifications": false,
   "startUrl": "/",
-  "iconUrl": "https://sstt.live/icon-512.png",
-  "maskableIconUrl": "https://sstt.live/icon-maskable-512.png",
-  "appVersionName": "1.0.0",
-  "appVersionCode": 1,
+  "iconUrl": "https://www.sstt.live/icon-512.png",
+  "maskableIconUrl": "https://www.sstt.live/icon-maskable-512.png",
+  "appVersionName": "1.0.1",
+  "appVersionCode": 2,
   "shortcuts": [
     {
       "name": "Client Portal Login",
       "url": "/",
-      "chosenIconUrl": "https://sstt.live/icon-192.png",
+      "chosenIconUrl": "https://www.sstt.live/icon-192.png",
       "shortName": "Client"
     },
     {
       "name": "Admin Control Login",
       "url": "/admin",
-      "chosenIconUrl": "https://sstt.live/icon-192.png",
+      "chosenIconUrl": "https://www.sstt.live/icon-192.png",
       "shortName": "Admin"
     }
   ],
   "generatorApp": "bubblewrap-cli",
-  "webManifestUrl": "https://sstt.live/manifest.webmanifest",
+  "webManifestUrl": "https://www.sstt.live/manifest.webmanifest",
   "fallbackType": "customtabs",
   "features": {},
   "alphaDependencies": {
@@ -42,7 +42,7 @@
   "enableSiteSettingsShortcut": true,
   "isChromeOSOnly": false,
   "isMetaQuest": false,
-  "fullScopeUrl": "https://sstt.live/",
+  "fullScopeUrl": "https://www.sstt.live/",
   "minSdkVersion": 21,
   "signingKey": {
     "path": "../../sstt-keystore/sstt-release.jks",
@@ -51,5 +51,5 @@
   "splashScreenFadeOutDuration": 300,
   "additionalTrustedOrigins": [],
   "retainedBundles": [],
-  "appVersion": "1.0.0"
+  "appVersion": "1.0.1"
 }

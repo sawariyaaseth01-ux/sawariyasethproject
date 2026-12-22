@@ -1,6 +1,6 @@
 # S$TT Android App (TWA)
 
-A Trusted Web Activity: a thin Android shell that opens **https://sstt.live**
+A Trusted Web Activity: a thin Android shell that opens **https://www.sstt.live**
 full screen with no browser UI. It contains no web code, which is why the APK
 is about 2 MB and why normal site deploys reach app users with no reinstall.
 
@@ -10,6 +10,7 @@ app's scope is the whole site.
 | | |
 |---|---|
 | Package ID | `live.sstt.app` (permanent — never change it) |
+| Host | `www.sstt.live` — the canonical host. The apex `sstt.live` 308-redirects to it, and Android does NOT follow redirects when verifying asset links, so the host must be the one that serves assetlinks.json with a 200. |
 | Home screen label | S$TT |
 | Minimum Android | 7.0 (API 24) |
 | Output | `app/build/outputs/apk/release/app-release-unsigned.apk` |

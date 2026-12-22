@@ -463,7 +463,7 @@ export function MobileAppDownloadModal({ open, onClose, deferredPrompt, onClearP
     (window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator.standalone === true);
   const APK_URL = '/SSTT.apk';
   const APK_SIZE = '2.1 MB';
-  const APK_VERSION = '1.0.0';
+  const APK_VERSION = '1.0.1';
 
   const handleNativeInstall = async () => {
     if (!deferredPrompt) {
