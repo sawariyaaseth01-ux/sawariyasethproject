@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+import uuid
 import bcrypt
 import jwt
 from fastapi import Depends, HTTPException, status
@@ -7,7 +8,48 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.config import get_settings
 from app.supabase_client import get_supabase
-from app.utils import ttl_get, ttl_set
+from app.utils import ttl_get, ttl_invalidate, ttl_set
+
+# Signing in is stateless: the token carries who you are and the server
+# keeps no record of it, so every login minted another working token and
+# one account could be open on any number of phones at once, none of them
+# able to turn the others off. A client login now stamps a fresh session
+# id on the client's row and into the token, and a token whose id is not
+# the one on the row is refused. Newest login wins.
+SESSION_DISPLACED_DETAIL = (
+    "Signed out because this account was signed in on another device. "
+    "Please sign in again to continue here."
+)
+
+_CLIENT_SESSION_COLUMN_MISSING = False
+
+
+def start_client_session(sb, client: dict) -> str:
+    """Make this login the client's only live session.
+
+    Returns the id to put in the token. Until the column exists on the
+    live database this writes nothing and returns an id that nothing
+    checks, so the rule is simply not in force yet: deploying the code
+    ahead of the migration leaves logins working rather than failing
+    every one of them, and the rule starts the moment the column lands.
+    """
+    global _CLIENT_SESSION_COLUMN_MISSING
+    sid = uuid.uuid4().hex
+    if _CLIENT_SESSION_COLUMN_MISSING:
+        return sid
+    try:
+        sb.table("clients").update({"active_session_id": sid}).eq("id", client["id"]).execute()
+    except Exception as exc:
+        msg = str(exc).lower()
+        if "active_session_id" in msg or "pgrst204" in msg or "pgrst205" in msg:
+            _CLIENT_SESSION_COLUMN_MISSING = True
+            return sid
+        raise
+    client["active_session_id"] = sid
+    # get_current_client holds the row for five seconds. Without this the
+    # phone being displaced would keep working for those five seconds.
+    ttl_invalidate(f"auth_client:{client['id']}")
+    return sid
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -103,6 +145,16 @@ def get_current_client(user: dict = Depends(get_current_user)) -> dict:
         ttl_set(cache_key, client, 5.0)
     if client.get("status") == "Locked":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account locked by Admin. Contact helpline.")
+    # An empty value means this client has not signed in since the column
+    # was added, so their existing token is left alone rather than thrown
+    # out by the deployment. The first sign-in after that sets the id and
+    # every other device drops away.
+    active_session = client.get("active_session_id") or ""
+    if active_session and user.get("sid") != active_session:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=SESSION_DISPLACED_DETAIL,
+        )
     return client
 
 

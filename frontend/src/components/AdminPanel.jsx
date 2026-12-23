@@ -6303,24 +6303,11 @@ export function AdminPanel({
                 </div>
               </button>
 
-              <button
-                type="button"
-                onClick={async () => {
-                  const prodId = stockPromptProduct.id;
-                  setStockPromptProduct(null);
-                  await onToggleProductSuspend(prodId, 'stock_status', {
-                    selling_out_of_stock: true,
-                    purchasing_out_of_stock: true,
-                  });
-                }}
-                className="w-full text-left p-3 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 transition"
-              >
-                <div className="font-extrabold text-rose-900">⛔ Both Sides Out of Stock</div>
-                <div className="text-[11px] text-rose-800 mt-0.5">
-                  Disables both Selling and Buying (Purchasing) while keeping rates visible.
-                </div>
-              </button>
-
+              {/* Shutting both sides from here is gone. It told a client
+                  only that neither side was open, which is what suspending
+                  the rates says plainly, and the two readings of the same
+                  state were confusing the desk. To stop both, suspend the
+                  rates. */}
               {(stockPromptProduct.sellingOutOfStock || stockPromptProduct.purchasingOutOfStock || !stockPromptProduct.isLive) && (
                 <button
                   type="button"

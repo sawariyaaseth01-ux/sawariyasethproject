@@ -1089,7 +1089,7 @@ export function ClientPortal({
             </div>
 
             {!ratesSuspended && (
-              <div className="flex items-center justify-end">
+              <div className="flex flex-col items-end gap-1">
                 <span
                   className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border inline-flex items-center gap-1.5 ${
                     !anyOutOfStock
@@ -1110,6 +1110,18 @@ export function ClientPortal({
                   />
                   <span>{stockLabelText}</span>
                 </span>
+                {/* The badge names the side that is shut; it does not say
+                    what the client can still do, and "selling" reads from
+                    the desk's side of the counter, not theirs. Spelled out
+                    for the one-sided cases, which are the only ones the
+                    stock prompt can now produce. */}
+                {sellingOos !== purchasingOos && (
+                  <span className="text-[10px] font-semibold text-amber-800 text-right leading-snug max-w-[220px]">
+                    {sellingOos
+                      ? "You can't buy from us, only you can sell to us."
+                      : "You can't sell to us, only you can buy from us."}
+                  </span>
+                )}
               </div>
             )}
           </div>

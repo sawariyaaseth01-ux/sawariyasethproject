@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from app.auth import (
     AmbiguousPin,
     create_access_token,
+    start_client_session,
     find_client_by_pin,
     get_current_client,
     get_current_user,
@@ -78,6 +79,7 @@ def client_login(body: ClientLoginRequest):
             "code": client["code"],
             "username": client["username"],
             "role": "client",
+            "sid": start_client_session(sb, client),
         },
         expires_delta=timedelta(days=30),
     )
@@ -126,6 +128,7 @@ def client_pin_login(body: ClientPinLoginRequest):
             "code": client["code"],
             "username": client["username"],
             "role": "client",
+            "sid": start_client_session(sb, client),
         },
         expires_delta=timedelta(days=30),
     )

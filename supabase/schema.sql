@@ -69,6 +69,12 @@ CREATE TABLE IF NOT EXISTS public.clients (
     password_hash TEXT NOT NULL,
     pin_hash TEXT NOT NULL,
     first_login_completed BOOLEAN NOT NULL DEFAULT FALSE,
+    -- One device at a time. Each client sign-in writes a fresh id here and
+    -- into the token it hands back; a token carrying any other id is
+    -- refused, so signing in on a second phone turns the first one off.
+    -- Empty means no session has been opened since this column was added,
+    -- and the client's existing token is left alone until they sign in.
+    active_session_id TEXT NOT NULL DEFAULT '',
     must_change_password BOOLEAN NOT NULL DEFAULT FALSE,
     email TEXT NOT NULL DEFAULT '',
     phone TEXT NOT NULL DEFAULT '',

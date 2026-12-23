@@ -121,6 +121,10 @@ class TestSSTWBackend(unittest.TestCase):
         # test that reuses the same transfer id.
         from app.utils import reset_in_process_fallbacks
         reset_in_process_fallbacks()
+        # start_client_session latches this once the column is missing, and
+        # the latch would otherwise carry into every test that follows.
+        import app.auth as _auth
+        _auth._CLIENT_SESSION_COLUMN_MISSING = False
         self.store = {
             "admins": [
                 {
@@ -2421,6 +2425,87 @@ class TestSSTWBackend(unittest.TestCase):
         )
         self.assertTrue(utils._ACTIVITY_NOTIFS_TABLE_DISABLED)
         utils.reset_in_process_fallbacks()
+
+    def test_a_second_login_signs_the_first_device_out(self):
+        """One client account, one live device.
+
+        Signing in was stateless, so every login minted another working
+        token and nothing could turn an earlier one off: one username and
+        password could be open on any number of phones at once.
+        """
+        import app.auth as auth
+
+        self.store["clients"][0]["first_login_completed"] = True
+        creds = {"username": "Rameshwar Sharma", "password": "Password@123"}
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+        ):
+            first = self.client.post("/api/auth/client/login", json=creds)
+            self.assertEqual(first.status_code, 200, first.text)
+            phone_one = {"Authorization": f"Bearer {first.json()['access_token']}"}
+            self.assertEqual(self.client.post("/api/client/heartbeat", headers=phone_one).status_code, 200)
+
+            # The second phone signs in with the same credentials.
+            second = self.client.post("/api/auth/client/login", json=creds)
+            self.assertEqual(second.status_code, 200, second.text)
+            phone_two = {"Authorization": f"Bearer {second.json()['access_token']}"}
+
+            # The first is out, and told why rather than left guessing.
+            displaced = self.client.post("/api/client/heartbeat", headers=phone_one)
+            self.assertEqual(displaced.status_code, 401, displaced.text)
+            self.assertIn("another device", displaced.json()["detail"].lower())
+
+            # The second keeps working.
+            self.assertEqual(self.client.post("/api/client/heartbeat", headers=phone_two).status_code, 200)
+
+            # A PIN-only sign-in is a sign-in too, so it displaces in turn.
+            third = self.client.post("/api/auth/client/pin-login", json={"pin": "2580"})
+            self.assertEqual(third.status_code, 200, third.text)
+            phone_three = {"Authorization": f"Bearer {third.json()['access_token']}"}
+            self.assertEqual(self.client.post("/api/client/heartbeat", headers=phone_two).status_code, 401)
+            self.assertEqual(self.client.post("/api/client/heartbeat", headers=phone_three).status_code, 200)
+
+            # Deploying ahead of the migration must not lock anyone out. With
+            # no column to write, nothing is enforced and logins still work.
+            auth._CLIENT_SESSION_COLUMN_MISSING = True
+            self.store["clients"][0].pop("active_session_id", None)
+            legacy = self.client.post("/api/auth/client/login", json=creds)
+            self.assertEqual(legacy.status_code, 200, legacy.text)
+            legacy_h = {"Authorization": f"Bearer {legacy.json()['access_token']}"}
+            self.assertEqual(self.client.post("/api/client/heartbeat", headers=legacy_h).status_code, 200)
+            self.assertNotIn("active_session_id", self.store["clients"][0])
+            auth._CLIENT_SESSION_COLUMN_MISSING = False
+
+            # And a token issued before the column existed, carrying no
+            # session id, is honoured until its owner signs in again.
+            self.store["clients"][0]["active_session_id"] = ""
+            old_token = auth.create_access_token(
+                {"sub": "cli-uuid-1", "code": "CL-101", "username": "Rameshwar Sharma", "role": "client"}
+            )
+            old_h = {"Authorization": f"Bearer {old_token}"}
+            self.assertEqual(self.client.post("/api/client/heartbeat", headers=old_h).status_code, 200)
+
+            # That grace ends the moment they sign in anywhere.
+            self.client.post("/api/auth/client/login", json=creds)
+            self.assertEqual(self.client.post("/api/client/heartbeat", headers=old_h).status_code, 401)
+
+    def test_admin_may_still_sign_in_from_more_than_one_place(self):
+        """The rule is for clients. There is one admin account and the desk
+        shares it, so displacing it would have them logging each other out."""
+        with patch("app.routers.auth.get_supabase", return_value=self.fake_sb), \
+             patch("app.auth.get_supabase", return_value=self.fake_sb):
+            creds = {"username": "admin", "password": "Admin@123"}
+            one = self.client.post("/api/auth/admin/login", json=creds)
+            two = self.client.post("/api/auth/admin/login", json=creds)
+            self.assertEqual(one.status_code, 200)
+            self.assertEqual(two.status_code, 200)
+            for res in (one, two):
+                h = {"Authorization": f"Bearer {res.json()['access_token']}"}
+                self.assertEqual(self.client.get("/api/admin/faqs", headers=h).status_code, 200)
 
 
 if __name__ == "__main__":

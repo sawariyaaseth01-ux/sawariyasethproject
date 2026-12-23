@@ -379,6 +379,13 @@ export default function App() {
         }
       } catch (err) {
         if (err.status === 401) {
+          // Say why. A client whose account has just been signed in on
+          // another phone is put back on the login screen, and without
+          // the server's reason that reads as the app breaking rather
+          // than as the account being used somewhere else.
+          if (/another device/i.test(err.message || '')) {
+            showToast(`🔒 ${err.message}`, 'error');
+          }
           clearAuthSession();
           setRole('');
           setClientUser(null);
@@ -386,7 +393,7 @@ export default function App() {
         }
       }
     },
-    [applyBootstrapPayload]
+    [applyBootstrapPayload, showToast]
   );
 
   useEffect(() => {
@@ -427,6 +434,12 @@ export default function App() {
         // client would then have to type their username and password again,
         // and they should only ever do that after logging out themselves.
         if (err?.status === 401 || err?.status === 403) {
+          // Same on a cold start: the phone that was displaced while it
+          // sat in a pocket opens on the login screen, and this is the
+          // only place the reason can reach the person holding it.
+          if (/another device/i.test(err?.message || '')) {
+            showToast(`🔒 ${err.message}`, 'error');
+          }
           clearAuthSession();
         }
       } finally {
