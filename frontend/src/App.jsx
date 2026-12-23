@@ -9,18 +9,37 @@ import { playNotificationSound } from './utils/notificationSound';
 
 const CLIENT_LAST_ACTIVE_KEY = 'sstt_client_last_activity';
 const CLIENT_PIN_LOCKED_KEY = 'sstt_client_pin_locked';
+const CLIENT_SESSION_UNLOCKED_KEY = 'sstt_client_unlocked';
 const INACTIVITY_LOCK_MS = 60 * 60 * 1000; // 1 hour
 
 const touchClientActivity = () => {
   localStorage.setItem(CLIENT_LAST_ACTIVE_KEY, String(Date.now()));
   localStorage.removeItem(CLIENT_PIN_LOCKED_KEY);
+  // Marks this run of the app as already unlocked. sessionStorage is what
+  // makes the PIN come back on every reopen: the browser and the installed
+  // app both empty it when the window or the app is closed, while keeping
+  // it through a reload and through the app merely going to the background.
+  sessionStorage.setItem(CLIENT_SESSION_UNLOCKED_KEY, '1');
 };
 
 const isClientInactivityExpired = () => {
-  if (localStorage.getItem(CLIENT_PIN_LOCKED_KEY) === '1') return true;
   const raw = Number(localStorage.getItem(CLIENT_LAST_ACTIVE_KEY) || 0);
   return raw > 0 && Date.now() - raw >= INACTIVITY_LOCK_MS;
 };
+
+// The PIN is asked for on every fresh start of the app, and again after an
+// hour of sitting idle while it stays open. The login itself still lasts
+// 30 days, so this asks for four digits, never the password.
+const isClientLockRequired = () => {
+  if (localStorage.getItem(CLIENT_PIN_LOCKED_KEY) === '1') return true;
+  if (sessionStorage.getItem(CLIENT_SESSION_UNLOCKED_KEY) !== '1') return true;
+  return isClientInactivityExpired();
+};
+
+// What the admin's activity log is told. The two are not the same event and
+// the log would be misleading if every reopen were filed as an hour idle.
+const clientLockReason = () =>
+  isClientInactivityExpired() ? '1 Hr Inactivity' : 'App Reopened';
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -409,13 +428,13 @@ export default function App() {
           setClientUser(me.client);
           setRole('client');
           if (me.client.firstLoginCompleted && !me.client.mustChangePassword) {
-            if (isClientInactivityExpired()) {
+            if (isClientLockRequired()) {
               const wasLocked = localStorage.getItem(CLIENT_PIN_LOCKED_KEY) === '1';
               localStorage.setItem(CLIENT_PIN_LOCKED_KEY, '1');
               setMobileAppLocked(true);
               if (!wasLocked) {
                 api
-                  .clientPinLock(isMobileViewport ? 'Mobile App' : 'Web Portal', '1 Hr Inactivity')
+                  .clientPinLock(isMobileViewport ? 'Mobile App' : 'Web Portal', clientLockReason())
                   .catch(() => {});
               }
             } else {
@@ -552,11 +571,11 @@ export default function App() {
     };
 
     const checkTimeout = () => {
-      if (!mobileAppLocked && isClientInactivityExpired()) {
+      if (!mobileAppLocked && isClientLockRequired()) {
         localStorage.setItem(CLIENT_PIN_LOCKED_KEY, '1');
         setMobileAppLocked(true);
         api
-          .clientPinLock(isMobileViewport ? 'Mobile App' : 'Web Portal', '1 Hr Inactivity')
+          .clientPinLock(isMobileViewport ? 'Mobile App' : 'Web Portal', clientLockReason())
           .catch(() => {});
       } else if (!mobileAppLocked && document.visibilityState === 'visible') {
         api.clientHeartbeat(isMobileViewport ? 'Mobile App' : 'Web Portal').catch(() => {});
@@ -568,11 +587,11 @@ export default function App() {
     window.addEventListener('focus', checkTimeout);
     document.addEventListener('visibilitychange', checkTimeout);
     const timer = setInterval(() => {
-      if (!mobileAppLocked && isClientInactivityExpired()) {
+      if (!mobileAppLocked && isClientLockRequired()) {
         localStorage.setItem(CLIENT_PIN_LOCKED_KEY, '1');
         setMobileAppLocked(true);
         api
-          .clientPinLock(isMobileViewport ? 'Mobile App' : 'Web Portal', '1 Hr Inactivity')
+          .clientPinLock(isMobileViewport ? 'Mobile App' : 'Web Portal', clientLockReason())
           .catch(() => {});
       }
     }, 30000);
@@ -592,6 +611,7 @@ export default function App() {
     clearAuthSession();
     localStorage.removeItem(CLIENT_LAST_ACTIVE_KEY);
     localStorage.removeItem(CLIENT_PIN_LOCKED_KEY);
+    sessionStorage.removeItem(CLIENT_SESSION_UNLOCKED_KEY);
     sessionStorage.removeItem('sstt_client_view');
     setRole('');
     setClientUser(null);
@@ -674,6 +694,7 @@ export default function App() {
       clearAuthSession();
       localStorage.removeItem(CLIENT_LAST_ACTIVE_KEY);
       localStorage.removeItem(CLIENT_PIN_LOCKED_KEY);
+      sessionStorage.removeItem(CLIENT_SESSION_UNLOCKED_KEY);
       localStorage.removeItem('sstt_saved_password');
       sessionStorage.removeItem('sstt_client_view');
       setRole('');

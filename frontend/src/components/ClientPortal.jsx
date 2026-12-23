@@ -573,7 +573,8 @@ export function ClientPortal({
   // and React then refuses the render that unlocks it.
   const helpChatRef = useChatAutoScroll([(chatMessages || []).length, chatOpen]);
 
-  // 1-Hour Inactivity / Quick PIN Lock screen (Web & Mobile)
+  // PIN lock screen (Web & Mobile). Shown on every fresh start of the
+  // app, and again after an hour idle with it left open.
   if (mobileAppLocked) {
     const submitPinUnlock = async (e) => {
       e.preventDefault();
