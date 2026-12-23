@@ -158,6 +158,10 @@ export function AdminPanel({
 
   // Chat state
   const [selectedChatClientCode, setSelectedChatClientCode] = useState(clients[0]?.id || '');
+  // The thread panel under the client table. It used to have no closed
+  // state: its client fell back to clients[0], so something was always
+  // open and there was nothing to shut. View opens it, the cross shuts it.
+  const [chatThreadOpen, setChatThreadOpen] = useState(true);
   const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
   const [adminChatInput, setAdminChatInput] = useState('');
   const [drawerChatInput, setDrawerChatInput] = useState('');
@@ -1692,8 +1696,11 @@ export function AdminPanel({
   const drawerChatRef = useChatAutoScroll([
     activeDrawerMsgs.length, chatDrawerOpen, selectedChatClientCode,
   ]);
+  // chatThreadOpen is in here because re-opening the same client's thread
+  // changes none of the others, and without it the thread would come back
+  // scrolled to the top of an old conversation.
   const chatLogThreadRef = useChatAutoScroll([
-    activeDrawerMsgs.length, activeModule, selectedChatClientCode,
+    activeDrawerMsgs.length, activeModule, selectedChatClientCode, chatThreadOpen,
   ]);
 
   const renderSidebarNavButton = (m, nested = false) => (
@@ -4831,6 +4838,7 @@ export function AdminPanel({
                                 type="button"
                                 onClick={() => {
                                   setSelectedChatClientCode(c.id);
+                                  setChatThreadOpen(true);
                                   onMarkChatRead(c.id);
                                 }}
                                 className="px-2.5 py-1 rounded-lg bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold text-[11px]"
@@ -4846,7 +4854,14 @@ export function AdminPanel({
                 </div>
 
                 <div className="grid grid-cols-1 gap-4">
-                  {selectedClient && (
+                  {selectedClient && !chatThreadOpen && (
+                    <div className="bg-white rounded-2xl border border-slate-200 px-4 py-3 text-center text-[11px] text-slate-500">
+                      Chat thread closed. Tap <strong className="text-navy-900">👁️ View</strong> on any
+                      client above to open it again.
+                    </div>
+                  )}
+
+                  {selectedClient && chatThreadOpen && (
                     <div className="bg-white rounded-2xl border border-gold-500/40 shadow-sm overflow-hidden flex flex-col text-xs">
                       <div className="bg-navy-900 text-white px-4 py-3 flex items-center justify-between">
                         <div>
@@ -4857,12 +4872,23 @@ export function AdminPanel({
                             {selectedClient.phone} • Group: {selectedClient.groupName}
                           </div>
                         </div>
-                        <button
-                          onClick={() => onMarkChatRead(selectedClient.id)}
-                          className="px-2.5 py-1 rounded-lg bg-navy-800 text-gold-300 border border-gold-500/30 font-semibold text-[11px]"
-                        >
-                          ✔ Mark Read
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            onClick={() => onMarkChatRead(selectedClient.id)}
+                            className="px-2.5 py-1 rounded-lg bg-navy-800 text-gold-300 border border-gold-500/30 font-semibold text-[11px]"
+                          >
+                            ✔ Mark Read
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setChatThreadOpen(false)}
+                            title="Close this chat thread"
+                            aria-label="Close this chat thread"
+                            className="h-9 w-9 flex items-center justify-center rounded-lg bg-white/10 hover:bg-rose-600 border border-white/40 text-white text-base font-bold leading-none transition"
+                          >
+                            ✕
+                          </button>
+                        </div>
                       </div>
 
                       <div ref={chatLogThreadRef} className="p-4 h-80 overflow-y-auto space-y-2.5 bg-slate-50">
