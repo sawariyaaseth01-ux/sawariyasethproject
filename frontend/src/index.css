@@ -71,9 +71,35 @@ input.no-spinner {
   }
 }
 
-@keyframes flyerMarquee {
+/* A marquee has to travel the width of the box plus the width of its own
+   text: in at the right edge, out at the left. A transform percentage is
+   always read against the element it is on, so one element cannot express
+   both. This did the whole move on the text alone, from +100% to -100% of
+   the TEXT's width, which is right only when the text happens to be about
+   as wide as the box. A short flyer starts a short distance out and so
+   appears from the middle of the box, which is what this fixes; a long one
+   starts far out to the right and keeps the box empty for a while first.
+
+   Two nested elements, one percentage each. The outer one is the width of
+   the box and carries the entry; the inner one is the width of the text and
+   carries the exit. They are the same length and both linear, so they add
+   up to exactly box + text, whatever either measures. Both are transforms,
+   so neither costs a layout per frame. */
+@keyframes flyerMarqueeEnter {
   0% { transform: translateX(100%); }
+  100% { transform: translateX(0); }
+}
+
+@keyframes flyerMarquee {
+  0% { transform: translateX(0); }
   100% { transform: translateX(-100%); }
+}
+
+.flyer-marquee-shift {
+  display: block;
+  width: 100%;
+  will-change: transform;
+  animation: flyerMarqueeEnter 16s linear infinite;
 }
 
 .flyer-marquee-track {
@@ -85,6 +111,14 @@ input.no-spinner {
   animation: flyerMarquee 16s linear infinite;
 }
 
+.flyer-marquee-wrap:hover .flyer-marquee-shift,
 .flyer-marquee-wrap:hover .flyer-marquee-track {
   animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flyer-marquee-shift,
+  .flyer-marquee-track {
+    animation: none;
+  }
 }
