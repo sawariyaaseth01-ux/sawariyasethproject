@@ -247,6 +247,14 @@ export default function App() {
           if (!p.charges && d.charges) {
             pushDiff({ id: `DIFF-DT-QT-${d.id}-${Date.now()}`, eventType: 'info', category: 'domestic', refId: d.id, targetView: 'domestic-transfers', title: `💬 Quote Received (${d.id})`, message: `Charges: ${d.charges}` });
           }
+          // A buy and a sell both raise a notification when the Admin writes
+          // on the order. A domestic transfer did not, although the snapshot
+          // below has recorded convoLen all along, so the Admin could answer
+          // a client and nothing on their screen said so.
+          const lastDtConvo = (d.conversation || [])[d.conversation?.length - 1];
+          if ((d.conversation?.length || 0) > (p.convoLen || 0) && lastDtConvo?.sender === 'Admin') {
+            pushDiff({ id: `DIFF-DT-MSG-${d.id}-${d.conversation.length}`, eventType: 'info', category: 'domestic', refId: d.id, targetView: 'domestic-transfers', title: `💬 Admin Update (${d.id})`, message: lastDtConvo.text });
+          }
         });
         if (incomingChats.length > (prevStateRef.current.chatCount || 0)) {
           const newest = incomingChats[incomingChats.length - 1];

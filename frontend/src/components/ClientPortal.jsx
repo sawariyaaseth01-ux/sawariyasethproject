@@ -630,6 +630,12 @@ export function ClientPortal({
   const unsettledCount = unsettledBuys.length + unsettledSells.length;
   const settledCount = settledBuys.length + settledSells.length;
   const unreadNotifCount = notifications.filter((n) => n.unread).length;
+  // Domestic Transfers was the one section with no count on its button, so
+  // an admin's quote arrived with nothing on screen pointing at it. The
+  // client had to open the section to find out anything had happened.
+  const unreadDomesticCount = notifications.filter(
+    (n) => n.unread && n.targetView === 'domestic-transfers'
+  ).length;
 
   const activeChannelFlyers = flyers.filter((f) => {
     if (f.isActive === false) return false;
@@ -1455,30 +1461,22 @@ export function ClientPortal({
                   displayed rate. To get money in your Indian account, chat with admin for further
                   details.
                 </div>
+                {/* One place to talk to the Admin on this screen. There were
+                    two boxes here, both reading the same support thread and
+                    both sending through the same handler, so a client saw
+                    their own message appear twice over and could not tell
+                    which one the Admin was answering. No Minimize / Maximize
+                    either: this is where the conversation starts, so it is
+                    not a window to put away. */}
                 <OrderChatBox
-                  title="💬 Chat with Admin — Bank / UPI Payout"
+                  title="📨 Send your query to Admin"
                   messages={supportChatMessages}
-                  placeholder="Message Admin about receiving payment in your Indian bank account..."
+                  placeholder="Type your query for the Admin..."
                   buttonLabel="Send to Admin"
-                  minimized={Boolean(minimizedPanels['sell-bank-chat'])}
-                  onMinimize={() => setPanelMinimized('sell-bank-chat', true)}
-                  onMaximize={() => setPanelMinimized('sell-bank-chat', false)}
                   onSend={(txt) => onPostChat(txt, isMobile ? 'Mobile App' : 'Website')}
                 />
               </div>
             </div>
-
-            {/* ---- In-screen chat: discuss charges / payment without leaving ---- */}
-            <OrderChatBox
-              title="💬 Chat with Admin Desk (Charges / Payment)"
-              messages={supportChatMessages}
-              placeholder="Ask about charges, city cash or bank payment..."
-              buttonLabel="Send"
-              minimized={Boolean(minimizedPanels['sell-inline-chat'])}
-              onMinimize={() => setPanelMinimized('sell-inline-chat', true)}
-              onMaximize={() => setPanelMinimized('sell-inline-chat', false)}
-              onSend={(txt) => onPostChat(txt, isMobile ? 'Mobile App' : 'Website')}
-            />
           </div>
         )}
 
@@ -1682,7 +1680,11 @@ export function ClientPortal({
           <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 font-bold">
             ❌ Request Declined / Cancelled — This order is closed.
           </div>
-        ) : !item.charges && !item.adminNote && (!isBuy || item.indiaPaymentCity) ? (
+        ) : !item.charges &&
+          !item.adminNote &&
+          !item.clientAgreed &&
+          !item.originToken &&
+          (!isBuy || item.indiaPaymentCity) ? (
           <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 font-semibold flex flex-wrap items-center justify-between gap-2">
             <span>🔔 Notification sent to Admin! Please wait for Admin&apos;s reply &amp; quote...</span>
             {!item.paymentReceiptUploaded && (
@@ -1695,7 +1697,7 @@ export function ClientPortal({
               </button>
             )}
           </div>
-        ) : (item.charges || item.adminNote) ? (
+        ) : item.charges || item.adminNote || item.clientAgreed || item.originToken ? (
           !item.clientAgreed ? (
             <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
               <div className="font-bold text-navy-900">Proceed for Payment — Fund Disclaimer:</div>
@@ -2387,6 +2389,11 @@ export function ClientPortal({
               >
                 <span>🚚</span>
                 <span>Domestic Transfers</span>
+                {unreadDomesticCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold animate-pulse">
+                    {unreadDomesticCount}
+                  </span>
+                )}
               </button>
             </div>
           </div>
@@ -2522,6 +2529,11 @@ export function ClientPortal({
               >
                 <span>🚚</span>
                 <span>Domestic Transfers</span>
+                {unreadDomesticCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold animate-pulse">
+                    {unreadDomesticCount}
+                  </span>
+                )}
               </button>
             </div>
 

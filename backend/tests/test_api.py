@@ -1,6 +1,7 @@
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -2328,6 +2329,98 @@ class TestSSTWBackend(unittest.TestCase):
             return_token_to_saved_pool(self.fake_sb, {"token_id": "", "origin_token": {"serial": "NOPE"}}),
             "",
         )
+
+    def test_a_denied_notifications_table_does_not_silence_the_bell(self):
+        """A grant on activity_notifications must take effect without a restart.
+
+        The live database had the table but no privileges on it, so every
+        insert came back "permission denied for table
+        activity_notifications". That message names the table, and the old
+        check looked for the name anywhere in it, so the first failure
+        switched the table off for the whole worker and every later
+        notification went into a per-process list instead -- emptied by each
+        restart, invisible to a second instance. Granting the table then
+        appeared to do nothing.
+        """
+        from app import utils
+
+        class Denied(Exception):
+            pass
+
+        class FakeTable:
+            def __init__(self, outer):
+                self.outer = outer
+
+            def insert(self, row):
+                self.outer.attempts += 1
+                if self.outer.deny:
+                    raise Denied(
+                        "{'message': 'permission denied for table "
+                        "activity_notifications', 'code': '42501'}"
+                    )
+                self.outer.rows.append(row)
+                return self
+
+            def execute(self):
+                return SimpleNamespace(data=[self.outer.rows[-1]])
+
+        class FakeSb:
+            def __init__(self):
+                self.deny = True
+                self.attempts = 0
+                self.rows = []
+
+            def table(self, name):
+                assert name == "activity_notifications", name
+                return FakeTable(self)
+
+        utils.reset_in_process_fallbacks()
+        sb = FakeSb()
+
+        # Denied: the caller still gets a notification back, from the
+        # in-process list, so nothing upstream breaks.
+        first = utils.record_activity_notification(
+            sb, target_role="client", client_id="c1", title="Quote sent"
+        )
+        self.assertEqual(first["title"], "Quote sent")
+        self.assertEqual(sb.attempts, 1)
+        self.assertEqual(sb.rows, [])
+        self.assertFalse(utils._ACTIVITY_NOTIFS_TABLE_DISABLED)
+
+        # Still denied: it keeps trying rather than giving up for good.
+        utils.record_activity_notification(
+            sb, target_role="client", client_id="c1", title="Second"
+        )
+        self.assertEqual(sb.attempts, 2)
+
+        # The grant lands. The very next notification reaches the table,
+        # with no restart in between.
+        sb.deny = False
+        third = utils.record_activity_notification(
+            sb, target_role="client", client_id="c1", title="After the grant"
+        )
+        self.assertEqual(sb.attempts, 3)
+        self.assertEqual(len(sb.rows), 1)
+        self.assertEqual(sb.rows[0]["title"], "After the grant")
+        self.assertEqual(third["title"], "After the grant")
+
+        # A table that truly is absent is still latched off, so a database
+        # without it does not pay for a failed round trip every time.
+        class Missing(FakeSb):
+            def table(self, name):
+                raise Denied(
+                    "{'message': \"Could not find the table "
+                    "'public.activity_notifications' in the schema cache\", "
+                    "'code': 'PGRST205'}"
+                )
+
+        utils.reset_in_process_fallbacks()
+        gone = Missing()
+        utils.record_activity_notification(
+            sb=gone, target_role="client", client_id="c1", title="No table"
+        )
+        self.assertTrue(utils._ACTIVITY_NOTIFS_TABLE_DISABLED)
+        utils.reset_in_process_fallbacks()
 
 
 if __name__ == "__main__":

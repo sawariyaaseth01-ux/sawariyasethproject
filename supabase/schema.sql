@@ -399,6 +399,12 @@ CREATE TABLE IF NOT EXISTS public.activity_notifications (
 
 CREATE INDEX IF NOT EXISTS idx_activity_notifications_target ON public.activity_notifications(target_role, client_id, created_at DESC);
 
+-- Granted here as well as in the blanket grant below, because the live
+-- database got this table from a migration that ran after that grant, so
+-- service_role had no privileges on it and every bell notification fell
+-- back to an in-process list that each restart emptied.
+GRANT ALL PRIVILEGES ON public.activity_notifications TO service_role;
+
 -- 16. Row Level Security & Service Role Permissions
 GRANT USAGE ON SCHEMA public TO postgres, anon, authenticated, service_role;
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;

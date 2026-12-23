@@ -1071,6 +1071,34 @@ _ACTIVITY_NOTIFS_FALLBACK: list[dict] = []
 _ACTIVITY_NOTIFS_TABLE_DISABLED = False
 
 
+def _activity_notifs_table_missing(exc: Exception) -> bool:
+    """True only when the notifications table genuinely is not there.
+
+    This decides whether to give up on the table for the rest of the
+    worker's life and keep notifications in the list above instead. That
+    list is per process: every restart empties it, it holds 400 rows for
+    all clients together, and a second instance cannot see it. So it is a
+    stop-gap for a table that has not been created yet, not somewhere to
+    end up by accident.
+
+    Postgres names the table in a permission error too, and the old test
+    looked for that name anywhere in the message, so "permission denied
+    for table activity_notifications" switched the table off. The bell
+    then went quiet, and granting the table changed nothing until someone
+    restarted the backend, which made the grant look like it had failed.
+    A permission error is left unlatched, so the next notification picks
+    the table up by itself.
+    """
+    msg = str(exc).lower()
+    if "42501" in msg or "permission denied" in msg:
+        return False
+    return (
+        "pgrst205" in msg
+        or "does not exist" in msg
+        or "could not find the table" in msg
+    )
+
+
 def _serialize_activity_notification(r: dict) -> dict:
     return {
         "id": r["id"],
@@ -1122,8 +1150,7 @@ def record_activity_notification(
             if inserted:
                 return _serialize_activity_notification(inserted[0])
         except Exception as exc:
-            msg = str(exc).lower()
-            if "activity_notifications" in msg or "pgrst205" in msg or "does not exist" in msg:
+            if _activity_notifs_table_missing(exc):
                 _ACTIVITY_NOTIFS_TABLE_DISABLED = True
     with _ACTIVITY_NOTIFS_LOCK:
         _ACTIVITY_NOTIFS_FALLBACK.insert(0, row)
@@ -1147,8 +1174,7 @@ def get_activity_notifications(
             rows = q.order("created_at", desc=True).limit(limit).execute().data or []
             return [_serialize_activity_notification(r) for r in rows]
         except Exception as exc:
-            msg = str(exc).lower()
-            if "activity_notifications" in msg or "pgrst205" in msg or "does not exist" in msg:
+            if _activity_notifs_table_missing(exc):
                 _ACTIVITY_NOTIFS_TABLE_DISABLED = True
     with _ACTIVITY_NOTIFS_LOCK:
         matched = [
@@ -1196,8 +1222,7 @@ def mark_activity_notifications_read(
             q.execute()
             return
         except Exception as exc:
-            msg = str(exc).lower()
-            if "activity_notifications" in msg or "pgrst205" in msg or "does not exist" in msg:
+            if _activity_notifs_table_missing(exc):
                 _ACTIVITY_NOTIFS_TABLE_DISABLED = True
     with _ACTIVITY_NOTIFS_LOCK:
         for r in _ACTIVITY_NOTIFS_FALLBACK:
