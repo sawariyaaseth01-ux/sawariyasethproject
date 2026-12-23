@@ -971,65 +971,6 @@ export function ClientPortal({
                   onClick={(e) => {
                     e.stopPropagation();
                     if (ratesSuspended) return;
-                    if (sellingOos) {
-                      showToast(
-                        `📦 ${prod.name} Selling is currently out of stock and will be back in stock soon.`,
-                        'warning'
-                      );
-                      return;
-                    }
-                    if (hasBuySlabs) {
-                      if (compactBoard) {
-                        navigateTo('product', prod.id);
-                      }
-                      setOpenSlabActionByProduct({ [prod.id]: 'buy' });
-                    } else {
-                      setChatOpen(true);
-                      onOpenChat();
-                      setChatInput(
-                        `Hi, I want to BUY ${prod.name} at ₹${Number(prod.baseBuyRate).toFixed(2)}. Please share location & pickup details.`
-                      );
-                      showToast(
-                        `💬 ${prod.name} is handled via physical desk — Help Chat opened with your BUY inquiry!`,
-                        'info'
-                      );
-                    }
-                  }}
-                  className={`min-w-[122px] sm:min-w-[136px] px-4 py-2 rounded-xl bg-gradient-to-br from-navy-900 to-navy-950 text-left flex flex-row items-baseline gap-1.5 border shadow-sm transition-all duration-150 ${
-                    ratesSuspended
-                      ? 'border-slate-700 cursor-not-allowed'
-                      : sellingOos
-                      ? 'opacity-55 grayscale-[35%] cursor-not-allowed border-amber-400/60'
-                      : `border-gold-500/45 hover:border-gold-400 hover:shadow-md cursor-pointer ${
-                          activeSlabAction === 'buy' ? 'ring-2 ring-gold-400 border-gold-300' : ''
-                        }`
-                  }`}
-                >
-                  {/* Label and figure read as one line now, the way the
-                      desk writes a rate. The status dot only appears when
-                      there is something to say -- suspended, or out of
-                      stock -- so the ordinary rate stays uncluttered
-                      without losing the warning. */}
-                  <span className="text-[10px] font-bold tracking-[0.14em] uppercase text-gold-300 flex items-center gap-1.5 shrink-0">
-                    {(sellingOos || ratesSuspended) && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-                    )}
-                    <span>BUY:</span>
-                  </span>
-                  <span
-                    className={`${
-                      ratesSuspended || sellingOos ? '' : 'rate-blink '
-                    }text-lg sm:text-xl font-extrabold font-mono tabular-nums text-gold-300 tracking-tight leading-tight`}
-                  >
-                    ₹{Number(prod.baseBuyRate).toFixed(2)}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  disabled={ratesSuspended}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (ratesSuspended) return;
                     if (purchasingOos) {
                       showToast(
                         `📦 ${prod.name} Purchasing is currently out of stock and will be back in stock soon.`,
@@ -1054,7 +995,7 @@ export function ClientPortal({
                       );
                     }
                   }}
-                  className={`min-w-[122px] sm:min-w-[136px] px-4 py-2 rounded-xl bg-white text-left flex flex-row items-baseline gap-1.5 border shadow-sm transition-all duration-150 ${
+                  className={`min-w-[150px] sm:min-w-[172px] px-4 py-2.5 rounded-xl bg-white text-left flex flex-row items-baseline gap-1.5 border shadow-sm transition-all duration-150 ${
                     ratesSuspended
                       ? 'border-slate-300 cursor-not-allowed'
                       : purchasingOos
@@ -1064,7 +1005,7 @@ export function ClientPortal({
                         }`
                   }`}
                 >
-                  <span className="text-[10px] font-bold tracking-[0.14em] uppercase text-slate-600 flex items-center gap-1.5 shrink-0">
+                  <span className="text-[11px] sm:text-xs font-bold tracking-[0.14em] uppercase text-slate-600 flex items-center gap-1.5 shrink-0">
                     {(purchasingOos || ratesSuspended) && (
                       <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
                     )}
@@ -1073,9 +1014,68 @@ export function ClientPortal({
                   <span
                     className={`${
                       ratesSuspended || purchasingOos ? '' : 'rate-blink '
-                    }text-lg sm:text-xl font-extrabold font-mono tabular-nums text-emerald-700 tracking-tight leading-tight`}
+                    }text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-emerald-700 tracking-tight leading-tight`}
                   >
                     ₹{Number(prod.baseSellRate).toFixed(2)}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={ratesSuspended}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (ratesSuspended) return;
+                    if (sellingOos) {
+                      showToast(
+                        `📦 ${prod.name} Selling is currently out of stock and will be back in stock soon.`,
+                        'warning'
+                      );
+                      return;
+                    }
+                    if (hasBuySlabs) {
+                      if (compactBoard) {
+                        navigateTo('product', prod.id);
+                      }
+                      setOpenSlabActionByProduct({ [prod.id]: 'buy' });
+                    } else {
+                      setChatOpen(true);
+                      onOpenChat();
+                      setChatInput(
+                        `Hi, I want to BUY ${prod.name} at ₹${Number(prod.baseBuyRate).toFixed(2)}. Please share location & pickup details.`
+                      );
+                      showToast(
+                        `💬 ${prod.name} is handled via physical desk — Help Chat opened with your BUY inquiry!`,
+                        'info'
+                      );
+                    }
+                  }}
+                  className={`min-w-[150px] sm:min-w-[172px] px-4 py-2.5 rounded-xl bg-gradient-to-br from-navy-900 to-navy-950 text-left flex flex-row items-baseline gap-1.5 border shadow-sm transition-all duration-150 ${
+                    ratesSuspended
+                      ? 'border-slate-700 cursor-not-allowed'
+                      : sellingOos
+                      ? 'opacity-55 grayscale-[35%] cursor-not-allowed border-amber-400/60'
+                      : `border-gold-500/45 hover:border-gold-400 hover:shadow-md cursor-pointer ${
+                          activeSlabAction === 'buy' ? 'ring-2 ring-gold-400 border-gold-300' : ''
+                        }`
+                  }`}
+                >
+                  {/* Label and figure read as one line now, the way the
+                      desk writes a rate. The status dot only appears when
+                      there is something to say -- suspended, or out of
+                      stock -- so the ordinary rate stays uncluttered
+                      without losing the warning. */}
+                  <span className="text-[11px] sm:text-xs font-bold tracking-[0.14em] uppercase text-gold-300 flex items-center gap-1.5 shrink-0">
+                    {(sellingOos || ratesSuspended) && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                    )}
+                    <span>BUY:</span>
+                  </span>
+                  <span
+                    className={`${
+                      ratesSuspended || sellingOos ? '' : 'rate-blink '
+                    }text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-gold-300 tracking-tight leading-tight`}
+                  >
+                    ₹{Number(prod.baseBuyRate).toFixed(2)}
                   </span>
                 </button>
               </div>
