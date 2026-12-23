@@ -91,7 +91,11 @@ export function ClientPortal({
     if (productId) setSelectedProductId(productId);
     setActiveView(view);
   };
-  const [txSubTab, setTxSubTab] = useState('all');
+  // Opens on the Sale column alone. It used to open on All, which put the
+  // Purchase column alongside it and halved the width of both, so a token's
+  // seven fields wrapped over a dozen lines on a laptop. The Purchase column
+  // appears when its own tab is chosen.
+  const [txSubTab, setTxSubTab] = useState('sale');
   const [notifFilter, setNotifFilter] = useState('active');
   // Transaction History: 'purchase' = things the client bought, 'sell' = sold.
   const [historyTab, setHistoryTab] = useState('purchase');
@@ -2156,7 +2160,9 @@ export function ClientPortal({
 
   const showSaleCol = txSubTab === 'all' || txSubTab === 'sale';
   const showPurchaseCol = txSubTab === 'all' || txSubTab === 'purchase';
-  const gridCols = showSaleCol && showPurchaseCol ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1';
+  // Always one column across the full width, never two side by side. On All
+  // the two stack instead, so choosing it cannot squeeze either of them.
+  const gridCols = 'grid-cols-1';
 
   return (
     <div className={`flex-1 flex flex-col bg-slate-100 relative ${isMobile ? 'min-h-0 h-full overflow-hidden' : ''}`}>
