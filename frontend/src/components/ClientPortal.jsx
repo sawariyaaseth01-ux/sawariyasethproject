@@ -1138,9 +1138,9 @@ export function ClientPortal({
                 <table className="w-full table-fixed border-collapse text-xs">
                   <thead className="bg-gradient-to-r from-navy-950 via-navy-900 to-navy-950 text-gold-300 uppercase tracking-wider text-[11px]">
                     <tr>
-                      <th className="w-[26%] px-3 py-2.5 text-left border-b border-r border-gold-500/25">Slab</th>
+                      <th className="w-[26%] px-3 py-2.5 text-center border-b border-r border-gold-500/25">Slab</th>
                       <th className="w-[44%] px-3 py-2.5 text-center border-b border-r border-gold-500/25">Quantity Range</th>
-                      <th className="w-[30%] px-3 py-2.5 text-right border-b border-gold-500/25">Rate (₹)</th>
+                      <th className="w-[30%] px-3 py-2.5 text-center border-b border-gold-500/25">Rate (₹)</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1155,7 +1155,7 @@ export function ClientPortal({
                               : 'even:bg-slate-50/70 hover:bg-amber-50/40'
                           }`}
                         >
-                          <td className="px-3 py-2 text-left font-bold text-navy-900 border-b border-r border-slate-300">
+                          <td className="px-3 py-2 text-center font-bold text-navy-900 border-b border-r border-slate-300">
                             <span className="inline-flex items-center gap-1.5">
                               <span>{s.label}</span>
                               {isActiveMatch && (
@@ -1168,7 +1168,7 @@ export function ClientPortal({
                           <td className="px-3 py-2 text-center text-slate-700 font-medium border-b border-r border-slate-300">
                             {s.rangeText}
                           </td>
-                          <td className="px-3 py-2 text-right font-mono tabular-nums font-extrabold text-emerald-700 border-b border-slate-300">
+                          <td className="px-3 py-2 text-center font-mono tabular-nums font-extrabold text-sm sm:text-base text-emerald-700 border-b border-slate-300">
                             ₹{getSlabEffectiveRate(prod, s, false).toFixed(2)}
                           </td>
                         </tr>
@@ -1323,9 +1323,9 @@ export function ClientPortal({
               <table className="w-full table-fixed border-collapse text-xs">
                 <thead className="bg-gradient-to-r from-navy-950 via-navy-900 to-navy-950 text-gold-300 uppercase tracking-wider text-[11px]">
                   <tr>
-                    <th className="w-[26%] px-3 py-2.5 text-left border-b border-r border-gold-500/25">Slab</th>
+                    <th className="w-[26%] px-3 py-2.5 text-center border-b border-r border-gold-500/25">Slab</th>
                     <th className="w-[44%] px-3 py-2.5 text-center border-b border-r border-gold-500/25">Quantity Range</th>
-                    <th className="w-[30%] px-3 py-2.5 text-right border-b border-gold-500/25">Our Buying Rate (₹)</th>
+                    <th className="w-[30%] px-3 py-2.5 text-center border-b border-gold-500/25">Our Buying Rate (₹)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1340,13 +1340,13 @@ export function ClientPortal({
                             : 'even:bg-slate-50/70 hover:bg-amber-50/40'
                         }`}
                       >
-                        <td className="px-3 py-2 text-left font-bold text-navy-900 border-b border-r border-slate-300">
+                        <td className="px-3 py-2 text-center font-bold text-navy-900 border-b border-r border-slate-300">
                           {s.label}
                         </td>
                         <td className="px-3 py-2 text-center text-slate-700 font-medium border-b border-r border-slate-300">
                           {s.rangeText}
                         </td>
-                        <td className="px-3 py-2 text-right font-mono tabular-nums font-extrabold text-navy-900 border-b border-slate-300">
+                        <td className="px-3 py-2 text-center font-mono tabular-nums font-extrabold text-sm sm:text-base text-navy-900 border-b border-slate-300">
                           ₹{getSlabEffectiveRate(prod, s, true).toFixed(2)}
                         </td>
                       </tr>
