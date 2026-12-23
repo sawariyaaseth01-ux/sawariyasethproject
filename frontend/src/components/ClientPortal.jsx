@@ -531,9 +531,29 @@ export function ClientPortal({
   // hooking navigateTo because several places set the view directly.
   useEffect(() => {
     if (!activeView || activeView === 'notifications') return;
+    // Domestic transfers are the exception: every one of their
+    // notifications points at this one view, so clearing on arrival would
+    // put out all of the per-transfer bells at once and leave the client
+    // hunting for which transfer the Admin had replied to. Those clear
+    // when the client opens the transfer itself.
+    //
+    // All but the orphans. A notification for a transfer the client
+    // cancelled, or that the Sunday purge has taken away, has no row left
+    // to open, so it would hold the section's count above zero for good.
+    // Arriving at the list clears those and nothing else.
+    if (activeView === 'domestic-transfers') {
+      const openable = new Set(
+        (domesticTransfers || []).filter((d) => !d.cancelledByClient).map((d) => d.id)
+      );
+      const orphans = notifications
+        .filter((n) => n.unread && n.targetView === 'domestic-transfers' && !openable.has(n.refId))
+        .map((n) => n.id);
+      if (orphans.length > 0) onMarkNotificationsRead?.(orphans);
+      return;
+    }
     const ids = notifications.filter((n) => n.unread && n.targetView === activeView).map((n) => n.id);
     if (ids.length > 0) onMarkNotificationsRead?.(ids);
-  }, [activeView, notifications, onMarkNotificationsRead]);
+  }, [activeView, notifications, domesticTransfers, onMarkNotificationsRead]);
 
   // The help chat is not a view of its own, so it needs its own sync.
   useEffect(() => {
@@ -3907,6 +3927,12 @@ export function ClientPortal({
                     const key = `dt-${dt.id}`;
                     const destForm = destTokenForms[key] || { city: dt.toCity };
                     const isDtOpen = Boolean(expandedDtIds[dt.id]);
+                    // What the Admin has sent on this transfer and the
+                    // client has not opened yet. The status pill alone only
+                    // says where the transfer stands, not that it moved.
+                    const dtUnreadIds = notifications
+                      .filter((n) => n.unread && n.refId === dt.id)
+                      .map((n) => n.id);
                     return (
                       <div key={dt.id} className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3 text-xs">
                         <div className={`flex flex-wrap justify-between items-center gap-2 ${isDtOpen ? 'border-b pb-2' : ''}`}>
@@ -3929,7 +3955,12 @@ export function ClientPortal({
                           <div className="flex items-center gap-2 shrink-0">
                             <button
                               type="button"
-                              onClick={() => setExpandedDtIds((prev) => ({ ...prev, [dt.id]: !isDtOpen }))}
+                              onClick={() => {
+                                if (!isDtOpen && dtUnreadIds.length > 0) {
+                                  onMarkNotificationsRead?.(dtUnreadIds);
+                                }
+                                setExpandedDtIds((prev) => ({ ...prev, [dt.id]: !isDtOpen }));
+                              }}
                               className={`px-3 py-1 rounded-xl text-[11px] font-bold border transition inline-flex items-center gap-1 ${
                                 isDtOpen
                                   ? 'bg-navy-900 text-gold-300 border-navy-900'
@@ -3950,6 +3981,14 @@ export function ClientPortal({
                             >
                               {dt.status === 'Cancelled' ? '❌ Declined / Cancelled' : dt.status}
                             </span>
+                            {dtUnreadIds.length > 0 && (
+                              <span
+                                title="Admin has sent you an update on this transfer"
+                                className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[11px] font-bold animate-pulse"
+                              >
+                                🔔 {dtUnreadIds.length}
+                              </span>
+                            )}
                           </div>
                         </div>
 
