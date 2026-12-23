@@ -4483,8 +4483,12 @@ export function ClientPortal({
 
         {isMobile && (
           <div className="bg-navy-900 text-white px-2.5 py-2 border-t border-gold-500/30 shrink-0 z-20">
-            {/* Four tabs now (Pending, Unsettled, Completed, History), so the
-                grid and type size are tuned to keep them on one row on a phone. */}
+            {/* Four tabs now (Pending, Unsettled, Completed, Transaction
+                History), so the grid and type size are tuned to keep them on
+                one row on a phone. "Transaction History" does not fit in a
+                quarter of a phone's width and was cut down to "History",
+                which reads as the Rate History section listed elsewhere.
+                Abbreviated instead, so it fits and still says which one. */}
             <div className="grid grid-cols-4 gap-1 text-[10px]">
               <button
                 onClick={() => setActiveView('pending')}
@@ -4524,7 +4528,7 @@ export function ClientPortal({
                     : 'bg-navy-800 text-slate-200 border border-slate-700'
                 }`}
               >
-                📚 History
+                📚 Tr History
               </button>
             </div>
           </div>
