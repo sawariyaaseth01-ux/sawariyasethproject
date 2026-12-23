@@ -115,7 +115,6 @@ export function ClientPortal({
   const [aedSellQty, setAedSellQty] = useState('');
   // Sell payout — Option 1: cash in an Indian city
   const [aedCashCity, setAedCashCity] = useState('');
-  const [aedCashNote, setAedCashNote] = useState('');
   // Sell payout — Option 2: bank account / UPI
   // Bank / UPI payout is arranged with Admin over chat now, so the client
   // portal no longer collects account fields. Orders that already carry bank
@@ -668,6 +667,8 @@ export function ClientPortal({
   const topChannelFlyers = activeChannelFlyers.filter((f) => (f.placement || 'Top Banner') !== 'Bottom Banner');
   const bottomChannelFlyers = activeChannelFlyers.filter((f) => f.placement === 'Bottom Banner');
 
+  // Returns false when nothing was sent, so the button does not announce
+  // "Request sent" over the top of the toast explaining why it was not.
   const handleProceedBuy = async (prod) => {
     if (!platformStatus.isEffectivelyLive) {
       showToast(
@@ -676,25 +677,25 @@ export function ClientPortal({
           : `⛔ Purchases cannot be made outside operating hours (${platformStatus.workingHoursWindow || 'Mon–Sat 11:30 AM – 7:00 PM IST'}).`,
         'error'
       );
-      return;
+      return false;
     }
     if (prod.sellingOutOfStock || !prod.isLive) {
       showToast(`📦 ${prod.name} Selling is currently out of stock and will be back in stock soon.`, 'warning');
-      return;
+      return false;
     }
     if (prod.buySuspended) {
       showToast('⛔ Buying rates are currently suspended for this product.', 'error');
-      return;
+      return false;
     }
     const qty = Number(buyQty || 0);
     const slab = findMatchingSlab(prod.buySlabs, qty);
     if (!Number.isFinite(qty) || qty <= 0) {
       showToast('⚠️ Please enter a valid quantity greater than 0.', 'error');
-      return;
+      return false;
     }
     if (!slab) {
       showToast('⚠️ No rate slab matches the entered quantity. Please check the slab quantity ranges above.', 'error');
-      return;
+      return false;
     }
     const order = await onCreateBuyOrder({
       product_id: prod.id,
@@ -702,13 +703,14 @@ export function ClientPortal({
       quantity: qty,
       pickup_city: prod.id === 'aed' ? aedBuyCity : '',
     });
-    if (!order) return;
+    if (!order) return false;
     if (prod.id === 'aed') {
       setActiveView('pending');
       setTxSubTab('sale');
     } else {
       setIssuedTokenModal(order);
     }
+    return true;
   };
 
   const handleVerifyScanner = async (orderId) => {
@@ -801,19 +803,21 @@ export function ClientPortal({
       'w-full px-2.5 py-1.5 text-xs rounded-lg bg-navy-800/90 border border-gold-500/40 text-white placeholder:text-slate-400 focus:outline-none focus:border-gold-400';
 
     // Shared by both payout boxes: "Notify to Admin" (cash) and "Send to Admin" (bank/UPI).
+    // Returns false when nothing was sent, so the button does not show
+    // "Sent to Admin" beside a toast saying it was refused.
     const submitAedSellRequest = async (mode) => {
       if (purchasingOos || !prod.isLive) {
         showToast(
           `📦 ${prod.name} Purchasing is currently out of stock and will be back in stock soon.`,
           'warning'
         );
-        return;
+        return false;
       }
       const sellQtyNum = Number(aedSellQty || 0);
       const resolvedSellSlab = findMatchingSlab(prod.sellSlabs, sellQtyNum);
       if (!Number.isFinite(sellQtyNum) || sellQtyNum <= 0 || !resolvedSellSlab) {
         showToast('⚠️ Please enter a valid AED quantity matching a sell slab.', 'error');
-        return;
+        return false;
       }
 
       const payload = {
@@ -827,17 +831,16 @@ export function ClientPortal({
         const city = aedCashCity.trim();
         if (!city) {
           showToast('⚠️ Please enter the city in India where you need the payment.', 'error');
-          return;
+          return false;
         }
         payload.city = city;
-        payload.city_payout_note = aedCashNote.trim();
       }
 
       const ok = await onCreateSellOrder(payload);
-      if (ok) {
-        setActiveView('pending');
-        setTxSubTab('purchase');
-      }
+      if (!ok) return false;
+      setActiveView('pending');
+      setTxSubTab('purchase');
+      return true;
     };
 
     const stockLabelText =
@@ -1247,8 +1250,13 @@ export function ClientPortal({
                         doneLabel="✅ Request sent"
                         className="px-4 py-2 rounded-xl gold-gradient text-navy-950 font-extrabold text-xs shadow hover:brightness-105 transition"
                       >
-                        {prod.id === 'aed' ? '🔔 Notify Admin & Request AED BUY Token →' : 'Proceed to BUY →'}
+                        {prod.id === 'aed' ? '🔔 NOTIFY ADMIN & REQUEST AED BUY TOKEN →' : 'Proceed to BUY →'}
                       </ActionButton>
+                      {prod.id === 'aed' && (
+                        <span className="flex-1 min-w-[180px] text-[11px] font-bold uppercase tracking-wide text-gold-300 leading-snug">
+                          After pressing Notify Admin tab you can see your purchase in Pending Purchase.
+                        </span>
+                      )}
                     </div>
                   </>
                 )}
@@ -1415,17 +1423,6 @@ export function ClientPortal({
                     ))}
                   </datalist>
                 </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-gold-200 mb-1">
-                    Note for Admin (optional)
-                  </label>
-                  <input
-                    value={aedCashNote}
-                    onChange={(e) => setAedCashNote(e.target.value)}
-                    placeholder="Anything the Admin should know about this payout"
-                    className={sellFieldCls}
-                  />
-                </div>
                 <ActionButton
                   onClick={() => submitAedSellRequest('Cash in India')}
                   busyLabel="⏳ Sending to Admin..."
@@ -1485,7 +1482,7 @@ export function ClientPortal({
           </div>
         )}
 
-        {(prod.id !== 'aed' || activeSlabAction !== 'sell') && prod.disclaimer && (
+        {prod.id !== 'aed' && prod.disclaimer && (
           <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs font-semibold">
             ⚠️ {prod.disclaimer}
           </div>

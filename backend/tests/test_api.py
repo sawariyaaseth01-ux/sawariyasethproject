@@ -1246,13 +1246,26 @@ class TestSSTWBackend(unittest.TestCase):
             self.assertEqual(cash_order["bankAccountNumber"], "")
             self.assertEqual(cash_order["upiDetails"], "")
 
-            # Unsupported city is still rejected
-            bad_city = self.client.post(
+            # A city the desk has not served before is accepted: the client
+            # fills it in to ask the admin about it, so refusing it here left
+            # them nothing to do but ring the helpline.
+            new_city = self.client.post(
                 "/api/client/sell-orders",
                 headers=ch,
-                json={**base, "settlement_mode": "Cash in India", "city": "Kochi"},
+                json={**base, "settlement_mode": "Cash in India", "city": "Jabalpur"},
             )
-            self.assertEqual(bad_city.status_code, 400)
+            self.assertEqual(new_city.status_code, 200, new_city.text)
+            self.assertEqual(new_city.json()["order"]["city"], "Jabalpur")
+
+            # A blank city still is not, since the admin would have nothing
+            # to quote charges against.
+            blank_city = self.client.post(
+                "/api/client/sell-orders",
+                headers=ch,
+                json={**base, "settlement_mode": "Cash in India", "city": "   "},
+            )
+            self.assertEqual(blank_city.status_code, 400)
+            self.assertIn("city", blank_city.json()["detail"].lower())
 
             # --- Option Box 2: bank account / UPI ---------------------------
             bank_payload = {

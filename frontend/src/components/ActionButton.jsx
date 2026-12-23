@@ -40,8 +40,19 @@ export function ActionButton({
     if (phase === 'busy' || disabled) return;
     setPhase('busy');
     try {
-      await onClick?.(event);
+      const result = await onClick?.(event);
       if (!mounted.current) return;
+      // A handler that reports failure by returning null or false, rather
+      // than by throwing, must not leave the button saying "Sent". The app's
+      // wrapAction catches the error itself and returns null, so a refused
+      // request used to show a red toast and a green "Sent to Admin" side by
+      // side, and the client was left waiting on a reply to something that
+      // was never sent. Only an explicit null or false counts: the many
+      // handlers that return nothing at all still read as success.
+      if (result === null || result === false) {
+        setPhase('idle');
+        return;
+      }
       setPhase('done');
       resetTimer.current = setTimeout(() => {
         if (mounted.current) setPhase('idle');

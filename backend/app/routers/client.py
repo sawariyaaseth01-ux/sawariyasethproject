@@ -712,11 +712,17 @@ def create_sell_order(body: SellOrderCreateRequest, client: dict = Depends(get_c
     bank_branch = body.bank_branch.strip()
 
     if body.settlement_mode == "Cash in India":
-        supported = [c.lower() for c in status_info.get("supportedIndianCities", [])]
-        if city.lower() not in supported:
+        # Any city the client types is accepted. The list of cities is only a
+        # suggestion list on the form now: turning it away here refused the
+        # order outright and told the client to ring the helpline, when the
+        # point of this box is to ask the admin about a city in the first
+        # place. The admin confirms the city and quotes its charges in the
+        # reply, and can correct the spelling there, so the conversation can
+        # start for a city the desk has never served before.
+        if not city:
             raise HTTPException(
                 status_code=400,
-                detail=f'Sorry! "{city or "This city"}" is not in our supported India cash list. DXB token cannot be generated. Please contact helpline first.',
+                detail="Please enter the city in India where you need the payment.",
             )
         # Cash settlement carries no bank destination.
         upi_details = account_holder_name = bank_account_number = ""
