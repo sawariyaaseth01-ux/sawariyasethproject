@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useChatAutoScroll } from '../utils/useChatAutoScroll';
 import {
   copyTextToClipboard,
   decodeQrFromFile,
@@ -541,6 +542,12 @@ export function ClientPortal({
     const ids = notifications.filter((n) => n.unread && n.targetView === 'chat').map((n) => n.id);
     if (ids.length > 0) onMarkNotificationsRead?.(ids);
   }, [chatOpen, notifications, onMarkNotificationsRead]);
+
+  // Help-chat drawer: show the newest message, and again each time the
+  // drawer is opened. Declared here, above the lock screen's early
+  // return, because a hook below it is skipped while the app is locked
+  // and React then refuses the render that unlocks it.
+  const helpChatRef = useChatAutoScroll([(chatMessages || []).length, chatOpen]);
 
   // 1-Hour Inactivity / Quick PIN Lock screen (Web & Mobile)
   if (mobileAppLocked) {
@@ -3360,7 +3367,7 @@ export function ClientPortal({
                                   )}
                                 </div>
                                 <div className="font-semibold text-xs leading-relaxed">
-                                  Scanner uploaded successfully! Please be patient for your goods; goods will be successfully delivered in maximum time of 30 minutes. Please see complete purchase section to view your goods uploaded image details.
+                                  Scanner uploaded successfully! Please bear with us while your order is processed—delivery takes up to 30 minutes. Check the Completed Purchases section to view the delivery receipt uploaded by the admin.
                                 </div>
                               </div>
                             )}
@@ -4462,7 +4469,7 @@ export function ClientPortal({
                 ✕
               </button>
             </div>
-            <div className="p-3 h-52 overflow-y-auto space-y-2 bg-slate-50">
+            <div ref={helpChatRef} className="p-3 h-52 overflow-y-auto space-y-2 bg-slate-50">
               {chatMessages.map((m) => (
                 <div key={m.id} className={m.sender === 'user' ? 'text-right' : 'text-left'}>
                   <span

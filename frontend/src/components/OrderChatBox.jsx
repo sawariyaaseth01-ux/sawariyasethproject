@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useChatAutoScroll } from '../utils/useChatAutoScroll';
 
 export function OrderChatBox({
   title = '💬 Chat with Admin',
@@ -25,6 +26,8 @@ export function OrderChatBox({
     : '✅ Sent';
   const sentTimer = useRef(null);
   const mounted = useRef(true);
+  // Jump to the newest message, and again when the box is re-opened.
+  const listRef = useChatAutoScroll([messages.length, minimized]);
 
   useEffect(() => {
     mounted.current = true;
@@ -101,7 +104,7 @@ export function OrderChatBox({
         <>
           {headerExtra}
           {messages.length > 0 ? (
-            <div className="space-y-1 max-h-32 overflow-y-auto">
+            <div ref={listRef} className="space-y-1 max-h-32 overflow-y-auto">
               {messages.map((m, idx) => (
                 <div
                   key={idx}

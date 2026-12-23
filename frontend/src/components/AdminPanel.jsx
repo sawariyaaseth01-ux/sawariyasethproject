@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useChatAutoScroll } from '../utils/useChatAutoScroll';
 import { api } from '../api';
 import {
   copyTextToClipboard,
@@ -1683,6 +1684,17 @@ export function AdminPanel({
   const activeDrawerMsgs = activeDrawerClient
     ? chatMessages.filter((m) => !m.clientId || m.clientId === activeDrawerClient.id)
     : [];
+
+  // Both admin chats show the newest message: the floating drawer, and the
+  // thread in 12. CHATBOT LOGS, which reads the same filtered list. Switching
+  // client counts as new to look at, so the admin does not open a thread
+  // already scrolled to the top of an old conversation.
+  const drawerChatRef = useChatAutoScroll([
+    activeDrawerMsgs.length, chatDrawerOpen, selectedChatClientCode,
+  ]);
+  const chatLogThreadRef = useChatAutoScroll([
+    activeDrawerMsgs.length, activeModule, selectedChatClientCode,
+  ]);
 
   const renderSidebarNavButton = (m, nested = false) => (
     <button
@@ -4853,7 +4865,7 @@ export function AdminPanel({
                         </button>
                       </div>
 
-                      <div className="p-4 h-80 overflow-y-auto space-y-2.5 bg-slate-50">
+                      <div ref={chatLogThreadRef} className="p-4 h-80 overflow-y-auto space-y-2.5 bg-slate-50">
                         {threadMessages.length === 0 && (
                           <div className="text-slate-400 text-center py-10">
                             No chat history saved for this client yet.
@@ -5859,7 +5871,7 @@ export function AdminPanel({
                 </button>
               </div>
             </div>
-            <div className="p-3 h-56 overflow-y-auto space-y-2 bg-slate-50">
+            <div ref={drawerChatRef} className="p-3 h-56 overflow-y-auto space-y-2 bg-slate-50">
               {activeDrawerMsgs.map((m) => (
                 <div key={m.id} className={m.sender === 'user' ? 'text-left' : 'text-right'}>
                   <div
