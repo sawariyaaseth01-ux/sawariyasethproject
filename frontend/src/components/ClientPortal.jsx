@@ -17,6 +17,7 @@ import {
 import { BrandLogo } from './BrandLogo';
 import { ClientProfileModal, ModalShell } from './Modals';
 import { OrderChatBox } from './OrderChatBox';
+import { DeleteOrderButton } from './DeleteOrderButton';
 import { ActionButton } from './ActionButton';
 import { TransactionLog } from './TransactionLog';
 import { RateHistoryTable } from './RateHistoryTable';
@@ -990,7 +991,7 @@ export function ClientPortal({
                       );
                     }
                   }}
-                  className={`min-w-[122px] sm:min-w-[136px] px-4 py-2 rounded-xl bg-gradient-to-br from-navy-900 to-navy-950 text-left flex flex-col gap-0.5 border shadow-sm transition-all duration-150 ${
+                  className={`min-w-[122px] sm:min-w-[136px] px-4 py-2 rounded-xl bg-gradient-to-br from-navy-900 to-navy-950 text-left flex flex-row items-baseline gap-1.5 border shadow-sm transition-all duration-150 ${
                     ratesSuspended
                       ? 'border-slate-700 cursor-not-allowed'
                       : sellingOos
@@ -1000,14 +1001,21 @@ export function ClientPortal({
                         }`
                   }`}
                 >
-                  <span className="text-[10px] font-bold tracking-[0.14em] uppercase text-gold-300 flex items-center gap-1.5">
-                    <span className={`w-1.5 h-1.5 rounded-full ${sellingOos || ratesSuspended ? 'bg-amber-400' : 'bg-gold-400'}`} />
-                    <span>BUY</span>
+                  {/* Label and figure read as one line now, the way the
+                      desk writes a rate. The status dot only appears when
+                      there is something to say -- suspended, or out of
+                      stock -- so the ordinary rate stays uncluttered
+                      without losing the warning. */}
+                  <span className="text-[10px] font-bold tracking-[0.14em] uppercase text-gold-300 flex items-center gap-1.5 shrink-0">
+                    {(sellingOos || ratesSuspended) && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                    )}
+                    <span>BUY:</span>
                   </span>
                   <span
                     className={`${
                       ratesSuspended || sellingOos ? '' : 'rate-blink '
-                    }text-lg sm:text-xl font-extrabold font-mono tabular-nums text-white tracking-tight leading-tight`}
+                    }text-lg sm:text-xl font-extrabold font-mono tabular-nums text-gold-300 tracking-tight leading-tight`}
                   >
                     ₹{Number(prod.baseBuyRate).toFixed(2)}
                   </span>
@@ -1042,7 +1050,7 @@ export function ClientPortal({
                       );
                     }
                   }}
-                  className={`min-w-[122px] sm:min-w-[136px] px-4 py-2 rounded-xl bg-white text-left flex flex-col gap-0.5 border shadow-sm transition-all duration-150 ${
+                  className={`min-w-[122px] sm:min-w-[136px] px-4 py-2 rounded-xl bg-white text-left flex flex-row items-baseline gap-1.5 border shadow-sm transition-all duration-150 ${
                     ratesSuspended
                       ? 'border-slate-300 cursor-not-allowed'
                       : purchasingOos
@@ -1052,9 +1060,11 @@ export function ClientPortal({
                         }`
                   }`}
                 >
-                  <span className="text-[10px] font-bold tracking-[0.14em] uppercase text-slate-600 flex items-center gap-1.5">
-                    <span className={`w-1.5 h-1.5 rounded-full ${purchasingOos || ratesSuspended ? 'bg-amber-500' : 'bg-emerald-500'}`} />
-                    <span>SELL</span>
+                  <span className="text-[10px] font-bold tracking-[0.14em] uppercase text-slate-600 flex items-center gap-1.5 shrink-0">
+                    {(purchasingOos || ratesSuspended) && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                    )}
+                    <span>SELL:</span>
                   </span>
                   <span
                     className={`${
@@ -1551,6 +1561,14 @@ export function ClientPortal({
             <strong className="text-sm text-navy-900">{title}</strong>
           </div>
           <div className="flex items-center gap-2 shrink-0">
+            {/* Only while the order is pending, and only before any money
+                has been put against it: once a receipt is up, the order is
+                the Admin's business too and is cancelled from inside it. */}
+            {activeView === 'pending' && !item.paymentReceiptUploaded && (
+              <DeleteOrderButton
+                onDelete={() => (isBuy ? onCancelBuyOrder?.(item.id) : onCancelSellOrder?.(item.id))}
+              />
+            )}
             <button
               type="button"
               onClick={() => toggleTxExpanded(key)}
@@ -2858,6 +2876,9 @@ export function ClientPortal({
                                 <strong className="text-sm text-navy-900">{ord.productName}</strong>
                               </div>
                               <div className="flex items-center gap-2 shrink-0">
+                                {!ord.paymentReceiptUploaded && (
+                                  <DeleteOrderButton onDelete={() => onCancelBuyOrder?.(ord.id)} />
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => toggleTxExpanded(txKey)}
