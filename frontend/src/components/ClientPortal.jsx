@@ -4560,7 +4560,16 @@ export function ClientPortal({
                     : '● After Working Hours • Leave WhatsApp Number'}
                 </div>
               </div>
-              <button onClick={() => setChatOpen(false)} className="text-slate-300 hover:text-white font-bold">
+              {/* Was a bare 10x16px grey glyph: visible on a desktop, all
+                  but unhittable on a phone, which is why the chat read as
+                  having no way out. Now a 40px square with a border. */}
+              <button
+                type="button"
+                onClick={() => setChatOpen(false)}
+                title="Close chat"
+                aria-label="Close chat"
+                className="shrink-0 h-10 w-10 flex items-center justify-center rounded-lg bg-white/10 hover:bg-rose-600 border border-white/40 text-white text-base font-bold leading-none transition"
+              >
                 ✕
               </button>
             </div>
@@ -4612,6 +4621,19 @@ export function ClientPortal({
                 className="px-3 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold"
               >
                 Send
+              </button>
+            </div>
+            {/* A second way out, at the end of the conversation rather than
+                above it. After typing, the eye and the thumb are down here,
+                not back at the header, so this is where a client looks for
+                the way to shut the chat. */}
+            <div className="px-2 pb-2 bg-white">
+              <button
+                type="button"
+                onClick={() => setChatOpen(false)}
+                className="w-full py-2 rounded-xl border border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold transition"
+              >
+                ✕ Close Chat
               </button>
             </div>
           </div>
