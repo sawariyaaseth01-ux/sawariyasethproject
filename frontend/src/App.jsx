@@ -452,13 +452,13 @@ export default function App() {
               }
             } else {
               touchClientActivity();
-              await refreshData('client');
+              loadPortalData('client');
             }
           }
         } else if (me.role === 'admin') {
           setAdminUser(me.admin);
-          await refreshData('admin');
           setRole('admin');
+          loadPortalData('admin');
         }
       } catch (err) {
         // Only a token the server actually rejected may end the session. A
@@ -672,11 +672,11 @@ export default function App() {
       touchClientActivity();
       setMobileAppLocked(false);
       setClientUser(res.client);
-      if (res.client.firstLoginCompleted && !res.client.mustChangePassword) {
-        await refreshData('client');
-      }
       setRole('client');
       showToast(`✅ Welcome back, ${res.client.username}!`, 'success');
+      if (res.client.firstLoginCompleted && !res.client.mustChangePassword) {
+        loadPortalData('client');
+      }
       return { ok: true };
     } catch (err) {
       if (err.status === 403 && err.message.toLowerCase().includes('first-time login')) {
@@ -693,9 +693,9 @@ export default function App() {
       const res = await api.adminLogin(payload);
       setAuthSession(res.access_token, 'admin');
       setAdminUser(res.admin);
-      await refreshData('admin');
       setRole('admin');
       showToast('✅ Admin Panel unlocked.', 'success');
+      loadPortalData('admin');
     } catch (err) {
       showToast(`❌ ${err.message}`, 'error');
     }
@@ -716,6 +716,24 @@ export default function App() {
       showToast('✅ Password & new 4-Digit PIN saved! Please sign in on the Login Page with your User ID & New Password.', 'success');
     } catch (err) {
       showToast(`❌ ${err.message}`, 'error');
+    }
+  };
+
+  // Load the portal's data without making the person wait on the login
+  // screen for it. Signing in used to await the whole bootstrap -- about a
+  // second of work and two network round trips -- before the portal was
+  // allowed to appear, so the button sat on "Signing In..." long after the
+  // password had been accepted. The portal opens as soon as the credentials
+  // are good; this fills it in behind the progress bar at the top, which
+  // the busy counter already drives.
+  const loadPortalData = async (activeRole) => {
+    busyRef.current += 1;
+    setBusyCount((c) => c + 1);
+    try {
+      await refreshData(activeRole);
+    } finally {
+      busyRef.current = Math.max(0, busyRef.current - 1);
+      setBusyCount((c) => Math.max(0, c - 1));
     }
   };
 
@@ -814,8 +832,8 @@ export default function App() {
               await api.clientPinUnlock(pin, source);
               touchClientActivity();
               setMobileAppLocked(false);
-              await refreshData('client');
               showToast(`✅ Welcome back, ${clientUser.username}! Unlocked via 4-Digit PIN.`, 'success');
+              loadPortalData('client');
             } catch (err) {
               showToast(`❌ ${err.message}`, 'error');
               if (err.status === 401) {

@@ -24,7 +24,7 @@ SESSION_DISPLACED_DETAIL = (
 _CLIENT_SESSION_COLUMN_MISSING = False
 
 
-def start_client_session(sb, client: dict) -> str:
+def start_client_session(sb, client: dict, extra: dict | None = None) -> str:
     """Make this login the client's only live session.
 
     Returns the id to put in the token. Until the column exists on the
@@ -32,17 +32,27 @@ def start_client_session(sb, client: dict) -> str:
     checks, so the rule is simply not in force yet: deploying the code
     ahead of the migration leaves logins working rather than failing
     every one of them, and the rule starts the moment the column lands.
+
+    `extra` carries any other column this same login wants to set, so a
+    caller does not pay for a second round trip to the database to write
+    one more field on the row this one is already updating. It is still
+    written when the session column is missing, since it has nothing to
+    do with the session rule.
     """
     global _CLIENT_SESSION_COLUMN_MISSING
     sid = uuid.uuid4().hex
     if _CLIENT_SESSION_COLUMN_MISSING:
+        if extra:
+            sb.table("clients").update(dict(extra)).eq("id", client["id"]).execute()
         return sid
     try:
-        sb.table("clients").update({"active_session_id": sid}).eq("id", client["id"]).execute()
+        sb.table("clients").update({**(extra or {}), "active_session_id": sid}).eq("id", client["id"]).execute()
     except Exception as exc:
         msg = str(exc).lower()
         if "active_session_id" in msg or "pgrst204" in msg or "pgrst205" in msg:
             _CLIENT_SESSION_COLUMN_MISSING = True
+            if extra:
+                sb.table("clients").update(dict(extra)).eq("id", client["id"]).execute()
             return sid
         raise
     client["active_session_id"] = sid

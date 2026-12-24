@@ -24,6 +24,7 @@ from app.schemas import (
 from app.supabase_client import get_supabase
 from app.utils import (
     mark_client_offline,
+    run_parallel,
     mark_client_online,
     record_attendance,
     record_client_profile_change,
@@ -64,22 +65,28 @@ def client_login(body: ClientLoginRequest):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid 4-digit PIN.")
 
     src = (body.source or "Web Portal").strip() or "Web Portal"
-    record_attendance(
-        sb,
-        client,
-        f"Entered through User ID and Password (First-Time Login • {src})"
-        if first_login
-        else f"Entered through User ID and Password ({src})",
-    )
     if not first_login:
         mark_client_online(client, src)
+    # The attendance row and the session write touch different tables and
+    # neither reads the other, so they went one after the other for no
+    # reason. Overlapping them takes a whole round trip off every login,
+    # which is most of what the person is waiting for.
+    event = (
+        f"Entered through User ID and Password (First-Time Login • {src})"
+        if first_login
+        else f"Entered through User ID and Password ({src})"
+    )
+    logged = run_parallel({
+        "attendance": lambda: record_attendance(sb, client, event),
+        "sid": lambda: start_client_session(sb, client),
+    })
     token = create_access_token(
         {
             "sub": client["id"],
             "code": client["code"],
             "username": client["username"],
             "role": "client",
-            "sid": start_client_session(sb, client),
+            "sid": logged["sid"],
         },
         expires_delta=timedelta(days=30),
     )
@@ -119,16 +126,21 @@ def client_pin_login(body: ClientPinLoginRequest):
         )
 
     src = (body.source or "Web Portal").strip() or "Web Portal"
-    sb.table("clients").update({"failed_pin_attempts": 0}).eq("id", client["id"]).execute()
-    record_attendance(sb, client, f"Entered through PIN ({src})")
     mark_client_online(client, src)
+    # Three writes, one after another, became two running together: the
+    # failed-attempt counter rides along on the session update, since both
+    # set columns on this same client row.
+    logged = run_parallel({
+        "attendance": lambda: record_attendance(sb, client, f"Entered through PIN ({src})"),
+        "sid": lambda: start_client_session(sb, client, {"failed_pin_attempts": 0}),
+    })
     token = create_access_token(
         {
             "sub": client["id"],
             "code": client["code"],
             "username": client["username"],
             "role": "client",
-            "sid": start_client_session(sb, client),
+            "sid": logged["sid"],
         },
         expires_delta=timedelta(days=30),
     )
