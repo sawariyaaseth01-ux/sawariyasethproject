@@ -304,3 +304,42 @@ export function decodeQrFromFile(file) {
     reader.readAsDataURL(file);
   });
 }
+
+/**
+ * Shrink a photo before it is uploaded.
+ *
+ * A token or receipt photographed on a phone arrives at 3-8 MB, and every
+ * one of those megabytes is time the admin spends watching a spinner. A
+ * token image only has to be legible, so it is capped on the long edge and
+ * re-encoded as JPEG, which typically leaves a tenth of the bytes.
+ *
+ * Nothing here is allowed to lose the upload: if the browser cannot decode
+ * the file, or the result is not actually smaller, the original is returned
+ * unchanged.
+ */
+export async function shrinkImageForUpload(file, maxEdge = 1600, quality = 0.82) {
+  if (!file || !file.type?.startsWith('image/')) return file;
+  // A small file is already cheap to send, and re-encoding it could make it
+  // bigger as well as softer.
+  if (file.size <= 400 * 1024) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
+    const w = Math.max(1, Math.round(bitmap.width * scale));
+    const h = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(bitmap, 0, 0, w, h);
+    bitmap.close?.();
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+    if (!blob || blob.size >= file.size) return file;
+    const base = (file.name || 'image').replace(/\.[^.]+$/, '');
+    return new File([blob], `${base}.jpg`, { type: 'image/jpeg', lastModified: Date.now() });
+  } catch {
+    // Decoding failed (an exotic format, or a browser without
+    // createImageBitmap). Send what the admin chose.
+    return file;
+  }
+}

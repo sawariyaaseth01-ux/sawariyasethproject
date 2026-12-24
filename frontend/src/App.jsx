@@ -371,7 +371,20 @@ export default function App() {
     setNotifications((prev) => {
       const existingDiffs = prev.filter((x) => String(x.id).startsWith('DIFF-'));
       const seenKeys = new Set(backendNotifs.map((n) => `${n.refId}:${n.eventType}:${n.title}`));
-      const uniqueDiffs = [...derivedNew, ...existingDiffs].filter((d) => !seenKeys.has(`${d.refId}:${d.eventType}:${d.title}`));
+      // Keep the copy already in state ahead of a freshly derived one. A
+      // derived entry has a stable id, so re-deriving it produced a second
+      // copy of the same thing, unread again -- the bell went back up after
+      // the admin had read it, and the only way down was to open the same
+      // notification once more from the Notifications page. Whether it has
+      // been read is the one thing the old copy knows and the new one does
+      // not, so the old copy wins.
+      const byId = new Map();
+      [...existingDiffs, ...derivedNew].forEach((d) => {
+        if (!byId.has(d.id)) byId.set(d.id, d);
+      });
+      const uniqueDiffs = [...byId.values()].filter(
+        (d) => !seenKeys.has(`${d.refId}:${d.eventType}:${d.title}`)
+      );
       return [...backendNotifs, ...uniqueDiffs].slice(0, 100);
     });
 

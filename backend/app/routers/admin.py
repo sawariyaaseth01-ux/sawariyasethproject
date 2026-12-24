@@ -501,12 +501,51 @@ def confirm_buy_payment(order_id: str):
     return {"order": serialize_buy_order(ord_row)}
 
 
+def _guard_completion(row: dict, label: str) -> None:
+    """Refuse to complete an order that is not ready to be completed.
+
+    The admin panel keeps its own copy of every order, so a stale copy, a
+    double click or a misfire could ask the server to complete an order the
+    admin never pressed. The UI alone cannot be the safeguard for that: this
+    is the last word on whether an order may be settled.
+
+    The two pre-conditions are the same ones the panel shows the button for,
+    stated once here so they cannot drift apart.
+    """
+    if row.get("status") == "Cancelled":
+        raise HTTPException(
+            status_code=409,
+            detail=f"{label} was cancelled and cannot be completed.",
+        )
+    # Only the admin's own confirmation is required. A receipt is not: a bank
+    # payout is settled against the DXB handover the admin confirms directly,
+    # with no receipt uploaded by the client at any point.
+    if not row.get("payment_confirmed_by_admin"):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"{label} cannot be completed yet: confirm the client's payment first "
+                "(\u2705 Payment Confirmed by Admin), then send the token image."
+            ),
+        )
+
+
 @router.post("/buy-orders/{order_id}/complete")
 async def complete_buy_order(
     order_id: str,
     file: UploadFile = File(None),
 ):
     sb = get_supabase()
+    existing = sb.table("buy_orders").select("*").eq("id", order_id).limit(1).execute()
+    if not existing.data:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    before = existing.data[0]
+    # Already settled: hand back the same row and send nothing. The admin
+    # waits on a slow click and presses again; without this the second press
+    # re-ran the whole completion and the client was notified twice.
+    if before.get("status") == "Completed Sale":
+        return {"order": serialize_buy_order(before)}
+    _guard_completion(before, f"Order {order_id}")
     filename = f"delivery_proof_{order_id}.png"
     url = ""
     if file is not None:
@@ -672,14 +711,12 @@ async def upload_buy_received_token_photo(order_id: str, file: UploadFile = File
         "admin_received_token_photo_url": url,
         "unread_by_admin": False,
     }
-    auto_completed = bool(existing_row.get("payment_confirmed_by_admin"))
-    if auto_completed:
-        updates.update({
-            "delivery_screenshot_uploaded": True,
-            "delivery_screenshot_file_name": filename,
-            "delivery_screenshot_url": url,
-            "status": "Completed Sale",
-        })
+    # Uploading a photo no longer settles the order. It used to: if the
+    # payment had been confirmed, this endpoint quietly flipped the status to
+    # Completed, so an order could reach Completed without the admin ever
+    # pressing the send button. Completing is now only ever done by
+    # /complete, which the admin triggers deliberately.
+    auto_completed = False
     res = sb.table("buy_orders").update(updates).eq("id", order_id).execute()
     ord_row = res.data[0]
     reset_order_unread(order_id)
@@ -914,14 +951,9 @@ async def upload_sell_received_token_photo(sell_id: str, file: UploadFile = File
         "admin_received_token_photo_url": url,
         "unread_by_admin": False,
     }
-    auto_completed = bool(existing_row.get("payment_confirmed_by_admin"))
-    if auto_completed:
-        updates.update({
-            "delivery_screenshot_uploaded": True,
-            "delivery_screenshot_file_name": filename,
-            "delivery_screenshot_url": url,
-            "status": "Completed Purchase",
-        })
+    # Same as the buy side: a photo upload records the photo and nothing
+    # more. Settling is /complete's job alone.
+    auto_completed = False
     res = sb.table("sell_orders").update(updates).eq("id", sell_id).execute()
     row = res.data[0]
     reset_order_unread(sell_id)
@@ -973,6 +1005,13 @@ def admin_update_sell_destination_token(sell_id: str, body: SevenFieldToken):
 @router.post("/sell-orders/{sell_id}/complete")
 async def complete_sell_order(sell_id: str, file: UploadFile = File(None)):
     sb = get_supabase()
+    existing = sb.table("sell_orders").select("*").eq("id", sell_id).limit(1).execute()
+    if not existing.data:
+        raise HTTPException(status_code=404, detail="Sell order not found.")
+    before = existing.data[0]
+    if before.get("status") == "Completed Purchase":
+        return {"order": serialize_sell_order(before)}
+    _guard_completion(before, f"Sell order {sell_id}")
     filename = f"AED_Token_Proof_{sell_id}.png"
     url = ""
     if file is not None:
@@ -1184,14 +1223,9 @@ async def upload_domestic_received_token_photo(dt_id: str, file: UploadFile = Fi
         "admin_received_token_photo_url": url,
         "unread_by_admin": False,
     }
-    auto_completed = bool(existing_row.get("payment_confirmed_by_admin"))
-    if auto_completed:
-        updates.update({
-            "delivery_screenshot_uploaded": True,
-            "delivery_screenshot_file_name": filename,
-            "delivery_screenshot_url": url,
-            "status": "Completed",
-        })
+    # As on the buy and sell sides: uploading the photo records the photo.
+    # Settling a transfer is /complete's job, pressed by the admin.
+    auto_completed = False
     res = sb.table("domestic_transfers").update(updates).eq("id", dt_id).execute()
     row = res.data[0]
     record_activity_notification(
@@ -1241,6 +1275,13 @@ def admin_update_domestic_destination_token(dt_id: str, body: SevenFieldToken):
 @router.post("/domestic-transfers/{dt_id}/complete")
 async def complete_domestic_transfer(dt_id: str, file: UploadFile = File(None)):
     sb = get_supabase()
+    existing = sb.table("domestic_transfers").select("*").eq("id", dt_id).limit(1).execute()
+    if not existing.data:
+        raise HTTPException(status_code=404, detail="Domestic transfer not found.")
+    before = existing.data[0]
+    if before.get("status") == "Completed":
+        return {"transfer": serialize_domestic_transfer(before)}
+    _guard_completion(before, f"Transfer {dt_id}")
     filename = f"delivery_proof_{dt_id}.png"
     url = ""
     if file is not None:

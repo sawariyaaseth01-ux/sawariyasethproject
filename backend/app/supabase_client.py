@@ -1,6 +1,7 @@
 import uuid
 from typing import Optional
 from fastapi import HTTPException, UploadFile
+from starlette.concurrency import run_in_threadpool
 from supabase import Client, create_client
 
 from app.config import get_settings
@@ -37,13 +38,22 @@ async def upload_file_to_storage(
     storage_path = f"{folder}/{uuid.uuid4().hex}.{ext}"
     content_type = file.content_type or "image/png"
 
-    try:
+    def _put() -> str:
         sb.storage.from_(settings.supabase_storage_bucket).upload(
             path=storage_path,
             file=raw_bytes,
             file_options={"content-type": content_type, "upsert": "true"},
         )
-        public_url = sb.storage.from_(settings.supabase_storage_bucket).get_public_url(storage_path)
+        return sb.storage.from_(settings.supabase_storage_bucket).get_public_url(storage_path)
+
+    try:
+        # The Supabase client is synchronous. Called directly from this async
+        # endpoint it held the event loop for the whole upload, so a single
+        # phone photo froze every other request to the backend until it
+        # finished -- the 30-40 second wait the admin was seeing, and much of
+        # why the portal felt slow while anyone was uploading. In a worker
+        # thread the loop keeps serving everyone else.
+        public_url = await run_in_threadpool(_put)
         return original_name, public_url
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Storage upload failed: {exc}") from exc

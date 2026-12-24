@@ -12,6 +12,7 @@ import {
   getVerticalTokenText,
   shareTokenOrProofViaWhatsApp,
   shareTokenTextViaWhatsApp,
+  shrinkImageForUpload,
   splitConversationStages,
 } from '../utils/helpers';
 import { BrandLogo } from './BrandLogo';
@@ -143,6 +144,38 @@ export function ClientPortal({
   const [dtWeight, setDtWeight] = useState('');
   const [expandedDtIds, setExpandedDtIds] = useState({});
   const [expandedTxIds, setExpandedTxIds] = useState({});
+
+  // Payment-confirmation banners the client has already dealt with.
+  //
+  // The banner is derived from the order itself (payment confirmed, not yet
+  // completed), so it reappeared on every screen and survived Home, a tab
+  // change and a reload -- there was no way to put it down. Dismissals are
+  // kept in localStorage rather than in state because state is rebuilt on
+  // every reload, and a banner that comes back each time has not really
+  // been dismissed. The order keeps its own place in Unsettled, with its
+  // own unread badge, so nothing is lost by closing this.
+  const DISMISSED_BANNERS_KEY = 'sstt_dismissed_pay_banners';
+  const [dismissedBanners, setDismissedBanners] = useState(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(DISMISSED_BANNERS_KEY) || '[]');
+      return new Set(Array.isArray(raw) ? raw : []);
+    } catch {
+      return new Set();
+    }
+  });
+  const dismissPaymentBanner = (orderId) => {
+    setDismissedBanners((prev) => {
+      const next = new Set(prev);
+      next.add(orderId);
+      try {
+        localStorage.setItem(DISMISSED_BANNERS_KEY, JSON.stringify([...next]));
+      } catch {
+        // Private browsing with storage blocked: the banner then returns on
+        // the next reload, which is no worse than before.
+      }
+      return next;
+    });
+  };
   const toggleTxExpanded = (txKey) =>
     setExpandedTxIds((prev) => {
       const next = { ...prev, [txKey]: !prev[txKey] };
@@ -214,10 +247,15 @@ export function ClientPortal({
     return (productOrderIndex.get(a.id) ?? 0) - (productOrderIndex.get(b.id) ?? 0);
   });
 
-  const stageImageFile = (label, event, onConfirm) => {
-    const file = event.target.files?.[0];
+  const stageImageFile = async (label, event, onConfirm) => {
+    const raw = event.target.files?.[0];
     event.target.value = '';
-    if (!file) return;
+    if (!raw) return;
+    // A receipt photographed on a phone is several megabytes, most of which
+    // is detail no one reads. Shrinking it here is the difference between a
+    // send that takes a moment and one that takes most of a minute on a
+    // phone signal.
+    const file = await shrinkImageForUpload(raw);
     if (onPreviewImageUpload) {
       onPreviewImageUpload(label, file, onConfirm);
     } else {
@@ -225,10 +263,11 @@ export function ClientPortal({
     }
   };
 
-  const handleSelectTokenImage = (stageKey, event) => {
-    const file = event.target.files?.[0];
+  const handleSelectTokenImage = async (stageKey, event) => {
+    const raw = event.target.files?.[0];
     event.target.value = '';
-    if (!file) return;
+    if (!raw) return;
+    const file = await shrinkImageForUpload(raw);
     setStagedTokenImages((prev) => {
       const old = prev[stageKey];
       if (old?.previewUrl) {
@@ -1553,6 +1592,25 @@ export function ClientPortal({
     );
   };
 
+  // What the Admin has sent on this order that the client has not opened
+  // yet. A domestic transfer has carried this badge for a while; a purchase
+  // or a sale did not, so a reply that arrived while the app was closed left
+  // no mark anywhere on the order and the client had to open each one to
+  // find it. The status pill says where an order stands, never that
+  // something new arrived on it.
+  const unreadNotifIdsFor = (refId) =>
+    (notifications || []).filter((n) => n.unread && n.refId === refId).map((n) => n.id);
+
+  const renderUnreadBadge = (unreadIds) =>
+    unreadIds.length > 0 ? (
+      <span
+        title="Admin has sent you a new message or update on this order"
+        className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[11px] font-bold animate-pulse"
+      >
+        🔔 {unreadIds.length}
+      </span>
+    ) : null;
+
   const renderClientAedTwoWayTokenCard = (kind, item) => {
     const isBuy = kind === 'buy';
     const title = isBuy ? item.productName : item.type;
@@ -1564,6 +1622,7 @@ export function ClientPortal({
     const destLabel = isBuy ? `AED Receiving Token (${item.pickupCity || 'Dubai DXB'})` : `India Receiving Token (${item.city || 'India'})`;
     const key = `${kind}-${item.id}`;
     const isTxOpen = Boolean(expandedTxIds[key]);
+    const unreadIds = unreadNotifIdsFor(item.id);
     const { preToken: preConvo, postToken: postConvo } = splitConversationStages(item.aedConversation);
     // A sell pays the client out, so the city charge is deducted from what
     // they receive rather than added to what they owe.
@@ -1603,9 +1662,23 @@ export function ClientPortal({
                 onDelete={() => (isBuy ? onCancelBuyOrder?.(item.id) : onCancelSellOrder?.(item.id))}
               />
             )}
+            {/* In Completed the first button is Delete, so the order reads
+                Delete, View, amount. This is not a cancellation: the deal
+                is done and the admin keeps the record. */}
+            {activeView === 'settled' && (
+              <DeleteOrderButton
+                onDelete={() => (isBuy ? onDeleteBuyOrder?.(item.id) : onDeleteSellOrder?.(item.id))}
+              />
+            )}
             <button
               type="button"
-              onClick={() => toggleTxExpanded(key)}
+              onClick={() => {
+                // Opening the order is the client reading what arrived on
+                // it, so the badge clears here rather than only from the
+                // Notifications screen.
+                if (!isTxOpen && unreadIds.length > 0) onMarkNotificationsRead?.(unreadIds);
+                toggleTxExpanded(key);
+              }}
               className={`px-3 py-1 rounded-xl text-[11px] font-bold border transition inline-flex items-center gap-1 ${
                 isTxOpen
                   ? 'bg-navy-900 text-gold-300 border-navy-900'
@@ -1616,6 +1689,7 @@ export function ClientPortal({
               <span>{isTxOpen ? '▲' : '▼'}</span>
             </button>
             <span className="font-bold text-emerald-700 text-sm">{totalDisplay}</span>
+            {renderUnreadBadge(unreadIds)}
           </div>
         </div>
         {isTxOpen && (
@@ -2804,7 +2878,8 @@ export function ClientPortal({
                       b.productId === 'aed' &&
                       b.paymentConfirmedByAdmin &&
                       b.status !== 'Completed Sale' &&
-                      b.status !== 'Cancelled'
+                      b.status !== 'Cancelled' &&
+                      !dismissedBanners.has(b.id)
                   )
                   .map((b) => ({ item: b, isBuy: true })),
                 ...sellOrders
@@ -2813,7 +2888,8 @@ export function ClientPortal({
                       s.productId === 'aed' &&
                       s.paymentConfirmedByAdmin &&
                       s.status !== 'Completed Purchase' &&
-                      s.status !== 'Cancelled'
+                      s.status !== 'Cancelled' &&
+                      !dismissedBanners.has(s.id)
                   )
                   .map((s) => ({ item: s, isBuy: false })),
               ];
@@ -2834,17 +2910,31 @@ export function ClientPortal({
                           {formatPaymentConfirmedBannerText(item, isBuy)}
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveView('unsettled');
-                          setTxSubTab(isBuy ? 'sale' : 'purchase');
-                          setExpandedTxIds((prev) => ({ ...prev, [`${isBuy ? 'buy' : 'sell'}-${item.id}`]: true }));
-                        }}
-                        className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold shrink-0"
-                      >
-                        {item.destinationToken ? 'View Order →' : 'Send AED Token →'}
-                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            // Acting on the notice is reading it, so it goes
+                            // as the order opens.
+                            dismissPaymentBanner(item.id);
+                            setActiveView('unsettled');
+                            setTxSubTab(isBuy ? 'sale' : 'purchase');
+                            setExpandedTxIds((prev) => ({ ...prev, [`${isBuy ? 'buy' : 'sell'}-${item.id}`]: true }));
+                          }}
+                          className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold shrink-0"
+                        >
+                          {item.destinationToken ? 'View Order →' : 'Send AED Token →'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => dismissPaymentBanner(item.id)}
+                          title="Dismiss this notice"
+                          aria-label="Dismiss this notice"
+                          className="h-9 w-9 flex items-center justify-center rounded-xl bg-white hover:bg-emerald-50 border border-emerald-600 text-emerald-800 font-bold shrink-0"
+                        >
+                          ✕
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -2904,6 +2994,7 @@ export function ClientPortal({
                         if (ord.productId === 'aed') return renderClientAedTwoWayTokenCard('buy', ord);
                         const txKey = `pending-buy-${ord.id}`;
                         const isTxOpen = Boolean(expandedTxIds[txKey]);
+                        const unreadIds = unreadNotifIdsFor(ord.id);
                         return (
                           <div key={ord.id} className="rounded-xl border border-amber-200 bg-slate-50/60 p-3 space-y-2.5 text-xs">
                             <div className={`flex flex-wrap justify-between items-center gap-2 ${isTxOpen ? 'border-b pb-2' : ''}`}>
@@ -2919,7 +3010,10 @@ export function ClientPortal({
                                 )}
                                 <button
                                   type="button"
-                                  onClick={() => toggleTxExpanded(txKey)}
+                                  onClick={() => {
+                                    if (!isTxOpen && unreadIds.length > 0) onMarkNotificationsRead?.(unreadIds);
+                                    toggleTxExpanded(txKey);
+                                  }}
                                   className={`px-3 py-1 rounded-xl text-[11px] font-bold border transition inline-flex items-center gap-1 ${
                                     isTxOpen
                                       ? 'bg-navy-900 text-gold-300 border-navy-900'
@@ -2930,6 +3024,7 @@ export function ClientPortal({
                                   <span>{isTxOpen ? '▲' : '▼'}</span>
                                 </button>
                                 <span className="font-bold text-emerald-700 text-sm">{formatINR(ord.totalAmount)}</span>
+                                {renderUnreadBadge(unreadIds)}
                               </div>
                             </div>
                             {isTxOpen && (
@@ -3304,6 +3399,7 @@ export function ClientPortal({
                         if (ord.productId === 'aed') return renderClientAedTwoWayTokenCard('buy', ord);
                         const txKey = `unsettled-buy-${ord.id}`;
                         const isTxOpen = Boolean(expandedTxIds[txKey]);
+                        const unreadIds = unreadNotifIdsFor(ord.id);
                         return (
                           <div key={ord.id} className="rounded-xl border border-indigo-200 bg-slate-50/60 p-3 space-y-2.5 text-xs">
                             <div className={`flex flex-wrap justify-between items-center gap-2 ${isTxOpen ? 'border-b pb-2' : ''}`}>
@@ -3316,7 +3412,10 @@ export function ClientPortal({
                               <div className="flex items-center gap-2 shrink-0">
                                 <button
                                   type="button"
-                                  onClick={() => toggleTxExpanded(txKey)}
+                                  onClick={() => {
+                                    if (!isTxOpen && unreadIds.length > 0) onMarkNotificationsRead?.(unreadIds);
+                                    toggleTxExpanded(txKey);
+                                  }}
                                   className={`px-3 py-1 rounded-xl text-[11px] font-bold border transition inline-flex items-center gap-1 ${
                                     isTxOpen
                                       ? 'bg-navy-900 text-gold-300 border-navy-900'
@@ -3327,6 +3426,7 @@ export function ClientPortal({
                                   <span>{isTxOpen ? '▲' : '▼'}</span>
                                 </button>
                                 <span className="font-bold text-emerald-700 text-sm">{formatINR(ord.totalAmount)}</span>
+                                {renderUnreadBadge(unreadIds)}
                               </div>
                             </div>
                             {isTxOpen && (
@@ -3523,6 +3623,7 @@ export function ClientPortal({
                       {settledBuys.map((ord) => {
                         const txKey = `settled-buy-${ord.id}`;
                         const isTxOpen = Boolean(expandedTxIds[txKey]);
+                        const unreadIds = unreadNotifIdsFor(ord.id);
                         return (
                         <div key={ord.id} className="rounded-xl border border-emerald-200 bg-slate-50/60 p-3 space-y-2.5 text-xs">
                           <div className={`flex flex-wrap justify-between items-center gap-2 ${isTxOpen ? 'border-b pb-2' : ''}`}>
@@ -3538,9 +3639,17 @@ export function ClientPortal({
                               </div>
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
+                              {/* Delete first, then View, then the Settled
+                                  badge. Deleting a completed record takes it
+                                  off this client's screen; the admin keeps
+                                  their copy, so the deal itself stands. */}
+                              <DeleteOrderButton onDelete={() => onDeleteBuyOrder?.(ord.id)} />
                               <button
                                 type="button"
-                                onClick={() => toggleTxExpanded(txKey)}
+                                onClick={() => {
+                                  if (!isTxOpen && unreadIds.length > 0) onMarkNotificationsRead?.(unreadIds);
+                                  toggleTxExpanded(txKey);
+                                }}
                                 className={`px-3 py-1 rounded-xl text-[11px] font-bold border transition inline-flex items-center gap-1 ${
                                   isTxOpen
                                     ? 'bg-navy-900 text-gold-300 border-navy-900'
@@ -3551,6 +3660,7 @@ export function ClientPortal({
                                 <span>{isTxOpen ? '▲' : '▼'}</span>
                               </button>
                               <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">Settled</span>
+                              {renderUnreadBadge(unreadIds)}
                             </div>
                           </div>
                           {isTxOpen && (

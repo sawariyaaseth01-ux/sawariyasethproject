@@ -13,6 +13,7 @@ import {
   shareScannerAndWalletViaWhatsApp,
   shareTokenOrProofViaWhatsApp,
   shareTokenTextViaWhatsApp,
+  shrinkImageForUpload,
   splitConversationStages,
 } from '../utils/helpers';
 import { ActionButton } from './ActionButton';
@@ -199,7 +200,11 @@ export function AdminPanel({
     }
   };
 
-  const putStagedDelivery = (key, file) => {
+  const putStagedDelivery = async (key, rawFile) => {
+    // Shrink here, once, rather than at send time: the staged copy, the
+    // preview and the bytes that go to the server are then all the same
+    // image, and the admin's wait at the end is a fraction of what it was.
+    const file = await shrinkImageForUpload(rawFile);
     setStagedDelivery((prev) => {
       const old = prev[key];
       if (old?.previewUrl) {
@@ -458,9 +463,33 @@ export function AdminPanel({
   // admin has already dealt with inside the section itself.
   useEffect(() => {
     if (!activeModule || activeModule === 'notifications') return;
-    const ids = notifications.filter((n) => n.unread && n.targetView === activeModule).map((n) => n.id);
+    // The order the admin has open right now. Anything that arrives on it
+    // lands on the screen they are already looking at, so leaving it unread
+    // on the bell asked them to go to Notifications and open a message they
+    // had just watched appear. Cleared whichever module it was filed under.
+    const openIds = new Set(
+      [
+        selectedDtId,
+        selectedUsdtSaleId,
+        selectedUsdtPurchaseId,
+        selectedAedSaleId,
+        selectedAedPurchaseId,
+      ].filter(Boolean)
+    );
+    const ids = notifications
+      .filter((n) => n.unread && (n.targetView === activeModule || openIds.has(n.refId)))
+      .map((n) => n.id);
     if (ids.length > 0) onMarkNotificationsRead?.(ids);
-  }, [activeModule, notifications, onMarkNotificationsRead]);
+  }, [
+    activeModule,
+    notifications,
+    onMarkNotificationsRead,
+    selectedDtId,
+    selectedUsdtSaleId,
+    selectedUsdtPurchaseId,
+    selectedAedSaleId,
+    selectedAedPurchaseId,
+  ]);
   const liveClientCount = liveClients.length;
 
   // Section 7.1: Admin notification alert sound selector + auto-play on new unread alerts
@@ -1580,6 +1609,22 @@ export function AdminPanel({
               />
             )}
 
+            {/* The send action used to appear only once the payment had been
+                confirmed, and was otherwise rendered as nothing at all. With
+                the receipt in and the payment not yet confirmed, the admin
+                saw an order with no way to finish it and read the button as
+                missing. The block now always shows from the receipt onward
+                and says which step is outstanding. */}
+            {item.paymentReceiptUploaded && !item.paymentConfirmedByAdmin && !isCompleted && (
+              <div className="pt-1">
+                <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 font-bold text-[11px] leading-snug">
+                  ⏳ Confirm the payment first. Press{' '}
+                  <span className="text-emerald-800">✔ Verify Token &amp; Confirm Payment</span> above, and
+                  <span className="text-navy-900"> 📤 SEND TO CLIENT AND MOVE TO COMPLETED SECTION</span>{' '}
+                  appears here.
+                </div>
+              </div>
+            )}
             {item.paymentReceiptUploaded && item.paymentConfirmedByAdmin && (
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 {isBankPayout && !bankConfirmed && !isCompleted ? (
@@ -1608,6 +1653,11 @@ export function AdminPanel({
                         // record that has just moved out of this section.
                         resetSelectedRowViews();
                         setActiveModule('home');
+                        // Re-read the lists from the server rather than
+                        // trusting the patched copy in memory. Only the row
+                        // the server actually changed can then look
+                        // completed, whatever the panel held before.
+                        onRefreshNow?.();
                       }
                       return res;
                     },
@@ -3816,6 +3866,7 @@ export function AdminPanel({
                             // except scrolling up to Back.
                             resetSelectedRowViews();
                             setActiveModule('home');
+                            onRefreshNow?.();
                           }
                           return res;
                         },

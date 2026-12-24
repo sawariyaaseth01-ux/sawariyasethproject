@@ -1590,13 +1590,28 @@ class TestSSTWBackend(unittest.TestCase):
             self.assertEqual(upd_dest.status_code, 200)
             self.assertEqual(upd_dest.json()["order"]["destinationToken"]["serial"], "DXB-101-VERIFIED")
 
+            # Uploading the photo records the photo and nothing else. It used
+            # to settle the order outright, which is how an order could reach
+            # Completed without the admin pressing the send button.
             dxb_up = self.client.post(
                 f"/api/admin/buy-orders/{order_id}/received-token-photo",
                 headers=ah,
                 files={"file": ("dxb_final_token.png", b"DXBDATA", "image/png")},
             )
             self.assertEqual(dxb_up.status_code, 200)
-            completed_ord = dxb_up.json()["order"]
+            after_photo = dxb_up.json()["order"]
+            self.assertEqual(after_photo["status"], "Unsettled Sale")
+            self.assertFalse(after_photo["deliveryScreenshotUploaded"])
+            self.assertEqual(after_photo["adminReceivedTokenPhotoName"], "dxb_final_token.png")
+
+            # Settling is the admin's own deliberate action.
+            done = self.client.post(
+                f"/api/admin/buy-orders/{order_id}/complete",
+                headers=ah,
+                files={"file": ("dxb_final_token.png", b"DXBDATA", "image/png")},
+            )
+            self.assertEqual(done.status_code, 200)
+            completed_ord = done.json()["order"]
             self.assertEqual(completed_ord["status"], "Completed Sale")
             self.assertTrue(completed_ord["deliveryScreenshotUploaded"])
 
@@ -2736,6 +2751,216 @@ class TestSSTWBackend(unittest.TestCase):
             for res in (one, two):
                 h = {"Authorization": f"Bearer {res.json()['access_token']}"}
                 self.assertEqual(self.client.get("/api/admin/faqs", headers=h).status_code, 200)
+
+    def test_only_the_order_the_admin_settles_can_reach_completed(self):
+        """An order the admin has not confirmed cannot be completed at all.
+
+        The admin panel holds its own copy of every order, so a stale copy, a
+        double click or a misfire could ask the server to settle an order
+        nobody pressed. The server, not the screen, decides: without the
+        admin's own payment confirmation the request is refused and the
+        order's status is left exactly as it was.
+        """
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from app.utils import ttl_invalidate
+        ttl_invalidate()
+
+        self.store["platform_settings"] = [
+            {
+                "id": 1,
+                "working_hours_start": "00:00",
+                "working_hours_end": "23:59",
+                "working_days": [0, 1, 2, 3, 4, 5, 6],
+                "admin_after_hours_override": True,
+                "supported_indian_cities": ["Delhi"],
+            }
+        ]
+        self.store["products"] = [
+            {
+                "id": "aed", "name": "AED (DHIRAM)", "short_name": "AED (DHIRAM)",
+                "is_live": True, "buy_enabled": True, "sell_enabled": True,
+                "buy_suspended": False, "sell_suspended": False,
+                "selling_out_of_stock": False, "purchasing_out_of_stock": False,
+                "base_buy_rate": 27.10, "base_sell_rate": 26.70, "sort_order": 1,
+                "buy_robot_mode": False, "sell_robot_mode": False, "direct_sell_open": False,
+            }
+        ]
+        self.store["product_slabs"] = [
+            {"id": "abs1", "product_id": "aed", "side": "buy", "label": "SLAB 1",
+             "min_qty": 1000, "max_qty": 50000, "range_text": "1,000 - 50,000",
+             "offset_value": 0.0, "sort_order": 1},
+        ]
+        self.store["clients"][0]["first_login_completed"] = True
+
+        def fake_upload(file, prefix):
+            return (file.filename or "proof.png", f"https://example.test/{prefix}/proof.png")
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.upload_file_to_storage", side_effect=fake_upload),
+            patch("app.routers.client.upload_file_to_storage", side_effect=fake_upload),
+            patch("app.utils.now_ist", return_value=datetime(2026, 12, 21, 14, 0, tzinfo=ZoneInfo("Asia/Kolkata"))),
+        ):
+            cli = self.client.post("/api/auth/client/pin-login", json={"pin": "2580"}).json()
+            ch = {"Authorization": f"Bearer {cli['access_token']}"}
+            adm_tok = self.client.post(
+                "/api/auth/admin/login",
+                json={"username": "admin", "password": "Admin@123"},
+            ).json()["access_token"]
+            ah = {"Authorization": f"Bearer {adm_tok}"}
+
+            # Two orders side by side, exactly the situation described: one
+            # the admin means to settle, one that must not move.
+            first = self.client.post(
+                "/api/client/buy-orders", headers=ch,
+                json={"product_id": "aed", "slab_id": "abs1", "quantity": 5000},
+            ).json()["order"]["id"]
+            second = self.client.post(
+                "/api/client/buy-orders", headers=ch,
+                json={"product_id": "aed", "slab_id": "abs1", "quantity": 7000},
+            ).json()["order"]["id"]
+
+            for oid in (first, second):
+                self.client.post(
+                    f"/api/client/buy-orders/{oid}/receipt", headers=ch,
+                    files={"file": ("receipt.png", b"img", "image/png")},
+                )
+
+            # Only the first is confirmed by the admin.
+            self.client.post(f"/api/admin/buy-orders/{first}/confirm-payment", headers=ah)
+
+            # The second refuses to settle, and says why.
+            refused = self.client.post(
+                f"/api/admin/buy-orders/{second}/complete", headers=ah,
+                files={"file": ("proof.png", b"img", "image/png")},
+            )
+            self.assertEqual(refused.status_code, 409)
+            self.assertIn("confirm the client's payment first", refused.json()["detail"].lower())
+
+            # And its status is untouched.
+            still = [
+                o for o in self.client.get("/api/client/bootstrap", headers=ch).json()["buyOrders"]
+                if o["id"] == second
+            ][0]
+            self.assertNotEqual(still["status"], "Completed Sale")
+            self.assertFalse(still["deliveryScreenshotUploaded"])
+
+            # The one the admin did press settles normally.
+            done = self.client.post(
+                f"/api/admin/buy-orders/{first}/complete", headers=ah,
+                files={"file": ("proof.png", b"img", "image/png")},
+            )
+            self.assertEqual(done.status_code, 200)
+            self.assertEqual(done.json()["order"]["status"], "Completed Sale")
+
+            # ...and the second is still not completed afterwards.
+            after = [
+                o for o in self.client.get("/api/client/bootstrap", headers=ch).json()["buyOrders"]
+                if o["id"] == second
+            ][0]
+            self.assertNotEqual(after["status"], "Completed Sale")
+
+    def test_pressing_complete_twice_settles_once_and_notifies_once(self):
+        """A second press on a slow button must not double anything.
+
+        The admin waits on a slow send and clicks again. The second request
+        has to be a no-op that returns the same order, or the client is told
+        twice that one order completed.
+        """
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from app.utils import ttl_invalidate
+        ttl_invalidate()
+
+        self.store["platform_settings"] = [
+            {
+                "id": 1,
+                "working_hours_start": "00:00",
+                "working_hours_end": "23:59",
+                "working_days": [0, 1, 2, 3, 4, 5, 6],
+                "admin_after_hours_override": True,
+                "supported_indian_cities": ["Delhi"],
+            }
+        ]
+        self.store["products"] = [
+            {
+                "id": "aed", "name": "AED (DHIRAM)", "short_name": "AED (DHIRAM)",
+                "is_live": True, "buy_enabled": True, "sell_enabled": True,
+                "buy_suspended": False, "sell_suspended": False,
+                "selling_out_of_stock": False, "purchasing_out_of_stock": False,
+                "base_buy_rate": 27.10, "base_sell_rate": 26.70, "sort_order": 1,
+                "buy_robot_mode": False, "sell_robot_mode": False, "direct_sell_open": False,
+            }
+        ]
+        self.store["product_slabs"] = [
+            {"id": "abs1", "product_id": "aed", "side": "buy", "label": "SLAB 1",
+             "min_qty": 1000, "max_qty": 50000, "range_text": "1,000 - 50,000",
+             "offset_value": 0.0, "sort_order": 1},
+        ]
+        self.store["clients"][0]["first_login_completed"] = True
+
+        def fake_upload(file, prefix):
+            return (file.filename or "proof.png", f"https://example.test/{prefix}/proof.png")
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.upload_file_to_storage", side_effect=fake_upload),
+            patch("app.routers.client.upload_file_to_storage", side_effect=fake_upload),
+            patch("app.utils.now_ist", return_value=datetime(2026, 12, 21, 14, 0, tzinfo=ZoneInfo("Asia/Kolkata"))),
+        ):
+            cli = self.client.post("/api/auth/client/pin-login", json={"pin": "2580"}).json()
+            ch = {"Authorization": f"Bearer {cli['access_token']}"}
+            adm_tok = self.client.post(
+                "/api/auth/admin/login",
+                json={"username": "admin", "password": "Admin@123"},
+            ).json()["access_token"]
+            ah = {"Authorization": f"Bearer {adm_tok}"}
+
+            oid = self.client.post(
+                "/api/client/buy-orders", headers=ch,
+                json={"product_id": "aed", "slab_id": "abs1", "quantity": 5000},
+            ).json()["order"]["id"]
+            self.client.post(
+                f"/api/client/buy-orders/{oid}/receipt", headers=ch,
+                files={"file": ("receipt.png", b"img", "image/png")},
+            )
+            self.client.post(f"/api/admin/buy-orders/{oid}/confirm-payment", headers=ah)
+
+            def completed_notice_count():
+                notes = self.client.get("/api/client/bootstrap", headers=ch).json().get("notifications") or []
+                return len([
+                    n for n in notes
+                    if n.get("refId") == oid and n.get("eventType") == "completed"
+                ])
+
+            first = self.client.post(
+                f"/api/admin/buy-orders/{oid}/complete", headers=ah,
+                files={"file": ("proof.png", b"img", "image/png")},
+            )
+            self.assertEqual(first.status_code, 200)
+            self.assertEqual(first.json()["order"]["status"], "Completed Sale")
+            after_one = completed_notice_count()
+            self.assertEqual(after_one, 1)
+
+            # The impatient second press.
+            second = self.client.post(
+                f"/api/admin/buy-orders/{oid}/complete", headers=ah,
+                files={"file": ("proof.png", b"img", "image/png")},
+            )
+            self.assertEqual(second.status_code, 200)
+            self.assertEqual(second.json()["order"]["status"], "Completed Sale")
+            self.assertEqual(completed_notice_count(), 1)
 
 
 if __name__ == "__main__":
