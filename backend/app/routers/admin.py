@@ -1,5 +1,6 @@
 import re
 import uuid
+from functools import partial
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
 from app.auth import get_current_admin, hash_secret
@@ -1858,7 +1859,6 @@ def admin_reply_chat(client_code: str, body: TextMessageRequest):
     if not c_res.data:
         raise HTTPException(status_code=404, detail="Client not found.")
     client = c_res.data[0]
-    sb.table("chat_messages").update({"unread_by_admin": False}).eq("client_id", client["id"]).execute()
     msg = {
         "id": f"MSG-{uuid.uuid4().hex[:8].upper()}",
         "client_id": client["id"],
@@ -1869,8 +1869,12 @@ def admin_reply_chat(client_code: str, body: TextMessageRequest):
         "timestamp_label": f"{format_ist_short_time()} (Admin)",
         "unread_by_admin": False,
     }
-    sb.table("chat_messages").insert(msg).execute()
-    record_activity_notification(
+    # Clearing the unread marks, storing the reply and notifying the client are
+    # independent of one another, so they go together instead of one after the
+    # other. The reply is written with unread_by_admin already False, so it does
+    # not matter whether the clearing update sees it.
+    notify = partial(
+        record_activity_notification,
         sb,
         target_role="client",
         client_id=client["id"],
@@ -1882,6 +1886,12 @@ def admin_reply_chat(client_code: str, body: TextMessageRequest):
         title="💬 Help Chat Reply from Admin",
         message=body.text.strip()[:120],
     )
+    run_parallel({
+        "clear": lambda: sb.table("chat_messages")
+            .update({"unread_by_admin": False}).eq("client_id", client["id"]).execute(),
+        "insert": lambda: sb.table("chat_messages").insert(msg).execute(),
+        "notify": notify,
+    })
     return admin_list_chats()
 
 

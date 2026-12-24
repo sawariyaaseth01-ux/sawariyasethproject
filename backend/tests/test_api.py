@@ -1,5 +1,6 @@
 import sys
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -53,6 +54,10 @@ class FakeQuery:
         self._filters.append(("lt", col, val))
         return self
 
+    def gte(self, col, val):
+        self._filters.append(("gte", col, val))
+        return self
+
     def in_(self, col, vals):
         self._filters.append(("in", col, list(vals)))
         return self
@@ -73,6 +78,8 @@ class FakeQuery:
             if op == "ilike" and rv.lower() != str(val).lower():
                 return False
             if op == "lt" and rv >= str(val):
+                return False
+            if op == "gte" and rv < str(val):
                 return False
             if op == "in" and row.get(col) not in val:
                 return False
@@ -873,6 +880,81 @@ class TestSSTWBackend(unittest.TestCase):
             on_again = self.client.post("/api/admin/platform/go-offline", headers=ah)
             self.assertFalse(on_again.json()["systemOffline"])
 
+    def test_the_chatbot_opens_on_today_and_not_on_older_days(self):
+        """A client must not be shown chat from two and three days ago.
+
+        The thread used to carry every message ever sent, so opening the
+        chatbot meant scrolling past old conversations to reach today. The
+        client's view is now today only; the admin's own log keeps everything,
+        because that is the record.
+        """
+        from app.utils import now_ist
+        client_uuid = self.store["clients"][0]["id"]
+        today = now_ist()
+        older = [
+            {
+                "id": "MSG-OLD1", "client_id": client_uuid, "client_name": "Rameshwar Sharma",
+                "source": "Website", "sender": "user", "text": "message from three days ago",
+                "timestamp_label": "11:02 AM", "unread_by_admin": False,
+                "created_at": (today - timedelta(days=3)).isoformat(),
+            },
+            {
+                "id": "MSG-OLD2", "client_id": client_uuid, "client_name": "Rameshwar Sharma",
+                "source": "Admin Desk", "sender": "admin", "text": "reply from yesterday",
+                "timestamp_label": "04:10 PM", "unread_by_admin": False,
+                "created_at": (today - timedelta(days=1)).isoformat(),
+            },
+        ]
+        self.store["chat_messages"] = list(older)
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+        ):
+            login = self.client.post(
+                "/api/auth/client/login",
+                json={"username": "Rameshwar Sharma", "password": "Password@123"},
+            )
+            self.assertEqual(login.status_code, 200, login.text)
+            ch = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+            seen = self.client.get("/api/client/chat", headers=ch)
+            self.assertEqual(seen.status_code, 200, seen.text)
+            texts = [m["text"] for m in seen.json()["messages"]]
+            self.assertNotIn("message from three days ago", texts)
+            self.assertNotIn("reply from yesterday", texts)
+
+            # An empty thread today is greeted afresh, so the client opens on a
+            # clean chatbot rather than on nothing at all.
+            self.assertEqual(len(texts), 1)
+
+            # Sending today puts the message in today's thread, and only it.
+            sent = self.client.post("/api/client/chat", headers=ch, json={"text": "today's question"})
+            self.assertEqual(sent.status_code, 200, sent.text)
+            today_texts = [m["text"] for m in sent.json()["messages"]]
+            self.assertIn("today's question", today_texts)
+            self.assertNotIn("reply from yesterday", today_texts)
+
+            # Nothing was deleted: the older rows are still in the database, and
+            # the admin's log still shows them.
+            kept = {r["id"] for r in self.store["chat_messages"]}
+            self.assertTrue({"MSG-OLD1", "MSG-OLD2"}.issubset(kept))
+
+            alogin = self.client.post(
+                "/api/auth/admin/login", json={"username": "admin", "password": "Admin@123"}
+            )
+            self.assertEqual(alogin.status_code, 200, alogin.text)
+            ah = {"Authorization": f"Bearer {alogin.json()['access_token']}"}
+            alog = self.client.get("/api/admin/chats", headers=ah)
+            self.assertEqual(alog.status_code, 200, alog.text)
+            admin_texts = [m["text"] for m in alog.json()["messages"]]
+            self.assertIn("message from three days ago", admin_texts)
+            self.assertIn("reply from yesterday", admin_texts)
+
     def test_chat_greeting_appears_only_once_even_if_inserted_twice(self):
         """The opening greeting must never show twice.
 
@@ -910,7 +992,13 @@ class TestSSTWBackend(unittest.TestCase):
             # Simulate the losing side of the race: a second identical greeting row.
             twin = dict(original[0])
             twin["id"] = "MSG-DUPLICATE"
-            twin["created_at"] = "2026-12-22T10:59:01"
+            # A second later than the real one, in the same thread and the same
+            # day. The losing side of a race inserts its greeting moments after
+            # the winner, and the client's thread only ever shows today, so a
+            # fixed past date here would be a duplicate they could never see.
+            twin["created_at"] = (
+                datetime.fromisoformat(original[0]["created_at"]) + timedelta(seconds=1)
+            ).isoformat()
             self.store["chat_messages"].append(twin)
             self.assertEqual(len(self.store["chat_messages"]), 2)
 

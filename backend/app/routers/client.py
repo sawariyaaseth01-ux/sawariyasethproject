@@ -1,5 +1,7 @@
 import re
 import uuid
+from datetime import timedelta
+from functools import partial
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
 from app.auth import get_current_client, hash_secret
@@ -29,6 +31,7 @@ from app.utils import (
     get_rate_history,
     mark_activity_notifications_read,
     mark_client_online,
+    now_ist,
     record_activity_notification,
     record_client_profile_change,
     require_platform_live,
@@ -1338,11 +1341,31 @@ LEGACY_GREETINGS = (
 )
 
 
+def _start_of_today_ist() -> str:
+    """Midnight this morning, IST, as the database wants it.
+
+    created_at is TIMESTAMPTZ, so Postgres compares this against stored UTC
+    correctly; the offset in the string is what tells it where the day starts.
+    """
+    return now_ist().replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+
+
 def _fetch_chat_rows(sb, client_id: str) -> list:
+    """The client's chat for today only.
+
+    The thread used to carry every message ever sent, so a client opening the
+    chatbot saw conversations from two and three days earlier and had to scroll
+    past them to reach today. A support chat is a same-day thing: each morning
+    it opens clean and is greeted again.
+
+    The admin's own view is a separate query and is deliberately NOT filtered --
+    that one is the record, and it keeps the full history.
+    """
     return (
         sb.table("chat_messages")
         .select("*")
         .eq("client_id", client_id)
+        .gte("created_at", _start_of_today_ist())
         .order("created_at", desc=False)
         .execute()
         .data
@@ -1391,6 +1414,10 @@ def get_client_chat(client: dict = Depends(get_current_client)):
             "text": greeting,
             "timestamp_label": format_ist_short_time(),
             "unread_by_admin": False,
+            # Stamped here rather than left to the database default, so the
+            # greeting is unambiguously part of today's thread that the query
+            # above is filtered to.
+            "created_at": now_ist().isoformat(),
         }
         sb.table("chat_messages").insert(msg).execute()
         # Re-read rather than trusting the local insert: a concurrent reader may
@@ -1432,8 +1459,16 @@ def post_client_chat(body: ChatPostRequest, client: dict = Depends(get_current_c
         "timestamp_label": now_lbl,
         "unread_by_admin": True,
     }
-    sb.table("chat_messages").insert(user_msg).execute()
-    record_activity_notification(
+    # The message, the off-hours auto-reply when there is one, and the admin's
+    # notification all go in together below. This used to be three or four
+    # round trips to the database one after another, with the client watching
+    # a spinner through all of them.
+    stamp = now_ist()
+    user_msg["created_at"] = stamp.isoformat()
+    pending = [user_msg]
+
+    notify = partial(
+        record_activity_notification,
         sb,
         target_role="admin",
         client_id=client["id"],
@@ -1460,7 +1495,16 @@ def post_client_chat(body: ChatPostRequest, client: dict = Depends(get_current_c
             ),
             "timestamp_label": now_lbl,
             "unread_by_admin": False,
+            # Set here rather than left to the database default so the reply is
+            # always stored after the message it answers, even though the two
+            # are written in the same insert.
+            "created_at": (stamp + timedelta(seconds=1)).isoformat(),
         }
-        sb.table("chat_messages").insert(bot_msg).execute()
+        pending.append(bot_msg)
+
+    run_parallel({
+        "insert": lambda: sb.table("chat_messages").insert(pending).execute(),
+        "notify": notify,
+    })
 
     return get_client_chat(client)
