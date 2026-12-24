@@ -866,6 +866,52 @@ def _format_today_ist_label() -> str:
     return f"Today, {format_ist_short_time()}"
 
 
+def attendance_day_fields(value, stored_label: str = "") -> dict:
+    """When an attendance row happened, worked out when it is read.
+
+    The label used to be written into the row at the moment it was created,
+    as the words "Today, 9:39 PM". Those words were then stored, so yesterday's
+    entries went on claiming to be today's for ever, and the admin could not
+    tell one day's attendance from another.
+
+    The time is derived from created_at instead, every time it is read, and the
+    row also carries the day it belongs to so the panel can file it under that
+    date. stored_label is the fallback for a row written before created_at
+    existed, or held in the in-memory fallback list.
+    """
+    dt = None
+    if isinstance(value, datetime):
+        dt = value
+    elif value:
+        try:
+            dt = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+        except ValueError:
+            dt = None
+    if dt is None:
+        return {"time": stored_label, "dateKey": "", "dateLabel": ""}
+
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=ZoneInfo("UTC"))
+    dt = dt.astimezone(IST_TZ)
+
+    today = now_ist().date()
+    day = dt.date()
+    delta = (today - day).days
+    if delta == 0:
+        day_label = "Today"
+    elif delta == 1:
+        day_label = "Yesterday"
+    else:
+        day_label = dt.strftime("%d %b %Y")
+
+    return {
+        "time": f"{day_label}, {dt.strftime('%I:%M %p')} IST",
+        "dateKey": day.isoformat(),
+        "dateLabel": f"{day_label} \u2022 {dt.strftime('%a, %d %b %Y')}" if delta < 2
+                     else dt.strftime("%a, %d %b %Y"),
+    }
+
+
 def mark_client_online(client: dict, portal_mode: str = "Web Portal") -> None:
     cid = client.get("id")
     if not cid:
@@ -946,7 +992,7 @@ def get_attendance_logs(sb, limit: int = 100) -> list[dict]:
             "clientId": r.get("client_id") or "",
             "clientName": r.get("client_name") or "",
             "event": r.get("event") or "",
-            "time": r.get("time_label") or "",
+            **attendance_day_fields(r.get("created_at"), r.get("time_label") or ""),
             "unreadByAdmin": bool(r.get("unread_by_admin", False)),
         }
         for r in rows
@@ -1119,7 +1165,9 @@ def get_rate_history(sb, limit: int = 200) -> list[dict]:
     return serialized
 
 
-WEEKLY_PURGE_TABLES = ("buy_orders", "sell_orders", "domestic_transfers")
+# attendance_logs is purged with the rest: a week of sign-ins is what the admin
+# reconciles against, and keeping more only makes the list unreadable.
+WEEKLY_PURGE_TABLES = ("buy_orders", "sell_orders", "domestic_transfers", "attendance_logs")
 _WEEKLY_PURGE_LOCK = threading.Lock()
 _LAST_WEEKLY_PURGE_KEY = ""
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useChatAutoScroll } from '../utils/useChatAutoScroll';
 import { api } from '../api';
 import {
@@ -457,6 +457,34 @@ export function AdminPanel({
   const unreadSaleCount = sumUnread(buyOrders);
   const unreadChatCount = chatMessages.filter((m) => m.sender === 'user' && m.unreadByAdmin).length;
   const unreadAttendanceCount = attendanceLogs.filter((a) => a.unreadByAdmin).length;
+
+  // Attendance filed under the day it happened. A week of sign-ins for every
+  // client is a very long list to scroll, so each day is a folder: the newest
+  // is open and the rest are a click away.
+  const attendanceByDay = useMemo(() => {
+    const groups = [];
+    const index = new Map();
+    (attendanceLogs || []).forEach((row) => {
+      const key = row.dateKey || 'earlier';
+      if (!index.has(key)) {
+        const group = { key, label: row.dateLabel || 'Earlier', rows: [], unread: 0 };
+        index.set(key, group);
+        groups.push(group);
+      }
+      const group = index.get(key);
+      group.rows.push(row);
+      if (row.unreadByAdmin) group.unread += 1;
+    });
+    return groups;
+  }, [attendanceLogs]);
+
+  // Only the days the admin has actually clicked are remembered here; the rest
+  // follow the default, which is that the newest day is open.
+  const [attendanceDayOpen, setAttendanceDayOpen] = useState({});
+  const isAttendanceDayOpen = (key, isNewest) =>
+    Object.prototype.hasOwnProperty.call(attendanceDayOpen, key) ? attendanceDayOpen[key] : isNewest;
+  const toggleAttendanceDay = (key, isNewest) =>
+    setAttendanceDayOpen((prev) => ({ ...prev, [key]: !isAttendanceDayOpen(key, isNewest) }));
   const unreadNotifCount = notifications.filter((n) => n.unread).length;
 
   // Two-way seen sync. Opening a section counts as having seen the
@@ -5677,21 +5705,49 @@ export function AdminPanel({
                           </td>
                         </tr>
                       ) : (
-                        attendanceLogs.map((row) => {
-                          const userCode = clientCodeByUuid[row.clientId];
+                        attendanceByDay.map((group, groupIndex) => {
+                          const isNewest = groupIndex === 0;
+                          const open = isAttendanceDayOpen(group.key, isNewest);
                           return (
-                          <tr key={row.id} className={row.unreadByAdmin ? 'bg-emerald-50/40' : 'hover:bg-slate-50'}>
-                            <td className="px-4 py-3 font-bold text-navy-900">
-                              {userCode && (
-                                <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-navy-900 text-gold-300 mr-1.5">
-                                  {userCode}
-                                </span>
-                              )}
-                              {row.clientName}
-                            </td>
-                            <td className="px-4 py-3 text-slate-700 font-medium">{row.event}</td>
-                            <td className="px-4 py-3 font-mono text-slate-500">{row.time}</td>
-                          </tr>
+                            <React.Fragment key={group.key}>
+                              <tr
+                                className="bg-slate-100 hover:bg-slate-200 cursor-pointer select-none"
+                                onClick={() => toggleAttendanceDay(group.key, isNewest)}
+                              >
+                                <td colSpan={3} className="px-4 py-2.5">
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-slate-500 text-[11px] w-3">{open ? '\u25bc' : '\u25b6'}</span>
+                                    <span aria-hidden="true">{open ? '\ud83d\udcc2' : '\ud83d\udcc1'}</span>
+                                    <span className="font-bold text-navy-900 uppercase text-[11px]">{group.label}</span>
+                                    <span className="font-mono text-[11px] text-slate-500">
+                                      ({group.rows.length})
+                                    </span>
+                                    {group.unread > 0 && (
+                                      <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
+                                        {group.unread} new
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                              {open && group.rows.map((row) => {
+                                const userCode = clientCodeByUuid[row.clientId];
+                                return (
+                                  <tr key={row.id} className={row.unreadByAdmin ? 'bg-emerald-50/40' : 'hover:bg-slate-50'}>
+                                    <td className="px-4 py-3 font-bold text-navy-900">
+                                      {userCode && (
+                                        <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-navy-900 text-gold-300 mr-1.5">
+                                          {userCode}
+                                        </span>
+                                      )}
+                                      {row.clientName}
+                                    </td>
+                                    <td className="px-4 py-3 text-slate-700 font-medium">{row.event}</td>
+                                    <td className="px-4 py-3 font-mono text-slate-500">{row.time}</td>
+                                  </tr>
+                                );
+                              })}
+                            </React.Fragment>
                           );
                         })
                       )}

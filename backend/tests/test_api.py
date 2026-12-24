@@ -605,6 +605,47 @@ class TestSSTWBackend(unittest.TestCase):
             att_after_logout = self.client.get("/api/admin/attendance", headers=ah).json()
             self.assertEqual(len(att_after_logout["liveClients"]), 0)
 
+    def test_attendance_says_which_day_it_was_not_always_today(self):
+        """Yesterday's sign-in must not keep calling itself today's.
+
+        The words "Today, 9:39 PM" used to be written into the row when it was
+        created and then stored, so every old entry went on claiming to be
+        today's and the admin could not tell one day's attendance from another.
+        The time is worked out from created_at when the row is read instead.
+        """
+        from app.utils import attendance_day_fields, now_ist, WEEKLY_PURGE_TABLES
+        today = now_ist()
+
+        fresh = attendance_day_fields(today.isoformat(), "Today, 9:39 PM")
+        self.assertTrue(fresh["time"].startswith("Today,"), fresh["time"])
+        self.assertEqual(fresh["dateKey"], today.date().isoformat())
+
+        # The row that caused the complaint: written yesterday, stored label
+        # still says "Today", and it must no longer be believed.
+        y = today - timedelta(days=1)
+        old = attendance_day_fields(y.isoformat(), "Today, 9:39 PM")
+        self.assertTrue(old["time"].startswith("Yesterday,"), old["time"])
+        self.assertNotIn("Today", old["time"])
+        self.assertEqual(old["dateKey"], y.date().isoformat())
+
+        # Older than that is filed under its real date.
+        older = today - timedelta(days=4)
+        far = attendance_day_fields(older.isoformat(), "Today, 9:39 PM")
+        self.assertIn(older.strftime("%d %b %Y"), far["time"])
+        self.assertNotIn("Today", far["time"])
+
+        # Each day is its own folder, so the panel can group them.
+        self.assertNotEqual(fresh["dateKey"], old["dateKey"])
+        self.assertTrue(all(f["dateLabel"] for f in (fresh, old, far)))
+
+        # A row written before created_at existed still shows what it stored.
+        self.assertEqual(
+            attendance_day_fields("", "Today, 9:39 PM")["time"], "Today, 9:39 PM"
+        )
+
+        # And the week's attendance goes out with the Sunday flush.
+        self.assertIn("attendance_logs", WEEKLY_PURGE_TABLES)
+
     def test_weekly_purge_runs_at_sunday_2355_not_sunday_midnight(self):
         """Client data survives all of Sunday and is flushed at Sunday 11:55 PM IST."""
         from datetime import datetime
