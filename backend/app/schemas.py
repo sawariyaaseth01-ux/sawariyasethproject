@@ -107,6 +107,9 @@ class ProductEditRequest(BaseModel):
     base_sell_rate: float
     is_live: Optional[bool] = None
     disclaimer: Optional[str] = None
+    # The short line printed under the sell slabs. It was seeded from the
+    # database and had no editor, so the admin could not clear or reword it.
+    sell_note: Optional[str] = None
     buy_slabs: list[SlabInput] = []
     sell_slabs: list[SlabInput] = []
 

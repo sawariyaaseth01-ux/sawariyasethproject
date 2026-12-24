@@ -1689,6 +1689,236 @@ class TestSSTWBackend(unittest.TestCase):
             self.assertEqual(moved.json()["order"]["city"], "Delhi")
             self.assertEqual(moved.json()["order"]["charges"], "0")
 
+    def test_admin_can_reword_and_clear_the_sell_side_note(self):
+        """The line under the sell slabs is editable, not seeded-and-stuck.
+
+        It had no editor, so clearing the AED cross-border line or the USDT
+        upline line needed a developer. An empty string must clear it, which
+        means an absent field has to mean "leave alone" rather than "clear".
+        """
+        self.store["products"] = [
+            {
+                "id": "usdt", "name": "USDT", "short_name": "USDT",
+                "is_live": True, "buy_enabled": True, "sell_enabled": True,
+                "buy_suspended": False, "sell_suspended": False,
+                "selling_out_of_stock": False, "purchasing_out_of_stock": False,
+                "buy_robot_mode": False, "sell_robot_mode": False, "direct_sell_open": False,
+                "base_buy_rate": 100.0, "base_sell_rate": 98.80, "sort_order": 1,
+                "sell_note": "TO SELL YOUR PRODUCT TO US, PLEASE CONTACT YOUR UPLINE.",
+                "disclaimer": "",
+            }
+        ]
+        self.store["product_slabs"] = []
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+        ):
+            adm_tok = self.client.post(
+                "/api/auth/admin/login",
+                json={"username": "admin", "password": "Admin@123"},
+            ).json()["access_token"]
+            ah = {"Authorization": f"Bearer {adm_tok}"}
+            base = {"name": "USDT", "base_buy_rate": 100.0, "base_sell_rate": 98.80,
+                    "buy_slabs": [], "sell_slabs": []}
+
+            reworded = self.client.put(
+                "/api/admin/products/usdt", headers=ah,
+                json={**base, "sell_note": "  Ask your upline before selling.  "},
+            )
+            self.assertEqual(reworded.status_code, 200)
+            self.assertEqual(self.store["products"][0]["sell_note"], "Ask your upline before selling.")
+
+            # Not sending the field leaves the note where it was.
+            self.client.put("/api/admin/products/usdt", headers=ah, json=base)
+            self.assertEqual(self.store["products"][0]["sell_note"], "Ask your upline before selling.")
+
+            # An empty box clears it, which is how the AED line goes away.
+            cleared = self.client.put(
+                "/api/admin/products/usdt", headers=ah, json={**base, "sell_note": ""},
+            )
+            self.assertEqual(cleared.status_code, 200)
+            self.assertEqual(self.store["products"][0]["sell_note"], "")
+
+    def test_a_stored_charge_is_not_restamped_on_every_later_message(self):
+        """The charge belongs to the quote that carried it, not to the thread.
+
+        Post-token chat sends an empty charges field. The reply endpoint
+        still has to keep the stored charge in the column, or an ordinary
+        reply would wipe it -- but reusing it for the message text appended
+        "[Extra Charge: 1000]" to every message the admin sent afterwards.
+        """
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from app.utils import ttl_invalidate
+        ttl_invalidate()
+
+        self.store["platform_settings"] = [
+            {
+                "id": 1,
+                "working_hours_start": "00:00",
+                "working_hours_end": "23:59",
+                "working_days": [0, 1, 2, 3, 4, 5, 6],
+                "admin_after_hours_override": True,
+                "supported_indian_cities": ["Delhi"],
+            }
+        ]
+        self.store["products"] = [
+            {
+                "id": "aed", "name": "AED (DHIRAM)", "short_name": "AED (DHIRAM)",
+                "is_live": True, "buy_enabled": True, "sell_enabled": True,
+                "buy_suspended": False, "sell_suspended": False,
+                "selling_out_of_stock": False, "purchasing_out_of_stock": False,
+                "base_buy_rate": 27.10, "base_sell_rate": 26.70, "sort_order": 1,
+            }
+        ]
+        self.store["product_slabs"] = [
+            {"id": "abs1", "product_id": "aed", "side": "buy", "label": "SLAB 1",
+             "min_qty": 1000, "max_qty": 50000, "range_text": "1,000 - 50,000",
+             "offset_value": 0.0, "sort_order": 1},
+        ]
+        self.store["clients"][0]["first_login_completed"] = True
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.now_ist", return_value=datetime(2026, 12, 21, 14, 0, tzinfo=ZoneInfo("Asia/Kolkata"))),
+        ):
+            cli = self.client.post("/api/auth/client/pin-login", json={"pin": "2580"}).json()
+            ch = {"Authorization": f"Bearer {cli['access_token']}"}
+            adm_tok = self.client.post(
+                "/api/auth/admin/login",
+                json={"username": "admin", "password": "Admin@123"},
+            ).json()["access_token"]
+            ah = {"Authorization": f"Bearer {adm_tok}"}
+
+            oid = self.client.post(
+                "/api/client/buy-orders",
+                headers=ch,
+                json={"product_id": "aed", "slab_id": "abs1", "quantity": 5000},
+            ).json()["order"]["id"]
+
+            quoted = self.client.post(
+                f"/api/admin/buy-orders/{oid}/reply",
+                headers=ah,
+                json={"charges": "1000", "admin_note": "Delhi cash charge applies"},
+            )
+            self.assertEqual(quoted.status_code, 200)
+            self.assertEqual(quoted.json()["order"]["charges"], "1000")
+            # The quote that carried the charge does say so.
+            self.assertIn("[Extra Charge: 1000]", quoted.json()["order"]["aedConversation"][-1]["text"])
+
+            # Post-token chat: no charge typed, so none in the message...
+            chatted = self.client.post(
+                f"/api/admin/buy-orders/{oid}/reply",
+                headers=ah,
+                json={"charges": "", "admin_note": "Token sent, please check", "stage": "post_token"},
+            )
+            self.assertEqual(chatted.status_code, 200)
+            last = chatted.json()["order"]["aedConversation"][-1]["text"]
+            self.assertEqual(last, "Token sent, please check")
+            self.assertNotIn("Extra Charge", last)
+            # ...but the agreed charge is still on the order.
+            self.assertEqual(chatted.json()["order"]["charges"], "1000")
+
+            # A second plain message stays clean too.
+            again = self.client.post(
+                f"/api/admin/buy-orders/{oid}/reply",
+                headers=ah,
+                json={"charges": "", "admin_note": "Anything else?", "stage": "post_token"},
+            )
+            self.assertNotIn("Extra Charge", again.json()["order"]["aedConversation"][-1]["text"])
+
+    def test_a_client_delete_hides_the_record_from_them_only(self):
+        """Delete takes a row off the client's screen; the admin keeps it.
+
+        Allowed at any status, Completed included, because it is the client
+        tidying their list rather than undoing the deal.
+        """
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from app.utils import ttl_invalidate
+        ttl_invalidate()
+
+        self.store["platform_settings"] = [
+            {
+                "id": 1,
+                "working_hours_start": "00:00",
+                "working_hours_end": "23:59",
+                "working_days": [0, 1, 2, 3, 4, 5, 6],
+                "admin_after_hours_override": True,
+                "supported_indian_cities": ["Delhi"],
+            }
+        ]
+        self.store["products"] = [
+            {
+                "id": "aed", "name": "AED (DHIRAM)", "short_name": "AED (DHIRAM)",
+                "is_live": True, "buy_enabled": True, "sell_enabled": True,
+                "buy_suspended": False, "sell_suspended": False,
+                "selling_out_of_stock": False, "purchasing_out_of_stock": False,
+                "base_buy_rate": 27.10, "base_sell_rate": 26.70, "sort_order": 1,
+                "buy_robot_mode": False, "sell_robot_mode": False, "direct_sell_open": False,
+            }
+        ]
+        self.store["product_slabs"] = [
+            {"id": "abs1", "product_id": "aed", "side": "buy", "label": "SLAB 1",
+             "min_qty": 1000, "max_qty": 50000, "range_text": "1,000 - 50,000",
+             "offset_value": 0.0, "sort_order": 1},
+        ]
+        self.store["clients"][0]["first_login_completed"] = True
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.now_ist", return_value=datetime(2026, 12, 21, 14, 0, tzinfo=ZoneInfo("Asia/Kolkata"))),
+        ):
+            cli = self.client.post("/api/auth/client/pin-login", json={"pin": "2580"}).json()
+            ch = {"Authorization": f"Bearer {cli['access_token']}"}
+            adm_tok = self.client.post(
+                "/api/auth/admin/login",
+                json={"username": "admin", "password": "Admin@123"},
+            ).json()["access_token"]
+            ah = {"Authorization": f"Bearer {adm_tok}"}
+
+            oid = self.client.post(
+                "/api/client/buy-orders",
+                headers=ch,
+                json={"product_id": "aed", "slab_id": "abs1", "quantity": 5000},
+            ).json()["order"]["id"]
+
+            before = self.client.get("/api/client/bootstrap", headers=ch).json()
+            self.assertIn(oid, [o["id"] for o in before["buyOrders"]])
+
+            gone = self.client.post(f"/api/client/buy-orders/{oid}/delete", headers=ch)
+            self.assertEqual(gone.status_code, 200)
+            self.assertTrue(gone.json()["order"]["deletedByClient"])
+
+            # The row itself survives, so the admin still has the record;
+            # the portal is what hides it, the same way a client cancellation
+            # is handled. The flag sticks across a fresh request.
+            after = self.client.get("/api/client/bootstrap", headers=ch).json()
+            mine = [o for o in after["buyOrders"] if o["id"] == oid]
+            self.assertEqual(len(mine), 1)
+            self.assertTrue(mine[0]["deletedByClient"])
+            self.assertEqual(mine[0]["status"], before["buyOrders"][0]["status"])
+
+            # Deleting is allowed even once a deal is done.
+            self.store["buy_orders"][0]["status"] = "Completed Sale"
+            done = self.client.post(f"/api/client/buy-orders/{oid}/delete", headers=ch)
+            self.assertEqual(done.status_code, 200)
+            self.assertTrue(done.json()["order"]["deletedByClient"])
+
     def test_domestic_transfer_runs_through_to_completed(self):
         """Sec 4.3 / 4.4 / 4.6: the fields the transfer screen reads.
 

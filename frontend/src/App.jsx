@@ -893,6 +893,20 @@ export default function App() {
               (r) => upsertById(setSellOrders, r.order)
             )
           }
+          onDeleteBuyOrder={(orderId) =>
+            wrapAction(
+              () => api.deleteBuyOrder(orderId),
+              `🗑️ Purchase ${orderId} removed from your list.`,
+              (r) => upsertById(setBuyOrders, r.order)
+            )
+          }
+          onDeleteSellOrder={(sellId) =>
+            wrapAction(
+              () => api.deleteSellOrder(sellId),
+              `🗑️ Sale ${sellId} removed from your list.`,
+              (r) => upsertById(setSellOrders, r.order)
+            )
+          }
           onCreateSellOrder={(payload) =>
             wrapAction(
               () => api.createSellOrder(payload),
@@ -960,6 +974,13 @@ export default function App() {
             wrapAction(
               () => api.cancelDomesticTransfer(dtId),
               `❌ Domestic transfer ${dtId} declined/cancelled & notified to Admin.`,
+              (r) => upsertById(setDomesticTransfers, r.transfer)
+            )
+          }
+          onDeleteDomesticTransfer={(dtId) =>
+            wrapAction(
+              () => api.deleteDomesticTransfer(dtId),
+              `🗑️ Transfer ${dtId} removed from your list.`,
               (r) => upsertById(setDomesticTransfers, r.transfer)
             )
           }
@@ -1098,6 +1119,7 @@ export default function App() {
                   base_sell_rate: Number(draft.baseSellRate),
                   is_live: Boolean(draft.isLive),
                   disclaimer: draft.disclaimer ?? '',
+                  sell_note: draft.sellNote ?? '',
                   buy_slabs: draft.buySlabs.map((s) => ({
                     id: s.id,
                     label: s.label,

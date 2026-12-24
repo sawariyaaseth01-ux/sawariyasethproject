@@ -1699,6 +1699,12 @@ export function AdminPanel({
   // chatThreadOpen is in here because re-opening the same client's thread
   // changes none of the others, and without it the thread would come back
   // scrolled to the top of an old conversation.
+  // Leaving 12. CHATBOT LOGS closes whatever thread was open, so returning
+  // shows the client list rather than someone's conversation left on screen.
+  useEffect(() => {
+    if (activeModule !== 'chatbot-logs') setChatThreadOpen(false);
+  }, [activeModule]);
+
   const chatLogThreadRef = useChatAutoScroll([
     activeDrawerMsgs.length, activeModule, selectedChatClientCode, chatThreadOpen,
   ]);
@@ -2062,22 +2068,52 @@ export function AdminPanel({
                     {platformStatus.currentTimeLabel}
                   </span>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    onClick={onTogglePlatformLive}
-                    title={
-                      platformStatus.isEffectivelyLive
-                        ? 'Stop all trading right now'
-                        : 'Open the system right now, whatever the schedule says'
-                    }
-                    className={`px-4 py-2 rounded-xl font-extrabold text-xs shadow transition ${
-                      platformStatus.isEffectivelyLive
-                        ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                        : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                    }`}
-                  >
-                    {platformStatus.isEffectivelyLive ? '⛔ Go Offline' : '🚀 Go Live'}
-                  </button>
+                {/* Two switches, not one. The single master button could not
+                    say which of the two different things it was about to do,
+                    and the fear was that turning it off would shut the whole
+                    site down. These are separate controls with separate
+                    endpoints, and each one states underneath what it does. */}
+                <div className="flex flex-wrap items-stretch gap-2.5">
+                  <div className="flex flex-col gap-1 max-w-[260px]">
+                    <button
+                      onClick={onToggleAfterHoursOverride}
+                      className={`px-4 py-2 rounded-xl font-extrabold text-xs shadow transition ${
+                        platformStatus.adminAfterHoursOverride
+                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                          : 'bg-navy-900 hover:bg-navy-800 text-gold-300'
+                      }`}
+                    >
+                      {platformStatus.adminAfterHoursOverride
+                        ? '🚀 OPEN NOW IS ON — Tap to Turn Off'
+                        : '🚀 Go Live / Open Everything Now'}
+                    </button>
+                    <span className="text-[10px] leading-snug text-slate-600">
+                      Open trading immediately even on a Sunday or after hours.
+                      {platformStatus.adminAfterHoursOverride
+                        ? ' Turning this off returns the portal to its normal schedule; it does not stop trading.'
+                        : ''}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col gap-1 max-w-[260px]">
+                    <button
+                      onClick={onToggleSystemOffline}
+                      className={`px-4 py-2 rounded-xl font-extrabold text-xs shadow transition ${
+                        platformStatus.systemOffline
+                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                          : 'bg-rose-600 hover:bg-rose-700 text-white'
+                      }`}
+                    >
+                      {platformStatus.systemOffline
+                        ? '🟢 Bring Everything Back Online'
+                        : '⛔ Go Offline / Stop Everything Now'}
+                    </button>
+                    <span className="text-[10px] leading-snug text-slate-600">
+                      {platformStatus.systemOffline
+                        ? 'Status: ⛔ STOPPED — all trading is halted right now.'
+                        : 'Stop all trading immediately during working hours. Status: 🟢 Now Online — Working Hours Active.'}
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -2364,7 +2400,7 @@ export function AdminPanel({
                             }}
                             className="px-3.5 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-gold-300 font-bold"
                           >
-                            {isExpanded ? 'Hide Slabs & Edit ▲' : 'Edit Slabs & Disclaimer ▼'}
+                            {isExpanded ? 'Hide Rates & Slabs ▲' : 'Edit Rates, Slabs & Notices ▼'}
                           </button>
                         </div>
 
@@ -2379,7 +2415,7 @@ export function AdminPanel({
                         <div className="p-4 border-t space-y-4">
                           <div className="flex justify-between items-center">
                             <div className="font-bold text-navy-900">
-                              Configured Slabs, Stock Status &amp; Disclaimer
+                              Buy &amp; Sell Rates, Slabs, Stock Status &amp; Notices
                             </div>
                             {!isEditing ? (
                               <button
@@ -2391,13 +2427,14 @@ export function AdminPanel({
                                     baseSellRate: p.baseSellRate,
                                     isLive: Boolean(p.isLive),
                                     disclaimer: p.disclaimer || '',
+                                    sellNote: p.sellNote || '',
                                     buySlabs: p.buySlabs.map((s) => ({ ...s })),
                                     sellSlabs: p.sellSlabs.map((s) => ({ ...s })),
                                   });
                                 }}
                                 className="px-3 py-1.5 rounded-xl bg-navy-900 text-gold-300 font-bold"
                               >
-                                ✏️ Edit Product, Slabs &amp; Disclaimer
+                                ✏️ Edit Rates, Slabs &amp; Notices
                               </button>
                             ) : (
                               <div className="flex gap-1.5">
@@ -2494,6 +2531,22 @@ export function AdminPanel({
                                   value={editProdDraft.disclaimer || ''}
                                   onChange={(e) => setEditProdDraft((d) => ({ ...d, disclaimer: e.target.value }))}
                                   placeholder="Optional disclaimer or city/delivery notice for clients..."
+                                  className="w-full px-3 py-2 border rounded-lg bg-white"
+                                />
+                              </div>
+                              {/* Seeded from the database and previously with
+                                  no editor at all, so a line such as the USDT
+                                  upline notice could not be reworded or
+                                  cleared without a developer. */}
+                              <div>
+                                <label className="block font-semibold mb-1">
+                                  Sell-Side Note (Shown under the CLIENT SELL RATES slabs — leave empty to show nothing)
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  value={editProdDraft.sellNote || ''}
+                                  onChange={(e) => setEditProdDraft((d) => ({ ...d, sellNote: e.target.value }))}
+                                  placeholder="e.g. TO SELL YOUR PRODUCT TO US ON THE ABOVE RATES, PLEASE CONTACT YOUR UPLINE."
                                   className="w-full px-3 py-2 border rounded-lg bg-white"
                                 />
                               </div>
@@ -3754,7 +3807,18 @@ export function AdminPanel({
                         key: `usdt-delivery-${ord.id}`,
                         label: `Delivery Screenshot (${ord.id})`,
                         sendLabel: '📤 SEND TO CLIENT AND MOVE TO COMPLETED PURCHASE SECTION',
-                        onSend: (file) => onCompleteBuyOrder(ord.id, file),
+                        onSend: async (file) => {
+                          const res = await onCompleteBuyOrder(ord.id, file);
+                          if (res) {
+                            // The AED path already did this; USDT did not,
+                            // so the admin was left on a record that had
+                            // moved out of the section, with no way back
+                            // except scrolling up to Back.
+                            resetSelectedRowViews();
+                            setActiveModule('home');
+                          }
+                          return res;
+                        },
                       })}
                     </div>
                   ) : ord.status === 'Completed Sale' ? (

@@ -311,6 +311,8 @@ def edit_product(product_id: str, body: ProductEditRequest):
             set_product_stock_sides_fallback(product_id, oos, oos)
     if body.disclaimer is not None:
         updates["disclaimer"] = body.disclaimer.strip()
+    if body.sell_note is not None:
+        updates["sell_note"] = body.sell_note.strip()
     try:
         updated = sb.table("products").update(updates).eq("id", product_id).execute()
     except Exception:
@@ -580,8 +582,13 @@ def reply_aed_buy_admin(order_id: str, body: AdminReplyOrderRequest):
         else (body.admin_note.strip() or "Confirmed. Please agree to proceed and receive your 7-field payment token.")
     )
     convo = list(ord_row.get("aed_conversation") or [])
-    charges = body.charges.strip() or ord_row.get("charges") or ""
-    msg_item = {"sender": "Admin", "text": f"{note}{f' [Extra Charge: {charges}]' if charges else ''}"}
+    # Only a charge the admin typed on THIS request belongs in the message.
+    # The stored value is still carried into the column so an ordinary reply
+    # does not wipe it, but reusing it for the text stamped
+    # "[Extra Charge: ...]" onto every later post-token chat message.
+    typed_charges = body.charges.strip()
+    charges = typed_charges or ord_row.get("charges") or ""
+    msg_item = {"sender": "Admin", "text": f"{note}{f' [Extra Charge: {typed_charges}]' if typed_charges else ''}"}
     if body.stage:
         msg_item["stage"] = body.stage
     convo.append(msg_item)
@@ -602,7 +609,7 @@ def reply_aed_buy_admin(order_id: str, body: AdminReplyOrderRequest):
         ref_id=order_id,
         target_view="unsettled" if ord_row.get("payment_receipt_uploaded") else "pending",
         title=f"💬 Admin Reply / Quote ({order_id})",
-        message=f"{note[:110]}{f' [Charge: {charges}]' if charges else ''}",
+        message=f"{note[:110]}{f' [Charge: {typed_charges}]' if typed_charges else ''}",
     )
     return {"order": serialize_buy_order(updated)}
 
@@ -741,9 +748,14 @@ def reply_sell_admin(sell_id: str, body: AdminReplyOrderRequest):
         raise HTTPException(status_code=404, detail="Sell order not found.")
     row = res.data[0]
     note = body.admin_note.strip() or "Confirmed. Please agree to proceed and receive your 7-field payment token."
-    charges = body.charges.strip() or row.get("charges") or ""
+    # Only a charge the admin typed on THIS request belongs in the message.
+    # The stored value is still carried into the column so an ordinary reply
+    # does not wipe it, but reusing it for the text stamped
+    # "[Extra Charge: ...]" onto every later post-token chat message.
+    typed_charges = body.charges.strip()
+    charges = typed_charges or row.get("charges") or ""
     convo = list(row.get("aed_conversation") or [])
-    msg_item = {"sender": "Admin", "text": f"{note}{f' [Extra Charge: {charges}]' if charges else ''}"}
+    msg_item = {"sender": "Admin", "text": f"{note}{f' [Extra Charge: {typed_charges}]' if typed_charges else ''}"}
     if body.stage:
         msg_item["stage"] = body.stage
     convo.append(msg_item)
@@ -769,7 +781,7 @@ def reply_sell_admin(sell_id: str, body: AdminReplyOrderRequest):
         ref_id=sell_id,
         target_view="unsettled" if row.get("payment_receipt_uploaded") else "pending",
         title=f"💬 Admin Reply / Quote ({sell_id})",
-        message=f"{note[:110]}{f' [Charge: {charges}]' if charges else ''}",
+        message=f"{note[:110]}{f' [Charge: {typed_charges}]' if typed_charges else ''}",
     )
     return {"order": serialize_sell_order(updated)}
 

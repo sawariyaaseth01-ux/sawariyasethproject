@@ -970,6 +970,28 @@ def submit_sell_destination_token(sell_id: str, body: SevenFieldToken, client: d
     return {"order": serialize_sell_order(updated)}
 
 
+@router.post("/buy-orders/{order_id}/delete")
+def delete_client_buy_order(order_id: str, client: dict = Depends(get_current_client)):
+    """Take a purchase off the client's own screen.
+
+    Unlike cancelling, this is allowed at any status, including Completed:
+    the client is tidying their list, not changing the deal. The admin's copy
+    is untouched, so a settled record is never lost.
+    """
+    sb = get_supabase()
+    ord_row = _get_client_buy_order(sb, order_id, client["id"])
+    convo = list(ord_row.get("aed_conversation") or [])
+    convo.append({
+        "sender": "Client",
+        "event": "client_deleted",
+        "text": "Client removed this order from their portal view.",
+    })
+    updated = sb.table("buy_orders").update({
+        "aed_conversation": convo,
+    }).eq("id", order_id).execute().data[0]
+    return {"order": serialize_buy_order(updated)}
+
+
 @router.post("/sell-orders/{sell_id}/cancel")
 def cancel_client_sell_order(sell_id: str, client: dict = Depends(get_current_client)):
     sb = get_supabase()
@@ -1128,6 +1150,23 @@ def reply_domestic_transfer_client(dt_id: str, body: TextMessageRequest, client:
     return {"transfer": serialize_domestic_transfer(updated)}
 
 
+@router.post("/sell-orders/{sell_id}/delete")
+def delete_client_sell_order(sell_id: str, client: dict = Depends(get_current_client)):
+    """Take a sale off the client's own screen. See the purchase version."""
+    sb = get_supabase()
+    row = _get_client_sell_order(sb, sell_id, client["id"])
+    convo = list(row.get("aed_conversation") or [])
+    convo.append({
+        "sender": "Client",
+        "event": "client_deleted",
+        "text": "Client removed this sell order from their portal view.",
+    })
+    updated = sb.table("sell_orders").update({
+        "aed_conversation": convo,
+    }).eq("id", sell_id).execute().data[0]
+    return {"order": serialize_sell_order(updated)}
+
+
 @router.post("/domestic-transfers/{dt_id}/cancel")
 def cancel_client_domestic_transfer(dt_id: str, client: dict = Depends(get_current_client)):
     sb = get_supabase()
@@ -1156,6 +1195,21 @@ def cancel_client_domestic_transfer(dt_id: str, client: dict = Depends(get_curre
         target_view="domestic-transfers",
         title=f"❌ Client Declined Transfer ({dt_id})",
         message=f"{client['username']} declined/cancelled {row['from_city']} -> {row['to_city']} ({dt_id}).",
+    )
+    return {"transfer": serialize_domestic_transfer(updated)}
+
+
+@router.post("/domestic-transfers/{dt_id}/delete")
+def delete_client_domestic_transfer(dt_id: str, client: dict = Depends(get_current_client)):
+    """Take a transfer off the client's own screen, at any status."""
+    sb = get_supabase()
+    row = _get_client_dt(sb, dt_id, client["id"])
+    updated = append_dt_chat(
+        sb,
+        row,
+        "Client",
+        "Client removed this transfer from their portal view.",
+        event="client_deleted",
     )
     return {"transfer": serialize_domestic_transfer(updated)}
 

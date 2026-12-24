@@ -31,9 +31,9 @@ export function ClientPortal({
   flyers,
   faqs = [],
   starredProductIds,
-  buyOrders,
-  sellOrders,
-  domesticTransfers,
+  buyOrders: allBuyOrders,
+  sellOrders: allSellOrders,
+  domesticTransfers: allDomesticTransfers,
   chatMessages,
   rateHistory = [],
   notifications = [],
@@ -50,17 +50,20 @@ export function ClientPortal({
   onAgreeAedBuy,
   onSubmitAedBuyDestToken,
   onCancelBuyOrder,
+  onDeleteBuyOrder,
   onCreateSellOrder,
   onReplySellOrder,
   onAgreeSellOrder,
   onConfirmSellBankDetails,
   onCancelSellOrder,
+  onDeleteSellOrder,
   onUploadSellReceipt,
   onSubmitSellDestToken,
   onCreateDomesticTransfer,
   onAgreeDomesticTransfer,
   onReplyDomesticTransfer,
   onCancelDomesticTransfer,
+  onDeleteDomesticTransfer,
   onUploadDomesticReceipt,
   onSubmitDomesticDestToken,
   onUpdateProfile,
@@ -105,6 +108,14 @@ export function ClientPortal({
   const [openHistoryId, setOpenHistoryId] = useState('');
   const [selectedProductId, setSelectedProductId] = useState('usdt');
   const [openSlabActionByProduct, setOpenSlabActionByProduct] = useState({});
+  // A record the client deleted is gone from every list on their side. The
+  // admin keeps the row, so nothing is lost; this is the client tidying their
+  // own screen. Filtered once here rather than in each list below, so a list
+  // added later cannot forget to do it.
+  const buyOrders = (allBuyOrders || []).filter((o) => !o.deletedByClient);
+  const sellOrders = (allSellOrders || []).filter((o) => !o.deletedByClient);
+  const domesticTransfers = (allDomesticTransfers || []).filter((d) => !d.deletedByClient);
+
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [pinUnlockInput, setPinUnlockInput] = useState('');
@@ -567,6 +578,12 @@ export function ClientPortal({
     if (ids.length > 0) onMarkNotificationsRead?.(ids);
   }, [chatOpen, notifications, onMarkNotificationsRead]);
 
+  // Leaving Transaction History closes whatever log was open, so coming back
+  // shows the plain list instead of someone's expanded record.
+  useEffect(() => {
+    if (activeView !== 'history') setOpenHistoryId('');
+  }, [activeView]);
+
   // Help-chat drawer: show the newest message, and again each time the
   // drawer is opened. Declared here, above the lock screen's early
   // return, because a hook below it is skipped while the app is locked
@@ -779,7 +796,7 @@ export function ClientPortal({
           txSubTab === 'sale' ? 'gold-gradient text-navy-950 shadow' : 'text-slate-700 hover:bg-slate-100'
         }`}
       >
-        💰 Sale / BUY Orders ({saleCount})
+        🛒 Client Purchase ({saleCount})
       </button>
       <button
         onClick={() => setTxSubTab('purchase')}
@@ -787,7 +804,7 @@ export function ClientPortal({
           txSubTab === 'purchase' ? 'gold-gradient text-navy-950 shadow' : 'text-slate-700 hover:bg-slate-100'
         }`}
       >
-        🛒 Purchase / SELL Orders ({purchaseCount})
+        💰 Client Sale ({purchaseCount})
       </button>
       <button
         onClick={() => setTxSubTab('all')}
@@ -1501,7 +1518,7 @@ export function ClientPortal({
                   are collected on this screen any more. */}
               <div className="p-3 rounded-2xl bg-navy-900/80 border border-sky-400/45 space-y-2">
                 <div className="font-extrabold text-sky-200 text-[11px] uppercase tracking-wider border-b border-sky-400/20 pb-1.5">
-                  Client wants to receive payment by account details or UPI
+                  Client wants to receive payment in bank account or by UPI.
                 </div>
                 <div className="p-2.5 rounded-xl bg-sky-400/10 border border-sky-400/40 text-sky-100 text-[11px] font-semibold leading-relaxed">
                   If you want payment in your Indian bank account, you will be paid ₹0.50 less than the
@@ -3021,9 +3038,12 @@ export function ClientPortal({
                           <strong className="text-navy-900">{ord.productName}</strong> ({Number(ord.quantity).toLocaleString('en-IN')}) —{' '}
                           <strong>{formatINR(ord.totalAmount)}</strong>
                         </div>
-                        <span className="px-2.5 py-0.5 rounded-full bg-rose-200 text-rose-900 font-bold">
-                          ❌ Declined / Cancelled
-                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="px-2.5 py-0.5 rounded-full bg-rose-200 text-rose-900 font-bold">
+                            ❌ Declined / Cancelled
+                          </span>
+                          <DeleteOrderButton onDelete={() => onDeleteBuyOrder?.(ord.id)} />
+                        </div>
                       </div>
                     ))}
                     {cancelledSells.map((s) => (
@@ -3033,9 +3053,12 @@ export function ClientPortal({
                           <strong className="text-navy-900">{s.type}</strong> ({Number(s.amountForeign).toLocaleString('en-IN')}) —{' '}
                           <strong>{formatINR(s.totalInr)}</strong>
                         </div>
-                        <span className="px-2.5 py-0.5 rounded-full bg-rose-200 text-rose-900 font-bold">
-                          ❌ Declined / Cancelled
-                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="px-2.5 py-0.5 rounded-full bg-rose-200 text-rose-900 font-bold">
+                            ❌ Declined / Cancelled
+                          </span>
+                          <DeleteOrderButton onDelete={() => onDeleteSellOrder?.(s.id)} />
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -4031,6 +4054,10 @@ export function ClientPortal({
                                 🔔 {dtUnreadIds.length}
                               </span>
                             )}
+                            {/* Allowed whatever the status, Completed
+                                included: this takes the row off the client's
+                                list, it does not undo the transfer. */}
+                            <DeleteOrderButton onDelete={() => onDeleteDomesticTransfer?.(dt.id)} />
                           </div>
                         </div>
 

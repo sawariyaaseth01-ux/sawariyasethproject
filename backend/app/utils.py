@@ -511,10 +511,25 @@ def _was_cancelled_by_client(o: dict) -> bool:
     return False
 
 
+def _was_deleted_by_client(o: dict) -> bool:
+    """True when the client removed this record from their own screen.
+
+    Marked the same way as a cancellation, in the thread rather than in a
+    column, so it needs no migration. Unlike a cancellation it may happen at
+    any status, including Completed, and it hides the record from the client
+    only: the admin keeps the full row.
+    """
+    for entry in (o.get("aed_conversation") or o.get("conversation") or []):
+        if isinstance(entry, dict) and entry.get("event") == "client_deleted":
+            return True
+    return False
+
+
 def serialize_buy_order(o: dict) -> dict:
     return {
         "id": o["id"],
         "cancelledByClient": _was_cancelled_by_client(o),
+        "deletedByClient": _was_deleted_by_client(o),
         "clientId": o["client_id"],
         "clientName": o["client_name"],
         "productId": o["product_id"],
@@ -559,6 +574,7 @@ def serialize_sell_order(s: dict) -> dict:
     return {
         "id": s["id"],
         "cancelledByClient": _was_cancelled_by_client(s),
+        "deletedByClient": _was_deleted_by_client(s),
         "clientId": s["client_id"],
         "clientName": s["client_name"],
         "productId": s["product_id"],
@@ -732,6 +748,7 @@ def serialize_domestic_transfer(d: dict) -> dict:
         "unreadCount": unread_count,
         "clientAgreed": bool(d.get("client_agreed", False)),
         "cancelledByClient": _was_cancelled_by_client({**d, "conversation": convo}),
+        "deletedByClient": _was_deleted_by_client({**d, "conversation": convo}),
         "originToken": d.get("origin_token"),
         "paymentReceiptUploaded": bool(d.get("payment_receipt_uploaded", False)),
         "paymentReceiptFileName": d.get("payment_receipt_file_name") or "",

@@ -214,6 +214,9 @@ export const api = {
     request(`/api/client/buy-orders/${orderId}/destination-token`, { method: 'POST', body: JSON.stringify(token) }),
   cancelBuyOrder: (orderId) => request(`/api/client/buy-orders/${orderId}/cancel`, { method: 'POST' }),
   cancelSellOrder: (sellId) => request(`/api/client/sell-orders/${sellId}/cancel`, { method: 'POST' }),
+  // Removes the record from the client's own screen only; the admin keeps it.
+  deleteBuyOrder: (orderId) => request(`/api/client/buy-orders/${orderId}/delete`, { method: 'POST' }),
+  deleteSellOrder: (sellId) => request(`/api/client/sell-orders/${sellId}/delete`, { method: 'POST' }),
   markClientNotificationsRead: (target = null) =>
     request('/api/client/notifications/mark-read', {
       method: 'POST',
@@ -240,6 +243,7 @@ export const api = {
   replyDomesticTransfer: (dtId, text, stage = '') =>
     request(`/api/client/domestic-transfers/${dtId}/reply`, { method: 'POST', body: JSON.stringify({ text, stage }) }),
   cancelDomesticTransfer: (dtId) => request(`/api/client/domestic-transfers/${dtId}/cancel`, { method: 'POST' }),
+  deleteDomesticTransfer: (dtId) => request(`/api/client/domestic-transfers/${dtId}/delete`, { method: 'POST' }),
   uploadDomesticReceipt: (dtId, file) => {
     const fd = new FormData();
     fd.append('file', file);
