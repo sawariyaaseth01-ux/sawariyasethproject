@@ -504,3 +504,21 @@ INSERT INTO public.product_slabs (id, product_id, side, label, min_qty, max_qty,
     ('as3', 'aed', 'sell', 'SLAB 3', 10000, 25000, '10,000 – 25,000', -0.05, 3),
     ('as4', 'aed', 'sell', 'SLAB 4', 1, 9999, '9,999 AND LESS', -0.15, 4)
 ON CONFLICT (id) DO NOTHING;
+
+-- ---------------------------------------------------------------------------
+-- Point 23/24: when each transaction moved, not just that it did.
+--
+-- created_at has always been here; these record the three later moments the
+-- admin needs for reconciliation. Nullable on purpose: rows that predate the
+-- migration simply have no stamp for a step that happened before it existed,
+-- which is honest, where a default would invent a time.
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.buy_orders          ADD COLUMN IF NOT EXISTS moved_at TIMESTAMPTZ;
+ALTER TABLE public.buy_orders          ADD COLUMN IF NOT EXISTS token_uploaded_at TIMESTAMPTZ;
+ALTER TABLE public.buy_orders          ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
+ALTER TABLE public.sell_orders         ADD COLUMN IF NOT EXISTS moved_at TIMESTAMPTZ;
+ALTER TABLE public.sell_orders         ADD COLUMN IF NOT EXISTS token_uploaded_at TIMESTAMPTZ;
+ALTER TABLE public.sell_orders         ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
+ALTER TABLE public.domestic_transfers  ADD COLUMN IF NOT EXISTS moved_at TIMESTAMPTZ;
+ALTER TABLE public.domestic_transfers  ADD COLUMN IF NOT EXISTS token_uploaded_at TIMESTAMPTZ;
+ALTER TABLE public.domestic_transfers  ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;

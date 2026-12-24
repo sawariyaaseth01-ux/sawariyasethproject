@@ -2963,5 +2963,140 @@ class TestSSTWBackend(unittest.TestCase):
             self.assertEqual(completed_notice_count(), 1)
 
 
+    def test_each_stage_of_a_transaction_records_when_it_happened(self):
+        """Points 23 and 24: the four moments, in IST, on both panels.
+
+        createdAt is a frozen phrase -- an order placed last week still
+        reads "Today" -- so the dates come from the real timestamp columns
+        instead, formatted fresh on every read.
+        """
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from app.utils import ttl_invalidate
+        import app.utils as utils_mod
+        ttl_invalidate()
+        # The fake store accepts any column, so the probe finds them present.
+        utils_mod._TX_STAMP_COLUMNS_OK = True
+
+        self.store["platform_settings"] = [
+            {
+                "id": 1,
+                "working_hours_start": "00:00",
+                "working_hours_end": "23:59",
+                "working_days": [0, 1, 2, 3, 4, 5, 6],
+                "admin_after_hours_override": True,
+                "supported_indian_cities": ["Delhi"],
+            }
+        ]
+        self.store["products"] = [
+            {
+                "id": "aed", "name": "AED (DHIRAM)", "short_name": "AED (DHIRAM)",
+                "is_live": True, "buy_enabled": True, "sell_enabled": True,
+                "buy_suspended": False, "sell_suspended": False,
+                "selling_out_of_stock": False, "purchasing_out_of_stock": False,
+                "base_buy_rate": 27.10, "base_sell_rate": 26.70, "sort_order": 1,
+                "buy_robot_mode": False, "sell_robot_mode": False, "direct_sell_open": False,
+            }
+        ]
+        self.store["product_slabs"] = [
+            {"id": "abs1", "product_id": "aed", "side": "buy", "label": "SLAB 1",
+             "min_qty": 1000, "max_qty": 50000, "range_text": "1,000 - 50,000",
+             "offset_value": 0.0, "sort_order": 1},
+        ]
+        self.store["clients"][0]["first_login_completed"] = True
+
+        def fake_upload(file, prefix):
+            return (file.filename or "proof.png", f"https://example.test/{prefix}/proof.png")
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.upload_file_to_storage", side_effect=fake_upload),
+            patch("app.routers.client.upload_file_to_storage", side_effect=fake_upload),
+            patch("app.utils.now_ist", return_value=datetime(2026, 12, 22, 14, 30, tzinfo=ZoneInfo("Asia/Kolkata"))),
+        ):
+            cli = self.client.post("/api/auth/client/pin-login", json={"pin": "2580"}).json()
+            ch = {"Authorization": f"Bearer {cli['access_token']}"}
+            adm_tok = self.client.post(
+                "/api/auth/admin/login",
+                json={"username": "admin", "password": "Admin@123"},
+            ).json()["access_token"]
+            ah = {"Authorization": f"Bearer {adm_tok}"}
+
+            oid = self.client.post(
+                "/api/client/buy-orders", headers=ch,
+                json={"product_id": "aed", "slab_id": "abs1", "quantity": 5000},
+            ).json()["order"]["id"]
+
+            def order_now():
+                return [
+                    o for o in self.client.get("/api/client/bootstrap", headers=ch).json()["buyOrders"]
+                    if o["id"] == oid
+                ][0]
+
+            # Nothing has happened past the request itself.
+            fresh = order_now()
+            self.assertEqual(fresh["movedAt"], "")
+            self.assertEqual(fresh["tokenUploadedAt"], "")
+            self.assertEqual(fresh["completedAt"], "")
+
+            # The receipt is both the token going up and the move to Unsettled.
+            self.client.post(
+                f"/api/client/buy-orders/{oid}/receipt", headers=ch,
+                files={"file": ("receipt.png", b"img", "image/png")},
+            )
+            moved = order_now()
+            self.assertEqual(moved["tokenUploadedAt"], "22 Dec 2026, 02:30 PM")
+            self.assertEqual(moved["movedAt"], "22 Dec 2026, 02:30 PM")
+            self.assertEqual(moved["completedAt"], "")
+
+            self.client.post(f"/api/admin/buy-orders/{oid}/confirm-payment", headers=ah)
+            self.client.post(
+                f"/api/admin/buy-orders/{oid}/complete", headers=ah,
+                files={"file": ("proof.png", b"img", "image/png")},
+            )
+            done = order_now()
+            self.assertEqual(done["completedAt"], "22 Dec 2026, 02:30 PM")
+
+            # The admin's own list carries the same stamps -- point 24 was
+            # that the admin panel showed no date or time at all. Read from
+            # /orders rather than /bootstrap, which would need the whole
+            # fixture (groups, tokens, flyers) to answer the same question.
+            admin_copy = [
+                o for o in self.client.get("/api/admin/orders", headers=ah).json()["buyOrders"]
+                if o["id"] == oid
+            ][0]
+            self.assertEqual(admin_copy["completedAt"], "22 Dec 2026, 02:30 PM")
+            self.assertEqual(admin_copy["tokenUploadedAt"], "22 Dec 2026, 02:30 PM")
+
+    def test_orders_still_work_before_the_timestamp_migration_is_run(self):
+        """The code may be deployed before the columns exist.
+
+        tx_stamp returns nothing while they are missing, so every update
+        goes through unchanged and the UI simply shows no times yet.
+        """
+        import app.utils as utils_mod
+        from app.utils import tx_stamp, tx_stamp_fields
+
+        utils_mod._TX_STAMP_COLUMNS_OK = False
+        try:
+            self.assertEqual(tx_stamp(self.fake_sb, completed_at=True), {})
+            self.assertEqual(
+                tx_stamp(self.fake_sb, moved_at=True, token_uploaded_at=True), {}
+            )
+        finally:
+            utils_mod._TX_STAMP_COLUMNS_OK = None
+
+        # A row with no stamps serializes to empty strings, never to junk.
+        self.assertEqual(
+            tx_stamp_fields({}),
+            {"createdAtFull": "", "movedAt": "", "tokenUploadedAt": "", "completedAt": ""},
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

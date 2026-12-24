@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useChatAutoScroll } from '../utils/useChatAutoScroll';
+import { TxTimestamps } from './TxTimestamps';
 import {
   copyTextToClipboard,
   decodeQrFromFile,
@@ -116,6 +117,23 @@ export function ClientPortal({
   const buyOrders = (allBuyOrders || []).filter((o) => !o.deletedByClient);
   const sellOrders = (allSellOrders || []).filter((o) => !o.deletedByClient);
   const domesticTransfers = (allDomesticTransfers || []).filter((d) => !d.deletedByClient);
+
+  // Point 6: the Trash Box. Everything the client took off their own
+  // screen, kept where they can still look at it until Sunday night
+  // clears the week. There is no way back from here on purpose -- the
+  // client asked for a record, not an undo.
+  const deletedRecords = [
+    ...(allBuyOrders || [])
+      .filter((o) => o.deletedByClient)
+      .map((o) => ({ item: o, kind: 'Purchase', amount: o.totalAmount, detail: `${o.productName} (${Number(o.quantity || 0).toLocaleString('en-IN')})` })),
+    ...(allSellOrders || [])
+      .filter((o) => o.deletedByClient)
+      .map((o) => ({ item: o, kind: 'Sale', amount: o.totalInr, detail: o.type || '' })),
+    ...(allDomesticTransfers || [])
+      .filter((d) => d.deletedByClient)
+      .map((d) => ({ item: d, kind: 'Domestic Transfer', amount: d.amountInr, detail: `${d.fromCity} → ${d.toCity}` })),
+  ];
+  const deletedCount = deletedRecords.length;
 
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
@@ -1692,6 +1710,7 @@ export function ClientPortal({
             {renderUnreadBadge(unreadIds)}
           </div>
         </div>
+        <TxTimestamps item={item} />
         {isTxOpen && (
           <>
         <div className="text-slate-700 font-medium">{qtyDisplay}</div>
@@ -2372,6 +2391,15 @@ export function ClientPortal({
                   </button>
                   <button
                     onClick={() => {
+                      setActiveView('trash');
+                      setProfileDropdownOpen(false);
+                    }}
+                    className="w-full text-left px-4 py-2 hover:bg-slate-100"
+                  >
+                    🗑️ Trash Box ({deletedCount})
+                  </button>
+                  <button
+                    onClick={() => {
                       setActiveView('change-pin');
                       setProfileDropdownOpen(false);
                     }}
@@ -2769,6 +2797,22 @@ export function ClientPortal({
                 >
                   <span>📚 Transaction History</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('trash')}
+                  className={`text-left px-3 py-2 rounded-xl text-xs font-semibold transition shrink-0 flex items-center justify-between gap-2 ${
+                    activeView === 'trash' ? 'gold-gradient text-navy-950 font-bold' : 'text-slate-200 hover:bg-navy-800'
+                  }`}
+                >
+                  <span>🗑️ Trash Box</span>
+                  <span
+                    className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
+                      activeView === 'trash' ? 'bg-navy-950 text-gold-300' : 'bg-slate-500/25 text-slate-200'
+                    }`}
+                  >
+                    {deletedCount}
+                  </span>
+                </button>
               </div>
             </div>
 
@@ -3027,6 +3071,7 @@ export function ClientPortal({
                                 {renderUnreadBadge(unreadIds)}
                               </div>
                             </div>
+                            <TxTimestamps item={ord} />
                             {isTxOpen && (
                               <>
                             {(() => {
@@ -3154,6 +3199,53 @@ export function ClientPortal({
                           </span>
                           <DeleteOrderButton onDelete={() => onDeleteSellOrder?.(s.id)} />
                         </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeView === 'trash' && (
+              <div className="bg-white rounded-2xl border border-slate-300 p-4 shadow-sm space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-lg font-bold text-navy-900">🗑️ Trash Box ({deletedCount})</h2>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 leading-relaxed">
+                  Everything you have removed from your lists. It is kept here so you can still look
+                  it up, and it cannot be put back. Like the rest of your portal, this clears every
+                  Sunday at 11:55 PM. The admin keeps their own copy of every record.
+                </div>
+                {deletedCount === 0 ? (
+                  <div className="p-6 text-center text-xs text-slate-500">
+                    Nothing deleted. Anything you remove from Pending, Completed or Domestic
+                    Transfers will be listed here.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {deletedRecords.map(({ item, kind, amount, detail }) => (
+                      <div
+                        key={`${kind}-${item.id}`}
+                        className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
+                            <span className="font-mono font-bold px-2 py-0.5 rounded bg-slate-700 text-white shrink-0">
+                              {item.id}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-white border border-slate-300 font-bold text-slate-700 shrink-0">
+                              {kind}
+                            </span>
+                            {detail && <strong className="text-navy-900 truncate">{detail}</strong>}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="font-bold text-slate-700">{formatINR(amount)}</span>
+                            <span className="px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-700 font-bold">
+                              {item.status}
+                            </span>
+                          </div>
+                        </div>
+                        <TxTimestamps item={item} />
                       </div>
                     ))}
                   </div>
@@ -3429,6 +3521,7 @@ export function ClientPortal({
                                 {renderUnreadBadge(unreadIds)}
                               </div>
                             </div>
+                            <TxTimestamps item={ord} />
                             {isTxOpen && (
                               <>
                             {(() => {
@@ -3663,6 +3756,7 @@ export function ClientPortal({
                               {renderUnreadBadge(unreadIds)}
                             </div>
                           </div>
+                          <TxTimestamps item={ord} />
                           {isTxOpen && (
                             <>
                           <div>
@@ -4170,6 +4264,7 @@ export function ClientPortal({
                             <DeleteOrderButton onDelete={() => onDeleteDomesticTransfer?.(dt.id)} />
                           </div>
                         </div>
+                        <TxTimestamps item={dt} />
 
                         {isDtOpen && (
                           <>

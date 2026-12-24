@@ -21,6 +21,7 @@ import { NOTIFICATION_SOUNDS, playNotificationSound } from '../utils/notificatio
 import { ModalShell } from './Modals';
 import { OrderChatBox } from './OrderChatBox';
 import { RateHistoryTable } from './RateHistoryTable';
+import { TxTimestamps } from './TxTimestamps';
 
 export function AdminPanel({
   platformStatus,
@@ -589,6 +590,8 @@ export function AdminPanel({
     { id: 'working-hours', icon: '🕒', label: '15. WORKING HOURS & GO LIVE', badge: 0 },
     { id: 'rate-history', icon: '📈', label: '16. RATE HISTORY', badge: 0 },
     { id: 'notification-sound', icon: '🔊', label: '17. NOTIFICATION SOUND', badge: 0 },
+    { id: 'completed-transactions', icon: '🧾', label: '19. COMPLETED TRANSACTIONS', badge: 0 },
+    { id: 'trash-box', icon: '🗑️', label: '20. DELETED / TRASH BOX', badge: 0 },
   ];
 
   const isAdminControlActive = adminControlModules.some((m) => m.id === activeModule);
@@ -712,6 +715,11 @@ export function AdminPanel({
                   {item.status}
                 </span>
               </div>
+
+              {/* Point 24: the admin panel printed no date or time anywhere,
+                  so a completed row said nothing about when it completed.
+                  Every list in every module renders through here. */}
+              <TxTimestamps item={item} className="basis-full" />
 
               <div className="flex items-center gap-2 shrink-0 ml-auto">
                 {rowUnread > 0 && (
@@ -1109,6 +1117,9 @@ export function AdminPanel({
 
     return (
       <div className="space-y-2.5 pt-1">
+        {/* The same four moments as on the list row, so the admin does not
+            have to go back out to see when any of this happened. */}
+        <TxTimestamps item={item} className="px-1" />
         {isBuy && (
           <div className="p-2 rounded-xl bg-amber-50 border border-amber-300 text-navy-950 flex flex-wrap justify-between items-center gap-2">
             <span>
@@ -3695,6 +3706,7 @@ export function AdminPanel({
                       <span className="font-bold text-emerald-700 text-sm">{formatINR(ord.totalAmount)}</span>
                       <span className="px-2.5 py-0.5 rounded-full bg-slate-100 font-bold">{ord.status}</span>
                     </div>
+                    <TxTimestamps item={ord} className="basis-full" />
                   </div>
                   <div className="space-y-1.5">
                     <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 space-y-1">
@@ -5970,6 +5982,217 @@ export function AdminPanel({
               </div>
             </div>
           )}
+
+          {/* 20. DELETED / TRASH BOX -- what clients removed from their view */}
+          {activeModule === 'trash-box' && (() => {
+            // A client deleting a record takes it off their own screen and
+            // nothing more: the row is never removed from the database, so
+            // this is simply the admin's view of what they hid. Read-only
+            // by design -- there is no restore, as the client asked.
+            const rows = [
+              ...buyOrders
+                .filter((o) => o.deletedByClient)
+                .map((o) => ({
+                  item: o,
+                  label: o.productId === 'aed' ? 'AED Sale' : 'USDT Sale',
+                  amount: o.totalAmount,
+                  detail: `${o.productName} (${Number(o.quantity || 0).toLocaleString('en-IN')})`,
+                })),
+              ...sellOrders
+                .filter((sv) => sv.deletedByClient)
+                .map((sv) => ({
+                  item: sv,
+                  label: sv.productId === 'aed' ? 'AED Purchase' : 'USDT Purchase',
+                  amount: sv.totalInr,
+                  detail: sv.type || '',
+                })),
+              ...domesticTransfers
+                .filter((d) => d.deletedByClient)
+                .map((d) => ({
+                  item: d,
+                  label: 'Domestic Transfer',
+                  amount: d.amountInr,
+                  detail: `${d.fromCity} \u2192 ${d.toCity}`,
+                })),
+            ];
+            return (
+              <div className="space-y-4">
+                <h2 className="text-xl font-bold text-navy-900 uppercase">
+                  20. DELETED / TRASH BOX ({rows.length})
+                </h2>
+                <div className="bg-white rounded-2xl border border-gold-500/40 p-3.5 shadow-sm text-xs text-slate-600">
+                  Records a client has removed from their own portal. Nothing is deleted from the
+                  database and nothing can be restored from here; the full record is still in its own
+                  section, and this list clears with everything else on Sunday at 11:55 PM.
+                </div>
+                {rows.length === 0 ? (
+                  <div className="p-6 bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
+                    No client has deleted anything.
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-w-4xl">
+                    {rows.map((r, idx) => (
+                      <div
+                        key={`${r.label}-${r.item.id}`}
+                        className="bg-white rounded-xl border border-slate-200 px-4 py-3 shadow-sm text-xs space-y-1.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
+                            <span className="text-xs font-extrabold text-slate-400 w-5 shrink-0">{idx + 1}.</span>
+                            <span className="font-mono font-bold px-2 py-0.5 rounded-lg bg-slate-700 text-white shrink-0">
+                              {r.item.id}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-300 font-bold text-slate-700 shrink-0">
+                              {r.label}
+                            </span>
+                            <span className="font-bold text-navy-900 text-sm truncate">{r.item.clientName}</span>
+                            {r.detail && <span className="text-slate-600 font-semibold shrink-0">{r.detail}</span>}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="px-2 py-0.5 rounded-lg bg-slate-50 text-slate-700 font-bold border border-slate-200">
+                              {formatINR(r.amount)}
+                            </span>
+                            <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-navy-900 font-bold border border-slate-200">
+                              {r.item.status}
+                            </span>
+                          </div>
+                        </div>
+                        <TxTimestamps item={r.item} />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* 19. COMPLETED TRANSACTIONS -- every settled deal in one place */}
+          {activeModule === 'completed-transactions' && (() => {
+            // Each completed record keeps its own section; this gathers
+            // copies so the admin can reconcile without walking five
+            // modules. The label is the module the row actually lives in,
+            // which is the admin's own wording, not the client's.
+            const rows = [
+              ...buyOrders
+                .filter((o) => o.status === 'Completed Sale')
+                .map((o) => ({
+                  item: o,
+                  label: o.productId === 'aed' ? 'AED Sale' : 'USDT Sale',
+                  tone: o.productId === 'aed' ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                               : 'bg-sky-100 text-sky-900 border-sky-300',
+                  module: o.productId === 'aed' ? 'aed-sale' : 'usdt-sale',
+                  open: () => (o.productId === 'aed' ? setSelectedAedSaleId(o.id) : setSelectedUsdtSaleId(o.id)),
+                  amount: o.totalAmount,
+                  detail: `${o.productName} (${Number(o.quantity || 0).toLocaleString('en-IN')})`,
+                })),
+              ...sellOrders
+                .filter((sv) => sv.status === 'Completed Purchase')
+                .map((sv) => ({
+                  item: sv,
+                  label: sv.productId === 'aed' ? 'AED Purchase' : 'USDT Purchase',
+                  tone: sv.productId === 'aed' ? 'bg-rose-100 text-rose-900 border-rose-300'
+                                               : 'bg-violet-100 text-violet-900 border-violet-300',
+                  module: sv.productId === 'aed' ? 'aed-purchase' : 'usdt-purchase',
+                  open: () => (sv.productId === 'aed' ? setSelectedAedPurchaseId(sv.id) : setSelectedUsdtPurchaseId(sv.id)),
+                  amount: sv.totalInr,
+                  detail: sv.type || '',
+                })),
+              ...domesticTransfers
+                .filter((d) => d.status === 'Completed')
+                .map((d) => ({
+                  item: d,
+                  label: 'Domestic Transfer',
+                  tone: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+                  module: 'domestic-transfers',
+                  open: () => setSelectedDtId(d.id),
+                  amount: d.amountInr,
+                  detail: `${d.fromCity} \u2192 ${d.toCity}`,
+                })),
+            ];
+            // Newest settlement first. A row settled before the timestamp
+            // columns existed has no completedAt, so it sorts to the end
+            // rather than jumping to the top on an empty string.
+            const order = (r) => r.item.completedAt || '';
+            rows.sort((a, b) => (order(a) < order(b) ? 1 : order(a) > order(b) ? -1 : 0));
+
+            const totals = rows.reduce((acc, r) => {
+              acc[r.label] = (acc[r.label] || 0) + 1;
+              return acc;
+            }, {});
+
+            return (
+              <div className="space-y-4">
+                <h2 className="text-xl font-bold text-navy-900 uppercase">
+                  19. COMPLETED TRANSACTIONS ({rows.length})
+                </h2>
+                <div className="bg-white rounded-2xl border border-gold-500/40 p-3.5 shadow-sm text-xs space-y-2">
+                  <p className="text-slate-600">
+                    Every settled deal across AED, USDT and Domestic Transfers. Each one also stays in
+                    its own section; nothing is moved here.
+                  </p>
+                  {rows.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {Object.entries(totals).map(([label, n]) => (
+                        <span
+                          key={label}
+                          className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 font-bold text-navy-900"
+                        >
+                          {label}: {n}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {rows.length === 0 ? (
+                  <div className="p-6 bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
+                    No completed transactions yet. Settled deals appear here as soon as they complete.
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-w-4xl">
+                    {rows.map((r, idx) => (
+                      <div
+                        key={`${r.module}-${r.item.id}`}
+                        className="bg-white rounded-xl border border-slate-200 px-4 py-3 shadow-sm text-xs space-y-1.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
+                            <span className="text-xs font-extrabold text-slate-400 w-5 shrink-0">{idx + 1}.</span>
+                            <span className="font-mono font-bold px-2 py-0.5 rounded-lg bg-navy-900 text-gold-300 shrink-0">
+                              {r.item.id}
+                            </span>
+                            <span className={`px-2 py-0.5 rounded-full border font-bold shrink-0 ${r.tone}`}>
+                              {r.label}
+                            </span>
+                            <span className="font-bold text-navy-900 text-sm truncate">{r.item.clientName}</span>
+                            {r.detail && <span className="text-slate-600 font-semibold shrink-0">{r.detail}</span>}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">
+                              {formatINR(r.amount)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                // Open the record where it lives, for the
+                                // times the admin does need the full order.
+                                selectAdminModule(r.module);
+                                r.open();
+                              }}
+                              className="px-3 py-1 rounded-xl bg-white hover:bg-slate-100 text-navy-900 border border-slate-300 font-bold text-[11px]"
+                            >
+                              Open in {r.label} →
+                            </button>
+                          </div>
+                        </div>
+                        <TxTimestamps item={r.item} />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
           </div>
         )}
       </section>

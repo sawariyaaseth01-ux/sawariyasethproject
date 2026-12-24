@@ -125,6 +125,87 @@ def format_ist_short_time(dt: datetime | None = None) -> str:
     return d.strftime("%I:%M %p IST").lstrip("0")
 
 
+# ---------------------------------------------------------------------------
+# Transaction timestamps (points 23 and 24)
+# ---------------------------------------------------------------------------
+#
+# created_at_label stores a frozen phrase like "Today, 2:30 PM IST", so an
+# order placed last week still reads "Today". These read the real timestamptz
+# columns instead and format them fresh, which is why a date appears at all.
+
+_TX_STAMP_COLUMNS_OK: bool | None = None
+_TX_STAMP_LOCK = threading.Lock()
+
+TX_STAMP_FIELDS = ("moved_at", "token_uploaded_at", "completed_at")
+
+
+def tx_stamps_enabled(sb) -> bool:
+    """Whether the live database has the timestamp columns yet.
+
+    Probed once per process rather than assumed, so this code can be
+    deployed before the migration is run: until the columns land every
+    stamp is simply skipped and orders carry on working, exactly as the
+    single-session column does.
+    """
+    global _TX_STAMP_COLUMNS_OK
+    if _TX_STAMP_COLUMNS_OK is None:
+        with _TX_STAMP_LOCK:
+            if _TX_STAMP_COLUMNS_OK is None:
+                try:
+                    sb.table("buy_orders").select("completed_at").limit(1).execute()
+                    _TX_STAMP_COLUMNS_OK = True
+                except Exception:
+                    _TX_STAMP_COLUMNS_OK = False
+    return _TX_STAMP_COLUMNS_OK
+
+
+def tx_stamp(sb, **fields) -> dict:
+    """Timestamp columns to merge into an order update.
+
+    Call it inline: `sb.table(...).update({..., **tx_stamp(sb, completed_at=True)})`.
+    Pass True for "now"; an empty dict comes back when the columns are not
+    there, so the surrounding update is unchanged.
+    """
+    if not tx_stamps_enabled(sb):
+        return {}
+    stamp = now_ist().isoformat()
+    return {k: (stamp if v is True else v) for k, v in fields.items() if v}
+
+
+def format_ist_stamp(value) -> str:
+    """A stored timestamp as the admin reads it: 22 Dec 2026, 02:30 PM.
+
+    Empty string for a row that has no stamp for this step, so the UI can
+    simply leave that line out rather than print a wrong or invented time.
+    """
+    if not value:
+        return ""
+    if isinstance(value, datetime):
+        dt = value
+    else:
+        raw = str(value).strip()
+        if not raw:
+            return ""
+        try:
+            dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            return ""
+    if dt.tzinfo is None:
+        # Postgres hands back UTC for a timestamptz; a naive value is UTC too.
+        dt = dt.replace(tzinfo=ZoneInfo("UTC"))
+    return dt.astimezone(IST_TZ).strftime("%d %b %Y, %I:%M %p")
+
+
+def tx_stamp_fields(row: dict) -> dict:
+    """The four moments of a transaction, formatted, for a serializer."""
+    return {
+        "createdAtFull": format_ist_stamp(row.get("created_at")),
+        "movedAt": format_ist_stamp(row.get("moved_at")),
+        "tokenUploadedAt": format_ist_stamp(row.get("token_uploaded_at")),
+        "completedAt": format_ist_stamp(row.get("completed_at")),
+    }
+
+
 def parse_hhmm(hhmm: str) -> time:
     parts = (hhmm or "11:30").split(":")
     return time(int(parts[0]), int(parts[1]))
@@ -567,6 +648,9 @@ def serialize_buy_order(o: dict) -> dict:
         "deliveryScreenshotFileName": o.get("delivery_screenshot_file_name") or "",
         "deliveryScreenshotPreviewUrl": o.get("delivery_screenshot_url") or "",
         "createdAt": o.get("created_at_label") or "",
+        # The four moments, formatted in IST. createdAt above is a
+        # frozen phrase ("Today, 2:30 PM"); these carry the date.
+        **tx_stamp_fields(o),
     }
 
 
@@ -615,6 +699,9 @@ def serialize_sell_order(s: dict) -> dict:
         "deliveryScreenshotPreviewUrl": s.get("delivery_screenshot_url") or "",
         "status": s["status"],
         "createdAt": s.get("created_at_label") or "",
+        # The four moments, formatted in IST. createdAt above is a
+        # frozen phrase ("Today, 2:30 PM"); these carry the date.
+        **tx_stamp_fields(s),
     }
 
 
@@ -761,6 +848,9 @@ def serialize_domestic_transfer(d: dict) -> dict:
         "adminReceivedTokenPhotoName": d.get("admin_received_token_photo_name") or "",
         "adminReceivedTokenPhotoUrl": d.get("admin_received_token_photo_url") or "",
         "createdAt": d.get("created_at_label") or "",
+        # The four moments, formatted in IST. createdAt above is a
+        # frozen phrase ("Today, 2:30 PM"); these carry the date.
+        **tx_stamp_fields(d),
     }
 
 

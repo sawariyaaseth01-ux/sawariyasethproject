@@ -60,6 +60,7 @@ from app.utils import (
     set_product_stock_sides_fallback,
     set_system_offline_fallback,
     ttl_invalidate,
+    tx_stamp,
     update_dt_with_unread,
 )
 
@@ -556,6 +557,7 @@ async def complete_buy_order(
         "delivery_screenshot_url": url,
         "unread_by_admin": False,
         "status": "Completed Sale",
+        **tx_stamp(sb, completed_at=True),
     }).eq("id", order_id).execute()
     if not res.data:
         raise HTTPException(status_code=404, detail="Order not found.")
@@ -710,6 +712,7 @@ async def upload_buy_received_token_photo(order_id: str, file: UploadFile = File
         "admin_received_token_photo_name": filename,
         "admin_received_token_photo_url": url,
         "unread_by_admin": False,
+        **tx_stamp(sb, token_uploaded_at=True),
     }
     # Uploading a photo no longer settles the order. It used to: if the
     # payment had been confirmed, this endpoint quietly flipped the status to
@@ -950,6 +953,7 @@ async def upload_sell_received_token_photo(sell_id: str, file: UploadFile = File
         "admin_received_token_photo_name": filename,
         "admin_received_token_photo_url": url,
         "unread_by_admin": False,
+        **tx_stamp(sb, token_uploaded_at=True),
     }
     # Same as the buy side: a photo upload records the photo and nothing
     # more. Settling is /complete's job alone.
@@ -1021,6 +1025,7 @@ async def complete_sell_order(sell_id: str, file: UploadFile = File(None)):
         "delivery_screenshot_file_name": filename,
         "delivery_screenshot_url": url,
         "status": "Completed Purchase",
+        **tx_stamp(sb, completed_at=True),
     }).eq("id", sell_id).execute()
     if not res.data:
         raise HTTPException(status_code=404, detail="Sell order not found.")
@@ -1222,6 +1227,7 @@ async def upload_domestic_received_token_photo(dt_id: str, file: UploadFile = Fi
         "admin_received_token_photo_name": filename,
         "admin_received_token_photo_url": url,
         "unread_by_admin": False,
+        **tx_stamp(sb, token_uploaded_at=True),
     }
     # As on the buy and sell sides: uploading the photo records the photo.
     # Settling a transfer is /complete's job, pressed by the admin.
@@ -1291,6 +1297,7 @@ async def complete_domestic_transfer(dt_id: str, file: UploadFile = File(None)):
         "delivery_screenshot_file_name": filename,
         "delivery_screenshot_url": url,
         "status": "Completed",
+        **tx_stamp(sb, completed_at=True),
     }).eq("id", dt_id).execute()
     if not res.data:
         raise HTTPException(status_code=404, detail="Domestic transfer not found.")

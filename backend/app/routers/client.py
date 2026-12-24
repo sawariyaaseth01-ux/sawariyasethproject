@@ -44,6 +44,7 @@ from app.utils import (
     serialize_sell_order,
     set_dt_unread_fallback,
     ttl_invalidate,
+    tx_stamp,
     update_dt_with_unread,
 )
 
@@ -419,9 +420,11 @@ async def upload_buy_order_receipt(
         "payment_receipt_file_name": filename,
         "payment_receipt_url": url,
         "unread_by_admin": True,
+        **tx_stamp(sb, token_uploaded_at=True),
     }
     if ord_row["product_id"] == "aed" and ord_row["status"] == "Pending Sale":
         updates["status"] = "Unsettled Sale"
+        updates.update(tx_stamp(sb, moved_at=True))
     updated = sb.table("buy_orders").update(updates).eq("id", order_id).execute().data[0]
     bump_order_unread(order_id)
     record_activity_notification(
@@ -929,6 +932,9 @@ async def upload_sell_order_receipt(
         "payment_receipt_file_name": filename,
         "payment_receipt_url": url,
         "unread_by_admin": True,
+        # A sell moves into Unsettled on this same upload, so the two
+        # moments are the one event here.
+        **tx_stamp(sb, token_uploaded_at=True, moved_at=True),
     }).eq("id", sell_id).execute().data[0]
     bump_order_unread(sell_id)
     record_activity_notification(
@@ -1231,6 +1237,7 @@ async def upload_domestic_receipt(
             "payment_receipt_file_name": filename,
             "payment_receipt_url": url,
             "unread_by_admin": True,
+            **tx_stamp(sb, token_uploaded_at=True, moved_at=True),
         },
         increment=1,
     )
