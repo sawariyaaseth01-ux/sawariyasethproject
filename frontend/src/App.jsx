@@ -1,5 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { api, clearAuthSession, getStoredToken, setAuthSession, subscribeToChanges } from './api';
+import {
+  API_RECOVERED_EVENT,
+  API_WAITING_EVENT,
+  api,
+  clearAuthSession,
+  getStoredToken,
+  setAuthSession,
+  subscribeToChanges,
+} from './api';
 import { AdminPanel } from './components/AdminPanel';
 import { AuthGate } from './components/AuthGate';
 import { BrandLogo } from './components/BrandLogo';
@@ -221,6 +229,21 @@ export default function App() {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 4200);
   }, []);
+
+  // The service is on Render's free plan, which stops it after fifteen
+  // minutes of quiet and takes about a minute to start again. api.js now
+  // waits that out instead of failing, but a silent minute looks like the app
+  // has frozen, so say what is happening -- once, not on every retry.
+  useEffect(() => {
+    const onWaiting = () => showToast('⏳ Waking the server up, please wait a moment...', 'info');
+    const onRecovered = () => showToast('✅ Connected.', 'success');
+    window.addEventListener(API_WAITING_EVENT, onWaiting);
+    window.addEventListener(API_RECOVERED_EVENT, onRecovered);
+    return () => {
+      window.removeEventListener(API_WAITING_EVENT, onWaiting);
+      window.removeEventListener(API_RECOVERED_EVENT, onRecovered);
+    };
+  }, [showToast]);
 
   useEffect(() => {
     const onResize = () => {

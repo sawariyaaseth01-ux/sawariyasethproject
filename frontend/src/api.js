@@ -1,4 +1,24 @@
+import {
+  friendlyErrorMessage,
+  retryDelayMs,
+  shouldRetry,
+} from './utils/apiRetry';
+
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+
+// Fired when a call has failed in a way worth repeating and another attempt
+// is queued. The app listens so it can say the server is starting up instead
+// of leaving the client watching a spinner for a minute with no explanation.
+export const API_WAITING_EVENT = 'sstt:api-waiting';
+export const API_RECOVERED_EVENT = 'sstt:api-recovered';
+
+const announce = (name) => {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent(name));
+  }
+};
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const TOKEN_KEY = 'sstw_auth_token';
 const ROLE_KEY = 'sstw_auth_role';
@@ -31,21 +51,58 @@ async function request(path, options = {}) {
     headers['Content-Type'] = 'application/json';
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-  });
+  const method = (options.method || 'GET').toUpperCase();
+  let waited = false;
 
-  const contentType = res.headers.get('content-type') || '';
-  const data = contentType.includes('application/json') ? await res.json() : await res.text();
+  // A single attempt used to be the whole story: one blip between Vercel's
+  // router and the service on Render became a hard error, and the router's
+  // own message was shown to the client word for word. Gateway failures are
+  // repeated now, with the waits in apiRetry covering a cold start.
+  for (let attempt = 0; ; attempt += 1) {
+    let res = null;
+    let networkError = null;
+    try {
+      res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+    } catch (err) {
+      // fetch only rejects when nothing was delivered at all, so there is no
+      // request in flight to worry about repeating.
+      networkError = err;
+    }
 
-  if (!res.ok) {
-    const detail = (data && data.detail) || (typeof data === 'string' && data) || `Request failed (${res.status})`;
-    const err = new Error(detail);
+    if (res && res.ok) {
+      if (waited) announce(API_RECOVERED_EVENT);
+      const contentType = res.headers.get('content-type') || '';
+      return contentType.includes('application/json') ? res.json() : res.text();
+    }
+
+    const status = res ? res.status : null;
+    if (shouldRetry({ status, method, attempt })) {
+      if (!waited) {
+        waited = true;
+        announce(API_WAITING_EVENT);
+      }
+      await sleep(retryDelayMs(attempt));
+      continue;
+    }
+
+    if (waited) announce(API_RECOVERED_EVENT);
+
+    if (!res) {
+      const err = new Error(friendlyErrorMessage('', null));
+      err.status = 0;
+      err.isNetworkError = true;
+      err.cause = networkError;
+      throw err;
+    }
+
+    const contentType = res.headers.get('content-type') || '';
+    const data = contentType.includes('application/json') ? await res.json() : await res.text();
+    const detail =
+      (data && data.detail) || (typeof data === 'string' && data) || `Request failed (${res.status})`;
+    const err = new Error(friendlyErrorMessage(detail, res.status));
     err.status = res.status;
     throw err;
   }
-  return data;
 }
 
 /**
