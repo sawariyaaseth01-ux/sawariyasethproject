@@ -99,7 +99,10 @@ input.no-spinner {
   display: block;
   width: 100%;
   will-change: transform;
-  animation: flyerMarqueeEnter 16s linear infinite;
+  /* Duration is set per box by useFlyerMarqueeSpeed, from how far the text
+     actually has to travel, so one notice and three move at the same pace.
+     The 16s is only what a box falls back to before that runs. */
+  animation: flyerMarqueeEnter var(--flyer-marquee-duration, 16s) linear infinite;
 }
 
 .flyer-marquee-track {
@@ -108,7 +111,7 @@ input.no-spinner {
   gap: 2.5rem;
   white-space: nowrap;
   will-change: transform;
-  animation: flyerMarquee 16s linear infinite;
+  animation: flyerMarquee var(--flyer-marquee-duration, 16s) linear infinite;
 }
 
 .flyer-marquee-wrap:hover .flyer-marquee-shift,

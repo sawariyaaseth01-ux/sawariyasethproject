@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useChatAutoScroll } from '../utils/useChatAutoScroll';
+import { useFlyerMarqueeSpeed } from '../utils/useFlyerMarqueeSpeed';
 import { TxTimestamps } from './TxTimestamps';
 import {
   copyTextToClipboard,
@@ -646,6 +647,13 @@ export function ClientPortal({
   // return, because a hook below it is skipped while the app is locked
   // and React then refuses the render that unlocks it.
   const helpChatRef = useChatAutoScroll([(chatMessages || []).length, chatOpen]);
+
+  // Declared here, above the mobileAppLocked return below, because a hook
+  // after an early return is not reached on every render. The refs take no
+  // arguments and watch their own box, so they do not need the flyer lists,
+  // which are worked out further down.
+  const topFlyerRef = useFlyerMarqueeSpeed();
+  const bottomFlyerRef = useFlyerMarqueeSpeed();
 
   // PIN lock screen (Web & Mobile). Shown on every fresh start of the
   // app, and again after an hour idle with it left open.
@@ -2499,6 +2507,7 @@ export function ClientPortal({
               className={`${
                 isMobile ? 'w-full' : 'max-w-xl w-full'
               } flyer-marquee-wrap overflow-hidden bg-navy-950/95 border border-gold-400/70 rounded-xl px-3 py-2 text-xs text-gold-200 shadow-lg golden-blink`}
+              ref={topFlyerRef}
             >
               <div className="flyer-marquee-shift">
                 <div className="flyer-marquee-track">
@@ -4705,7 +4714,10 @@ export function ClientPortal({
 
         {bottomChannelFlyers.length > 0 && (
           <div className="bg-navy-950 border-t border-gold-400/70 px-3 py-2 shrink-0">
-            <div className="flyer-marquee-wrap overflow-hidden text-xs text-gold-200 golden-blink rounded-xl px-3 py-1.5 border border-gold-400/40">
+            <div
+              ref={bottomFlyerRef}
+              className="flyer-marquee-wrap overflow-hidden text-xs text-gold-200 golden-blink rounded-xl px-3 py-1.5 border border-gold-400/40"
+            >
               <div className="flyer-marquee-shift">
                 <div className="flyer-marquee-track">
                   {bottomChannelFlyers.map((f, idx) => (
