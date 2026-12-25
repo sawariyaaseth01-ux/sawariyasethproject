@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useChatAutoScroll } from '../utils/useChatAutoScroll';
 import { useFlyerMarqueeSpeed } from '../utils/useFlyerMarqueeSpeed';
+import { seenNotificationIds, unreadTxCountFor } from '../utils/notificationScope';
 import { TxTimestamps } from './TxTimestamps';
 import {
   copyTextToClipboard,
@@ -625,9 +626,15 @@ export function ClientPortal({
       if (orphans.length > 0) onMarkNotificationsRead?.(orphans);
       return;
     }
-    const ids = notifications.filter((n) => n.unread && n.targetView === activeView).map((n) => n.id);
+    // Pending, Unsettled and Completed each hold two columns, and only the
+    // chosen one is on screen. Clearing the whole view used to put out the
+    // other side's updates as well, so a reply about a sell order was marked
+    // read while the client was looking at their buys -- the bell went down
+    // and nothing anywhere said which order had moved. Only what is visible
+    // counts as seen; the other side keeps its badge until it is opened.
+    const ids = seenNotificationIds(notifications, activeView, txSubTab);
     if (ids.length > 0) onMarkNotificationsRead?.(ids);
-  }, [activeView, notifications, domesticTransfers, onMarkNotificationsRead]);
+  }, [activeView, txSubTab, notifications, domesticTransfers, onMarkNotificationsRead]);
 
   // The help chat is not a view of its own, so it needs its own sync.
   useEffect(() => {
@@ -745,6 +752,34 @@ export function ClientPortal({
     (n) => n.unread && n.targetView === 'domestic-transfers'
   ).length;
 
+  /**
+   * How many unread updates a transaction section holds, optionally for one
+   * side of it.
+   *
+   * The count already on each section button is how many orders are in it,
+   * which is a different question and was the only thing on screen. An admin
+   * could reply on a sell order and, unless the client happened to be on that
+   * very sub-tab, nothing pointed at it: the section button looked the same,
+   * and the sub-tab looked the same. Domestic Transfers had been given this
+   * treatment a while ago and the other three had not.
+   */
+  const unreadTxCount = (view, side = null) => unreadTxCountFor(notifications, view, side);
+
+  const unreadPendingCount = unreadTxCount('pending');
+  const unreadUnsettledCount = unreadTxCount('unsettled');
+  const unreadSettledCount = unreadTxCount('settled');
+
+  // A small rose pill, the same one Domestic Transfers already used, so an
+  // unread update reads the same wherever it appears.
+  const renderUnreadPill = (count, extra = '') =>
+    count > 0 ? (
+      <span
+        className={`px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold animate-pulse ${extra}`}
+      >
+        {count}
+      </span>
+    ) : null;
+
   const activeChannelFlyers = flyers.filter((f) => {
     if (f.isActive === false) return false;
     const ch = f.targetChannel || 'Both';
@@ -853,34 +888,44 @@ export function ClientPortal({
     }));
   };
 
-  const renderTxSubTabs = (saleCount, purchaseCount) => (
-    <div className="flex flex-wrap items-center gap-2 bg-white p-2 rounded-2xl border border-gold-500/40 shadow-sm text-xs">
-      <button
-        onClick={() => setTxSubTab('sale')}
-        className={`px-3.5 py-1.5 rounded-xl font-bold transition ${
-          txSubTab === 'sale' ? 'gold-gradient text-navy-950 shadow' : 'text-slate-700 hover:bg-slate-100'
-        }`}
-      >
-        🛒 Client Purchase ({saleCount})
-      </button>
-      <button
-        onClick={() => setTxSubTab('purchase')}
-        className={`px-3.5 py-1.5 rounded-xl font-bold transition ${
-          txSubTab === 'purchase' ? 'gold-gradient text-navy-950 shadow' : 'text-slate-700 hover:bg-slate-100'
-        }`}
-      >
-        💰 Client Sale ({purchaseCount})
-      </button>
-      <button
-        onClick={() => setTxSubTab('all')}
-        className={`px-3.5 py-1.5 rounded-xl font-bold transition ${
-          txSubTab === 'all' ? 'bg-navy-900 text-gold-300 shadow' : 'text-slate-700 hover:bg-slate-100'
-        }`}
-      >
-        All ({saleCount + purchaseCount})
-      </button>
-    </div>
-  );
+  // `view` is which section these tabs belong to, so each side can show how
+  // many unread updates are waiting on it. Without it the client had to click
+  // through both sides to find out where the admin had replied.
+  const renderTxSubTabs = (saleCount, purchaseCount, view = '') => {
+    const unreadBuy = view ? unreadTxCount(view, 'buy') : 0;
+    const unreadSell = view ? unreadTxCount(view, 'sell') : 0;
+    return (
+      <div className="flex flex-wrap items-center gap-2 bg-white p-2 rounded-2xl border border-gold-500/40 shadow-sm text-xs">
+        <button
+          onClick={() => setTxSubTab('sale')}
+          className={`px-3.5 py-1.5 rounded-xl font-bold transition inline-flex items-center gap-1.5 ${
+            txSubTab === 'sale' ? 'gold-gradient text-navy-950 shadow' : 'text-slate-700 hover:bg-slate-100'
+          }`}
+        >
+          <span>🛒 Client Purchase ({saleCount})</span>
+          {renderUnreadPill(unreadBuy)}
+        </button>
+        <button
+          onClick={() => setTxSubTab('purchase')}
+          className={`px-3.5 py-1.5 rounded-xl font-bold transition inline-flex items-center gap-1.5 ${
+            txSubTab === 'purchase' ? 'gold-gradient text-navy-950 shadow' : 'text-slate-700 hover:bg-slate-100'
+          }`}
+        >
+          <span>💰 Client Sale ({purchaseCount})</span>
+          {renderUnreadPill(unreadSell)}
+        </button>
+        <button
+          onClick={() => setTxSubTab('all')}
+          className={`px-3.5 py-1.5 rounded-xl font-bold transition inline-flex items-center gap-1.5 ${
+            txSubTab === 'all' ? 'bg-navy-900 text-gold-300 shadow' : 'text-slate-700 hover:bg-slate-100'
+          }`}
+        >
+          <span>All ({saleCount + purchaseCount})</span>
+          {renderUnreadPill(unreadBuy + unreadSell)}
+        </button>
+      </div>
+    );
+  };
 
   const renderSingleProductWorkspace = (prod, compactBoard = false) => {
     if (!prod) return null;
@@ -2388,27 +2433,30 @@ export function ClientPortal({
                       setActiveView('pending');
                       setProfileDropdownOpen(false);
                     }}
-                    className="w-full text-left px-4 py-2 hover:bg-slate-100"
+                    className="w-full text-left px-4 py-2 hover:bg-slate-100 flex items-center gap-2"
                   >
-                    ⏳ Pending ({pendingCount})
+                    <span>⏳ Pending ({pendingCount})</span>
+                    {renderUnreadPill(unreadPendingCount)}
                   </button>
                   <button
                     onClick={() => {
                       setActiveView('unsettled');
                       setProfileDropdownOpen(false);
                     }}
-                    className="w-full text-left px-4 py-2 hover:bg-slate-100"
+                    className="w-full text-left px-4 py-2 hover:bg-slate-100 flex items-center gap-2"
                   >
-                    🔄 Unsettled ({unsettledCount})
+                    <span>🔄 Unsettled ({unsettledCount})</span>
+                    {renderUnreadPill(unreadUnsettledCount)}
                   </button>
                   <button
                     onClick={() => {
                       setActiveView('settled');
                       setProfileDropdownOpen(false);
                     }}
-                    className="w-full text-left px-4 py-2 hover:bg-slate-100"
+                    className="w-full text-left px-4 py-2 hover:bg-slate-100 flex items-center gap-2"
                   >
-                    ✅ Completed ({settledCount})
+                    <span>✅ Completed ({settledCount})</span>
+                    {renderUnreadPill(unreadSettledCount)}
                   </button>
                   <button
                     onClick={() => {
@@ -2779,12 +2827,15 @@ export function ClientPortal({
                   }`}
                 >
                   <span>⏳ Pending</span>
-                  <span
-                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
-                      activeView === 'pending' ? 'bg-navy-950 text-gold-300' : 'bg-amber-500/20 text-amber-300'
-                    }`}
-                  >
-                    {pendingCount}
+                  <span className="flex items-center gap-1.5">
+                    {renderUnreadPill(unreadPendingCount)}
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                        activeView === 'pending' ? 'bg-navy-950 text-gold-300' : 'bg-amber-500/20 text-amber-300'
+                      }`}
+                    >
+                      {pendingCount}
+                    </span>
                   </span>
                 </button>
                 <button
@@ -2795,12 +2846,15 @@ export function ClientPortal({
                   }`}
                 >
                   <span>🔄 Unsettled</span>
-                  <span
-                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
-                      activeView === 'unsettled' ? 'bg-navy-950 text-gold-300' : 'bg-indigo-500/20 text-indigo-300'
-                    }`}
-                  >
-                    {unsettledCount}
+                  <span className="flex items-center gap-1.5">
+                    {renderUnreadPill(unreadUnsettledCount)}
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                        activeView === 'unsettled' ? 'bg-navy-950 text-gold-300' : 'bg-indigo-500/20 text-indigo-300'
+                      }`}
+                    >
+                      {unsettledCount}
+                    </span>
                   </span>
                 </button>
                 <button
@@ -2811,12 +2865,15 @@ export function ClientPortal({
                   }`}
                 >
                   <span>✅ Completed</span>
-                  <span
-                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
-                      activeView === 'settled' ? 'bg-navy-950 text-gold-300' : 'bg-emerald-500/20 text-emerald-300'
-                    }`}
-                  >
-                    {settledCount}
+                  <span className="flex items-center gap-1.5">
+                    {renderUnreadPill(unreadSettledCount)}
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                        activeView === 'settled' ? 'bg-navy-950 text-gold-300' : 'bg-emerald-500/20 text-emerald-300'
+                      }`}
+                    >
+                      {settledCount}
+                    </span>
                   </span>
                 </button>
                 <button
@@ -3052,7 +3109,7 @@ export function ClientPortal({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-lg font-bold text-navy-900">⏳ Pending Transactions ({pendingCount})</h2>
                 </div>
-                {renderTxSubTabs(pendingBuys.length, pendingSells.length)}
+                {renderTxSubTabs(pendingBuys.length, pendingSells.length, 'pending')}
                 <div className={`grid ${gridCols} gap-4`}>
                   {showSaleCol && (
                     <div className="bg-white rounded-2xl border border-gold-500/40 p-4 shadow-sm space-y-3">
@@ -3503,7 +3560,7 @@ export function ClientPortal({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-lg font-bold text-navy-900">🔄 Unsettled Transactions ({unsettledCount})</h2>
                 </div>
-                {renderTxSubTabs(unsettledBuys.length, unsettledSells.length)}
+                {renderTxSubTabs(unsettledBuys.length, unsettledSells.length, 'unsettled')}
                 <div className={`grid ${gridCols} gap-4`}>
                   {showSaleCol && (
                     <div className="bg-white rounded-2xl border border-gold-500/40 p-4 shadow-sm space-y-3">
@@ -3729,7 +3786,7 @@ export function ClientPortal({
                   starts fresh. Please download or screenshot any token image or receipt you want to keep
                   before then.
                 </div>
-                {renderTxSubTabs(settledBuys.length, settledSells.length)}
+                {renderTxSubTabs(settledBuys.length, settledSells.length, 'settled')}
                 <div className={`grid ${gridCols} gap-4`}>
                   {showSaleCol && (
                     <div className="bg-white rounded-2xl border border-gold-500/40 p-4 shadow-sm space-y-3">
@@ -4769,33 +4826,48 @@ export function ClientPortal({
             <div className="grid grid-cols-4 gap-1 text-[10px]">
               <button
                 onClick={() => setActiveView('pending')}
-                className={`py-2 px-1 rounded-xl font-semibold text-center truncate transition ${
+                className={`relative py-2 px-1 rounded-xl font-semibold text-center transition ${
                   activeView === 'pending'
                     ? 'gold-gradient text-navy-950 font-bold shadow'
                     : 'bg-navy-800 text-slate-200 border border-slate-700'
                 }`}
               >
-                ⏳ Pending ({pendingCount})
+                <span className="block truncate">⏳ Pending ({pendingCount})</span>
+                {unreadPendingCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-bold leading-[16px] animate-pulse">
+                    {unreadPendingCount}
+                  </span>
+                )}
               </button>
               <button
                 onClick={() => setActiveView('unsettled')}
-                className={`py-2 px-1 rounded-xl font-semibold text-center truncate transition ${
+                className={`relative py-2 px-1 rounded-xl font-semibold text-center transition ${
                   activeView === 'unsettled'
                     ? 'gold-gradient text-navy-950 font-bold shadow'
                     : 'bg-navy-800 text-slate-200 border border-slate-700'
                 }`}
               >
-                🔄 Unsettled ({unsettledCount})
+                <span className="block truncate">🔄 Unsettled ({unsettledCount})</span>
+                {unreadUnsettledCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-bold leading-[16px] animate-pulse">
+                    {unreadUnsettledCount}
+                  </span>
+                )}
               </button>
               <button
                 onClick={() => setActiveView('settled')}
-                className={`py-2 px-1 rounded-xl font-semibold text-center truncate transition ${
+                className={`relative py-2 px-1 rounded-xl font-semibold text-center transition ${
                   activeView === 'settled'
                     ? 'gold-gradient text-navy-950 font-bold shadow'
                     : 'bg-navy-800 text-slate-200 border border-slate-700'
                 }`}
               >
-                ✅ Done ({settledCount})
+                <span className="block truncate">✅ Done ({settledCount})</span>
+                {unreadSettledCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-bold leading-[16px] animate-pulse">
+                    {unreadSettledCount}
+                  </span>
+                )}
               </button>
               <button
                 onClick={() => setActiveView('history')}
