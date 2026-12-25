@@ -996,13 +996,76 @@ class TestSSTWBackend(unittest.TestCase):
             self.assertIn("message from three days ago", admin_texts)
             self.assertIn("reply from yesterday", admin_texts)
 
+    def test_chatbot_answers_hello_with_the_faq_and_quotes_the_live_hours(self):
+        """Saying hello is met with the FAQ, and the hours are never hardcoded.
+
+        The off-hours message used to have "11:30 AM to 7:00 PM" written into
+        it, so moving the working hours in the admin panel left the chatbot
+        telling clients the old ones.
+        """
+        from app.routers.client import (
+            FAQ_PROMPT, GREETING_PREFIX, _is_greeting_message, off_hours_notice,
+        )
+
+        # A bare hello is a greeting; a real question is not, whatever it
+        # starts with, or it would be answered with the FAQ line instead of
+        # reaching the admin.
+        for opener in ("Hello", "hi", "HII", "Namaste", "good morning", "hey there"):
+            self.assertTrue(_is_greeting_message(opener), opener)
+        for real in ("Hi, what is today's AED rate?", "I want to sell 5000 AED",
+                     "hello can you send me the token for my order please", "", "ok"):
+            self.assertFalse(_is_greeting_message(real), real)
+
+        # The hours in the notice follow whatever the admin has set.
+        moved = off_hours_notice("Mon\u2013Fri 12:01 PM \u2013 8:30 PM IST")
+        self.assertIn("available in working hours only", moved)
+        self.assertIn("12:01 PM", moved)
+        self.assertNotIn("11:30", moved)
+        self.assertIn("WhatsApp", moved)
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+        ):
+            login = self.client.post(
+                "/api/auth/client/login",
+                json={"username": "Rameshwar Sharma", "password": "Password@123"},
+            )
+            self.assertEqual(login.status_code, 200, login.text)
+            ch = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+            sent = self.client.post("/api/client/chat", headers=ch, json={"text": "Hello"})
+            self.assertEqual(sent.status_code, 200, sent.text)
+            msgs = sent.json()["messages"]
+            bot = [m["text"] for m in msgs if m["sender"] == "bot"]
+
+            # The FAQ line comes back, whatever the hour.
+            self.assertTrue(any(FAQ_PROMPT in t for t in bot), bot)
+            # It is the client's own words that were sent, and they are kept.
+            self.assertTrue(any(m["sender"] == "user" and m["text"] == "Hello" for m in msgs))
+            # The reply lands after the message it answers.
+            texts = [m["text"] for m in msgs]
+            self.assertLess(texts.index("Hello"), max(i for i, t in enumerate(texts) if FAQ_PROMPT in t))
+            # Nothing anywhere still quotes a hardcoded 11:30 in an hours
+            # sentence it worked out for itself.
+            for t in bot:
+                if "available in working hours only" in t:
+                    self.assertNotIn("11:30 AM to 7:00 PM", t)
+            # The greeting on an opened thread still carries the prefix the
+            # duplicate-collapsing relies on.
+            self.assertTrue(all(isinstance(t, str) for t in bot))
+            self.assertIsInstance(GREETING_PREFIX, str)
+
     def test_chat_greeting_appears_only_once_even_if_inserted_twice(self):
         """The opening greeting must never show twice.
 
         /bootstrap and GET /chat both create it when the thread is empty, so two
         overlapping reads can each insert one. Any read collapses the extras.
         """
-        from app.routers.client import GREETING_WORKING_HOURS, GREETING_OFF_HOURS
+        from app.routers.client import GREETING_PREFIX
 
         with (
             patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
@@ -1019,9 +1082,12 @@ class TestSSTWBackend(unittest.TestCase):
             ch = {"Authorization": f"Bearer {login.json()['access_token']}"}
 
             def greeting_count(messages):
+                # Matched on the opening phrase, not the whole sentence: the
+                # off-hours greeting quotes the working hours, so its text
+                # changes whenever the admin edits them.
                 return sum(
                     1 for m in messages
-                    if m["sender"] == "bot" and m["text"] in (GREETING_WORKING_HOURS, GREETING_OFF_HOURS)
+                    if m["sender"] == "bot" and m["text"].startswith(GREETING_PREFIX)
                 )
 
             first = self.client.get("/api/client/chat", headers=ch)

@@ -1320,16 +1320,62 @@ def list_published_faqs(_client: dict = Depends(get_current_client)):
 
 # ---------------- CHATBOT ----------------
 
-GREETING_WORKING_HOURS = (
-    "Hello, welcome to SSTW Helpline. Please see our FAQ section. If your answer is not there, "
-    "then please come back to us and chat over here."
+# Every greeting opens with this, whatever follows it. The thread is deduped
+# by this prefix rather than by the whole sentence, because the off-hours
+# greeting now quotes the working hours and so changes whenever the admin
+# edits them; matching on the full text would stop recognising yesterday's.
+GREETING_PREFIX = "Hello, welcome to SSTW Helpline."
+
+# What the client is pointed at before a representative picks the thread up.
+FAQ_PROMPT = (
+    "Please visit our FAQ section. If your question/answer is not there, then please come back "
+    "to us and we will help you out."
 )
-GREETING_OFF_HOURS = (
-    "Hello, welcome to SSTW Helpline. Our representative will be available in the next working "
-    "hours (that is, 11:30 AM to 7:00 PM), so we are sorry we can't serve you right now. For any "
-    "urgency regarding any product, you can leave your WhatsApp number, and our admin will contact "
-    "you on your WhatsApp number as soon as your message is seen by the admin."
+
+GREETING_WORKING_HOURS = f"{GREETING_PREFIX} {FAQ_PROMPT}"
+
+
+def off_hours_notice(window: str) -> str:
+    """What goes out when nobody is on the desk.
+
+    The hours used to be written into this sentence as "11:30 AM to 7:00 PM",
+    so changing them in the admin panel left the chatbot quoting the old ones.
+    They are read from the platform settings now, the same source the rest of
+    the portal already used.
+    """
+    return (
+        f"Our representatives will be available in working hours only ({window}). "
+        "In case of an emergency you can leave your WhatsApp number here, and our admin will "
+        "contact you on it as soon as your message is seen."
+    )
+
+
+def greeting_off_hours(window: str) -> str:
+    return f"{GREETING_PREFIX} {off_hours_notice(window)}"
+
+
+_GREETING_WORDS = (
+    "hello", "helo", "hi", "hii", "hiii", "hey", "heya", "hlo",
+    "namaste", "namaskar", "salaam", "salam", "assalamualaikum",
+    "good morning", "good afternoon", "good evening", "gud morning", "gm",
 )
+
+
+def _is_greeting_message(text: str) -> bool:
+    """Whether the client has just said hello and nothing else of substance.
+
+    Only a short opener counts. A real question that happens to begin with
+    "hi" -- "Hi, what is today's AED rate?" -- is for the admin to answer, and
+    must not be met with the FAQ line instead.
+    """
+    cleaned = re.sub(r"[^a-z\s]", " ", (text or "").lower()).strip()
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    if not cleaned or len(cleaned.split()) > 3:
+        return False
+    for word in _GREETING_WORDS:
+        if cleaned == word or cleaned.startswith(word + " ") or cleaned.endswith(" " + word):
+            return True
+    return False
 
 # The wording these replaced. Kept only so that a thread greeted before the
 # change is still recognised as a greeting, and any duplicate in it can still
@@ -1381,10 +1427,13 @@ def _drop_duplicate_greetings(sb, rows: list) -> list:
     both can see an empty thread and both insert. Every reader collapses the
     duplicates, and each picks the same survivor, so concurrent cleanups agree.
     """
-    known = (GREETING_WORKING_HOURS, GREETING_OFF_HOURS, *LEGACY_GREETINGS)
     greetings = [
         r for r in rows
-        if r.get("sender") == "bot" and (r.get("text") or "") in known
+        if r.get("sender") == "bot"
+        and (
+            (r.get("text") or "").startswith(GREETING_PREFIX)
+            or (r.get("text") or "") in LEGACY_GREETINGS
+        )
     ]
     if len(greetings) < 2:
         return rows
@@ -1404,7 +1453,11 @@ def get_client_chat(client: dict = Depends(get_current_client)):
     rows = _fetch_chat_rows(sb, client["id"])
     if not rows:
         status_info = get_platform_status_dict()
-        greeting = GREETING_WORKING_HOURS if status_info["isWorkingHours"] else GREETING_OFF_HOURS
+        greeting = (
+            GREETING_WORKING_HOURS
+            if status_info["isWorkingHours"]
+            else greeting_off_hours(status_info.get("workingHoursWindow") or "")
+        )
         msg = {
             "id": f"MSG-{uuid.uuid4().hex[:8].upper()}",
             "client_id": client["id"],
@@ -1481,26 +1534,31 @@ def post_client_chat(body: ChatPostRequest, client: dict = Depends(get_current_c
         message=body.text.strip()[:120],
     )
 
-    if not status_info["isWorkingHours"]:
-        bot_msg = {
+    def _bot_reply(text: str) -> dict:
+        # created_at is set here rather than left to the database default so
+        # each reply is stored after the message it answers, and in order,
+        # even though they are all written in one insert.
+        return {
             "id": f"MSG-{uuid.uuid4().hex[:8].upper()}",
             "client_id": client["id"],
             "client_name": client["username"],
             "source": body.source,
             "sender": "bot",
-            "text": (
-                "Our representatives are not available currently. Please contact during the working hours. "
-                "If you have any problem, then please leave your WhatsApp number — soon if any representative "
-                "or admin will be available, he will directly contact you on your WhatsApp number."
-            ),
+            "text": text,
             "timestamp_label": now_lbl,
             "unread_by_admin": False,
-            # Set here rather than left to the database default so the reply is
-            # always stored after the message it answers, even though the two
-            # are written in the same insert.
-            "created_at": (stamp + timedelta(seconds=1)).isoformat(),
+            "created_at": (stamp + timedelta(seconds=len(pending))).isoformat(),
         }
-        pending.append(bot_msg)
+
+    # Saying hello is answered with the FAQ, in working hours and out of them
+    # both. Somebody opening with "hi" wants to know where to look, and the
+    # answer is the same whoever is on the desk.
+    if _is_greeting_message(body.text):
+        pending.append(_bot_reply(FAQ_PROMPT))
+
+    # Out of hours, say so, and quote the hours as they are set today.
+    if not status_info["isWorkingHours"]:
+        pending.append(_bot_reply(off_hours_notice(status_info.get("workingHoursWindow") or "")))
 
     run_parallel({
         "insert": lambda: sb.table("chat_messages").insert(pending).execute(),
