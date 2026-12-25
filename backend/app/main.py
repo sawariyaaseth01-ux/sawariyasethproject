@@ -120,8 +120,12 @@ class ChangeAnnouncer:
 
         await self.app(scope, receive, send_wrapper)
         if status_code < 400:
+            # An endpoint that reaches past its own slice says so, because the
+            # path cannot show it. Placing or cancelling a USDT order moves a
+            # token in the admin's pool, for instance, so the narrow "orders"
+            # refresh would leave Saved Tokens a half-minute out of date.
             change_events.bump(
-                topic=topic_for_path(path),
+                topic=state.get("change_topic") or topic_for_path(path),
                 client_id=state.get("change_client_id"),
             )
 

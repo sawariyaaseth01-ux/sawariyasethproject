@@ -3,6 +3,7 @@ import uuid
 from functools import partial
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 
+from app import events as change_events
 from app.auth import get_current_admin, hash_secret
 from app.schemas import (
     AdminClientPasswordRequest,
@@ -587,7 +588,11 @@ async def complete_buy_order(
 
 
 @router.post("/buy-orders/{order_id}/cancel")
-def cancel_buy_order(order_id: str):
+def cancel_buy_order(request: Request, order_id: str):
+    # Reaches past the order itself: a token moves between the admin's Open
+    # pool and Saved Tokens, and the narrow "orders" refresh does not fetch
+    # that list. Widened so the pool is never shown stale.
+    request.state.change_topic = change_events.TOPIC_EVERYTHING
     sb = get_supabase()
     res = sb.table("buy_orders").select("*").eq("id", order_id).limit(1).execute()
     if not res.data:

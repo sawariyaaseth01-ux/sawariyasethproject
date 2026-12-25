@@ -4,6 +4,7 @@ from datetime import timedelta
 from functools import partial
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 
+from app import events as change_events
 from app.auth import get_current_client, hash_secret
 from app.schemas import (
     BuyOrderCreateRequest,
@@ -276,7 +277,15 @@ def get_client_orders(client: dict = Depends(get_current_client)):
 
 
 @router.post("/buy-orders")
-def create_buy_order(body: BuyOrderCreateRequest, client: dict = Depends(get_current_client)):
+def create_buy_order(
+    request: Request,
+    body: BuyOrderCreateRequest,
+    client: dict = Depends(get_current_client),
+):
+    # Reaches past the order itself: a token moves between the admin's Open
+    # pool and Saved Tokens, and the narrow "orders" refresh does not fetch
+    # that list. Widened so the pool is never shown stale.
+    request.state.change_topic = change_events.TOPIC_EVERYTHING
     require_platform_live()
     sb = get_supabase()
 
@@ -652,7 +661,15 @@ def submit_aed_buy_destination_token(order_id: str, body: SevenFieldToken, clien
 
 
 @router.post("/buy-orders/{order_id}/cancel")
-def cancel_client_buy_order(order_id: str, client: dict = Depends(get_current_client)):
+def cancel_client_buy_order(
+    request: Request,
+    order_id: str,
+    client: dict = Depends(get_current_client),
+):
+    # Reaches past the order itself: a token moves between the admin's Open
+    # pool and Saved Tokens, and the narrow "orders" refresh does not fetch
+    # that list. Widened so the pool is never shown stale.
+    request.state.change_topic = change_events.TOPIC_EVERYTHING
     sb = get_supabase()
     ord_row = _get_client_buy_order(sb, order_id, client["id"])
     if ord_row.get("payment_receipt_uploaded") or ord_row["status"] in ("Completed Sale", "Cancelled"):

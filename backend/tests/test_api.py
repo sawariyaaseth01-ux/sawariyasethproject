@@ -3517,6 +3517,188 @@ class TestSSTWBackend(unittest.TestCase):
                 [change_events.TOPIC_EVERYTHING],
             )
 
+    def test_an_endpoint_reaching_past_its_slice_refreshes_everything(self):
+        """A narrow topic is only safe while the endpoint stays in its slice.
+
+        Placing or cancelling a USDT order moves a token between the admin's
+        Open pool and Saved Tokens. The narrow "orders" refresh fetches the
+        orders and the bell, not the token list, so these three say so and are
+        widened -- otherwise the admin's pool sat up to thirty seconds out of
+        date, until the safety-net poll came round.
+        """
+        import re
+
+        order_tables = {
+            "buy_orders", "sell_orders", "domestic_transfers", "activity_notifications",
+        }
+        chat_tables = {"chat_messages", "activity_notifications"}
+        # Helpers that write somewhere the path does not hint at.
+        helper_writes = {"return_token_to_saved_pool": "tokens"}
+
+        def route_bodies(path, prefix):
+            src = Path(path).read_text(encoding="utf-8").splitlines()
+            marks = [
+                (i, m)
+                for i, ln in enumerate(src)
+                if (m := re.match(r'@router\.(get|post|put|patch|delete)\("([^"]*)"\)', ln))
+            ]
+            for n, (i, m) in enumerate(marks):
+                end = marks[n + 1][0] if n + 1 < len(marks) else len(src)
+                yield m.group(1).upper(), f"{prefix}{m.group(2)}", "\n".join(src[i:end])
+
+        from app.main import topic_for_path
+
+        backend = Path(__file__).resolve().parents[1]
+        strays = []
+        widened = []
+        for rel, prefix in (
+            ("app/routers/client.py", "/api/client"),
+            ("app/routers/admin.py", "/api/admin"),
+        ):
+            for method, route, body in route_bodies(backend / rel, prefix):
+                if method == "GET":
+                    continue
+                topic = topic_for_path(route)
+                if topic == "everything":
+                    continue
+                if "request.state.change_topic" in body:
+                    widened.append(f"{method} {route}")
+                    continue
+                touched = set(
+                    re.findall(
+                        r'\.table\(\s*"([a-z_]+)"\s*\)\s*\n?\s*\.\s*(?:insert|update|delete)',
+                        body,
+                    )
+                )
+                for helper, table in helper_writes.items():
+                    if re.search(rf"(?<!def ){helper}\s*\(", body):
+                        touched.add(table)
+                allowed = chat_tables if topic == "chat" else order_tables
+                stray = sorted(touched - allowed)
+                if stray:
+                    strays.append(f"{method} {route} writes {', '.join(stray)}")
+
+        # The three known ones are widened, and nothing else strays. A new
+        # endpoint that reaches outside its slice fails here rather than
+        # quietly leaving part of a screen stale.
+        self.assertEqual(
+            strays,
+            [],
+            "narrow-topic endpoints writing outside their slice: " + "; ".join(strays),
+        )
+        self.assertEqual(
+            sorted(widened),
+            [
+                "POST /api/admin/buy-orders/{order_id}/cancel",
+                "POST /api/client/buy-orders",
+                "POST /api/client/buy-orders/{order_id}/cancel",
+            ],
+        )
+
+    def test_cancelling_an_order_tells_every_screen_to_refresh(self):
+        """End to end, because the widening only counts if it reaches the log."""
+        from app import events as change_events
+
+        # Same product, slab and open-token pool the older order tests use;
+        # the shared setUp does not seed products.
+        self.store["platform_settings"] = [
+            {
+                "id": 1,
+                "working_hours_start": "00:00",
+                "working_hours_end": "23:59",
+                "working_days": [0, 1, 2, 3, 4, 5, 6],
+                "admin_after_hours_override": True,
+                "supported_indian_cities": ["Jaipur", "Delhi"],
+            }
+        ]
+        self.store["products"] = [
+            {
+                "id": "usdt",
+                "name": "USDT",
+                "short_name": "USDT",
+                "is_live": True,
+                "buy_enabled": True,
+                "sell_enabled": True,
+                "buy_suspended": False,
+                "sell_suspended": False,
+                "base_buy_rate": 100.0,
+                "base_sell_rate": 98.8,
+                "buy_robot_mode": True,
+                "sell_robot_mode": False,
+                "direct_sell_open": False,
+                "sell_note": "",
+                "disclaimer": "",
+                "sort_order": 1,
+            }
+        ]
+        self.store["product_slabs"] = [
+            {
+                "id": "s1",
+                "product_id": "usdt",
+                "side": "buy",
+                "label": "SLAB 1",
+                "min_qty": 500,
+                "max_qty": 999999,
+                "range_text": "500+",
+                "offset_value": 0.0,
+                "sort_order": 1,
+            }
+        ]
+        self.store["tokens"] = [
+            {
+                "id": "TOK-901",
+                "product_id": "open",
+                "denomination": "₹10 Note",
+                "serial_number": "11A 123456",
+                "holder_name": "Desk",
+                "mobile": "+91 90000 00000",
+                "city": "Jaipur",
+                "amount": "Open / Match Order",
+                "remarks": "",
+                "status": "Open",
+                "returned_star": False,
+            }
+        ]
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+        ):
+            login = self.client.post(
+                "/api/auth/client/login",
+                json={"username": "Rameshwar Sharma", "password": "Password@123"},
+            )
+            self.assertEqual(login.status_code, 200, login.text)
+            ch = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+            placed = self.client.post(
+                "/api/client/buy-orders",
+                headers=ch,
+                json={"product_id": "usdt", "slab_id": "s1", "quantity": 1000},
+            )
+            self.assertEqual(placed.status_code, 200, placed.text)
+            order_id = placed.json()["order"]["id"]
+
+            # Placing it assigned a token out of the admin's Open pool, so the
+            # push must be the wide one.
+            _now, missed, _complete = change_events.changes_since(0)
+            self.assertIn((change_events.TOPIC_EVERYTHING, None), missed)
+
+            change_events.reset_for_tests()
+            cancelled = self.client.post(
+                f"/api/client/buy-orders/{order_id}/cancel", headers=ch
+            )
+            self.assertEqual(cancelled.status_code, 200, cancelled.text)
+
+            # Cancelling returns the token to Saved Tokens, which the admin's
+            # narrow orders refresh would not have fetched.
+            _now, missed, complete = change_events.changes_since(0)
+            self.assertTrue(complete)
+            self.assertEqual(missed, [(change_events.TOPIC_EVERYTHING, None)])
+
 
 if __name__ == "__main__":
     unittest.main()
