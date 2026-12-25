@@ -19,6 +19,7 @@ class FakeQuery:
         self._filters = []
         self._op = "select"
         self._payload = None
+        self._limit = None
 
     def select(self, *_args, **_kwargs):
         self._op = "select"
@@ -65,7 +66,11 @@ class FakeQuery:
     def order(self, *_args, **_kwargs):
         return self
 
-    def limit(self, *_args, **_kwargs):
+    def limit(self, count=None, *_args, **_kwargs):
+        # The real PostgREST honours this. Leaving it a no-op here let a
+        # change to a query's limit pass the suite while behaving differently
+        # against the database.
+        self._limit = count
         return self
 
     def _matches(self, row):
@@ -89,6 +94,8 @@ class FakeQuery:
         rows = self.store.setdefault(self.table_name, [])
         if self._op == "select":
             data = [r for r in rows if self._matches(r)]
+            if self._limit is not None:
+                data = data[: int(self._limit)]
             return type("Res", (), {"data": data})()
         if self._op == "insert":
             items = self._payload if isinstance(self._payload, list) else [self._payload]
@@ -3515,6 +3522,98 @@ class TestSSTWBackend(unittest.TestCase):
             self.assertEqual(
                 topics_for_viewer(missed, True, "client", "cli-uuid-2"),
                 [change_events.TOPIC_EVERYTHING],
+            )
+
+    def test_a_rate_update_is_filed_under_the_month_it_happened(self):
+        """Rate history is never purged, so it is read month by month.
+
+        The month is worked out from created_at each time it is read rather
+        than stored, so it stays right across a year of updates and does not
+        drift the way a stored "Today" label did on the attendance list.
+        """
+        from app.utils import rate_history_month_fields
+
+        self.assertEqual(
+            rate_history_month_fields("2026-11-03T10:00:00+05:30"),
+            {"monthKey": "2026-11", "monthLabel": "November 2026"},
+        )
+        # Late on 31 December UTC is already January in IST, and the folder
+        # has to agree with the date the admin sees beside the row.
+        self.assertEqual(
+            rate_history_month_fields("2026-12-31T20:00:00Z")["monthKey"], "2027-01"
+        )
+
+    def test_the_rate_history_screen_can_ask_for_more_than_a_bootstrap_carries(self):
+        """A deeper read is a different answer, not the cached shallow one.
+
+        Every bootstrap carries a recent window. Opening an older month asks
+        for the archive, and that must not be served the 200-row answer left
+        in the cache by the last bootstrap.
+        """
+        from app import utils
+
+        # Rate history is the one table that is never purged, so a realistic
+        # store spans months. Two of them here, written newest first the way
+        # the query returns them.
+        self.store["rate_history"] = [
+            {
+                "id": f"RH-{i:04d}",
+                "created_at": f"2026-1{1 if i >= 3 else 2}-0{(i % 9) + 1}T10:00:00+05:30",
+                "recorded_at_label": "1 Dec, 10:00 AM IST",
+                "updated_product_id": "usdt",
+                "usdt_buy": 95.5,
+                "usdt_sell": 94.5,
+                "aed_buy": None,
+                "aed_sell": None,
+                "gbp_buy": None,
+                "gbp_sell": None,
+                "thb_buy": None,
+                "thb_sell": None,
+                "extra_rates": {},
+            }
+            for i in range(6)
+        ]
+        utils.ttl_invalidate("rate_history")
+
+        with patch("app.routers.public.get_supabase", return_value=self.fake_sb):
+            shallow = self.client.get("/api/platform/rate-history")
+            self.assertEqual(shallow.status_code, 200)
+            rows = shallow.json()["rateHistory"]
+            self.assertEqual(len(rows), 6)
+
+            # Every row tells the screen which folder it belongs in, and the
+            # rows really do fall into more than one month.
+            for row in rows:
+                self.assertTrue(row["monthKey"])
+                self.assertTrue(row["monthLabel"])
+            self.assertEqual(
+                {r["monthKey"] for r in rows}, {"2026-11", "2026-12"}
+            )
+            self.assertIn("November 2026", {r["monthLabel"] for r in rows})
+
+            deep = self.client.get("/api/platform/rate-history?limit=5000")
+            self.assertEqual(deep.status_code, 200)
+            self.assertEqual(len(deep.json()["rateHistory"]), 6)
+
+            # The two sizes are cached apart, so neither can be handed the
+            # other's answer.
+            self.assertIsNotNone(utils.ttl_get("rate_history:200"))
+            self.assertIsNotNone(utils.ttl_get("rate_history:5000"))
+
+            # An absurd limit is clamped rather than passed to the database.
+            huge = self.client.get("/api/platform/rate-history?limit=999999")
+            self.assertEqual(huge.status_code, 200)
+            self.assertIsNotNone(
+                utils.ttl_get(f"rate_history:{utils.RATE_HISTORY_MAX_LIMIT}")
+            )
+
+            # A shallow read must not be able to hide rows a deep one wants.
+            utils.ttl_invalidate("rate_history")
+            two = self.client.get("/api/platform/rate-history?limit=2")
+            self.assertEqual(len(two.json()["rateHistory"]), 2)
+            self.assertEqual(
+                len(self.client.get("/api/platform/rate-history?limit=5000").json()["rateHistory"]),
+                6,
             )
 
     def test_an_endpoint_reaching_past_its_slice_refreshes_everything(self):

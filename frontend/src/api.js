@@ -240,7 +240,8 @@ export const api = {
   getPlatformStatus: () => request('/api/platform/status'),
   getProducts: () => request('/api/platform/products'),
   getFlyers: () => request('/api/platform/flyers'),
-  getRateHistory: () => request('/api/platform/rate-history'),
+  getRateHistory: (limit = null) =>
+    request(`/api/platform/rate-history${limit ? `?limit=${encodeURIComponent(limit)}` : ''}`),
 
   // Client
   getClientBootstrap: () => request('/api/client/bootstrap'),

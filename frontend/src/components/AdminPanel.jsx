@@ -519,6 +519,74 @@ export function AdminPanel({
     selectedAedSaleId,
     selectedAedPurchaseId,
   ]);
+
+  // Anything that lands on an order the admin already has open counts as seen.
+  //
+  // Marking an order read used to happen only inside the click that opened it.
+  // So a message or a token image that arrived a moment later, while the admin
+  // was looking straight at it, raised the count on the module button and left
+  // it there: the only way to clear it was to leave the order and come back.
+  // This keeps the open one read for as long as it stays open.
+  const liveMarkedRef = useRef(new Map());
+  useEffect(() => {
+    const targets = [
+      { id: selectedUsdtSaleId, list: buyOrders, mark: onMarkBuyRead, kind: 'buy' },
+      { id: selectedAedSaleId, list: buyOrders, mark: onMarkBuyRead, kind: 'buy' },
+      { id: selectedUsdtPurchaseId, list: sellOrders, mark: onMarkSellRead, kind: 'sell' },
+      { id: selectedAedPurchaseId, list: sellOrders, mark: onMarkSellRead, kind: 'sell' },
+      { id: selectedDtId, list: domesticTransfers, mark: onMarkDomesticRead, kind: 'dt' },
+    ];
+    targets.forEach(({ id, list, mark, kind }) => {
+      if (!id || !mark) return;
+      const row = (list || []).find((x) => x.id === id);
+      const unread = itemUnreadCount(row);
+      const key = `${kind}-${id}`;
+      if (unread <= 0) {
+        // Cleared. Forgetting it here matters: otherwise the next message on
+        // this same order could arrive at a count we have already seen once,
+        // and the guard below would wave it through unread.
+        liveMarkedRef.current.delete(key);
+        return;
+      }
+      // The mark-read round trip and the refresh that follows take a moment,
+      // during which this effect can run again on the same still-unread row.
+      // Remembering the count we asked to clear stops a burst of identical
+      // calls, while still letting the next arrival through.
+      if (liveMarkedRef.current.get(key) === unread) return;
+      liveMarkedRef.current.set(key, unread);
+      mark(id);
+    });
+  }, [
+    selectedUsdtSaleId,
+    selectedAedSaleId,
+    selectedUsdtPurchaseId,
+    selectedAedPurchaseId,
+    selectedDtId,
+    buyOrders,
+    sellOrders,
+    domesticTransfers,
+    onMarkBuyRead,
+    onMarkSellRead,
+    onMarkDomesticRead,
+  ]);
+
+  // The same for the help chat: a reply that arrives while the admin is
+  // sitting in that client's thread is already on their screen.
+  useEffect(() => {
+    if (activeModule !== 'chatbot-logs' || !selectedChatClientCode || !onMarkChatRead) return;
+    const unread = (chatMessages || []).filter(
+      (m) => m.sender === 'user' && m.unreadByAdmin && (!m.clientId || m.clientId === selectedChatClientCode)
+    ).length;
+    const key = `chat-${selectedChatClientCode}`;
+    if (unread <= 0) {
+      liveMarkedRef.current.delete(key);
+      return;
+    }
+    if (liveMarkedRef.current.get(key) === unread) return;
+    liveMarkedRef.current.set(key, unread);
+    onMarkChatRead(selectedChatClientCode);
+  }, [activeModule, selectedChatClientCode, chatMessages, onMarkChatRead]);
+
   const liveClientCount = liveClients.length;
 
   // Section 7.1: Admin notification alert sound selector + auto-play on new unread alerts

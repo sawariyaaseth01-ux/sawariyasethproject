@@ -1073,6 +1073,39 @@ _RATE_HISTORY_LOCK = threading.Lock()
 _RATE_HISTORY_FALLBACK: list[dict] = []
 
 
+def rate_history_month_fields(value) -> dict:
+    """Which month a rate update belongs to, worked out when it is read.
+
+    Rate history is never purged, so after a year of four updates a day the
+    table is a list of well over a thousand rows. The admin asked for it to be
+    filed by month instead: one folder per month, opened when somebody wants
+    that month. The month is derived from created_at every time rather than
+    stored, so it stays right however the row was written.
+    """
+    dt = None
+    if isinstance(value, datetime):
+        dt = value
+    elif value:
+        try:
+            dt = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+        except ValueError:
+            dt = None
+    if dt is None:
+        # A row written before created_at existed, or one held in the
+        # in-memory fallback list. Those are from this run, so this month is
+        # the honest answer rather than dropping them out of every folder.
+        dt = now_ist()
+
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=ZoneInfo("UTC"))
+    dt = dt.astimezone(IST_TZ)
+
+    return {
+        "monthKey": f"{dt.year:04d}-{dt.month:02d}",
+        "monthLabel": dt.strftime("%B %Y"),
+    }
+
+
 def _serialize_rate_history_row(r: dict) -> dict:
     def _pair(b, s):
         if b is None and s is None:
@@ -1091,6 +1124,7 @@ def _serialize_rate_history_row(r: dict) -> dict:
         "gbp": _pair(r.get("gbp_buy"), r.get("gbp_sell")),
         "thb": _pair(r.get("thb_buy"), r.get("thb_sell")),
         "extraRates": r.get("extra_rates") or {},
+        **rate_history_month_fields(r.get("created_at")),
     }
 
 
@@ -1122,6 +1156,10 @@ def record_rate_history(sb, updated_product_id: str = "") -> None:
 
     row = {
         "id": f"RH-{uuid.uuid4().hex[:8].upper()}",
+        # Written here rather than left to the database default so the month
+        # folder is right for a row that only ever reaches the in-memory
+        # fallback list, and so ordering is the same on both paths.
+        "created_at": now_ist().isoformat(),
         "recorded_at_label": format_ist_label(),
         "updated_product_id": updated_product_id,
         "usdt_buy": usdt_b,
@@ -1143,8 +1181,20 @@ def record_rate_history(sb, updated_product_id: str = "") -> None:
     ttl_invalidate("rate_history")
 
 
-def get_rate_history(sb, limit: int = 200) -> list[dict]:
-    cached = ttl_get("rate_history")
+# What every bootstrap carries. Rate history is never deleted, so this is the
+# recent window each panel is handed for free; the whole archive is a click
+# away on the Rate History screen itself and is not sent to anyone who has not
+# asked for it.
+RATE_HISTORY_DEFAULT_LIMIT = 200
+RATE_HISTORY_MAX_LIMIT = 5000
+
+
+def get_rate_history(sb, limit: int = RATE_HISTORY_DEFAULT_LIMIT) -> list[dict]:
+    limit = max(1, min(int(limit or RATE_HISTORY_DEFAULT_LIMIT), RATE_HISTORY_MAX_LIMIT))
+    # Keyed by size: a cached 200-row answer must not be served to somebody
+    # who asked for the full archive.
+    cache_key = f"rate_history:{limit}"
+    cached = ttl_get(cache_key)
     if cached is not None:
         return cached
     try:
@@ -1161,7 +1211,7 @@ def get_rate_history(sb, limit: int = 200) -> list[dict]:
         with _RATE_HISTORY_LOCK:
             rows = list(_RATE_HISTORY_FALLBACK[:limit])
     serialized = [_serialize_rate_history_row(r) for r in rows]
-    ttl_set("rate_history", serialized, 20.0)
+    ttl_set(cache_key, serialized, 20.0)
     return serialized
 
 

@@ -1,7 +1,16 @@
 from fastapi import APIRouter
 
 from app.supabase_client import get_supabase
-from app.utils import get_flyer_placement, get_platform_status_dict, get_rate_history, run_parallel, serialize_product, ttl_get, ttl_set
+from app.utils import (
+    RATE_HISTORY_DEFAULT_LIMIT,
+    get_flyer_placement,
+    get_platform_status_dict,
+    get_rate_history,
+    run_parallel,
+    serialize_product,
+    ttl_get,
+    ttl_set,
+)
 
 router = APIRouter(prefix="/api/platform", tags=["Platform"])
 
@@ -59,6 +68,12 @@ def list_active_flyers():
 
 
 @router.get("/rate-history")
-def platform_rate_history():
+def platform_rate_history(limit: int = RATE_HISTORY_DEFAULT_LIMIT):
+    """The rate history, newest first.
+
+    Every bootstrap already carries the recent window. This takes a limit so
+    the Rate History screen can ask for the whole archive when somebody opens
+    an older month's folder, without that weight riding on every page load.
+    """
     sb = get_supabase()
-    return {"rateHistory": get_rate_history(sb)}
+    return {"rateHistory": get_rate_history(sb, limit=limit)}

@@ -769,6 +769,34 @@ export function ClientPortal({
   const unreadUnsettledCount = unreadTxCount('unsettled');
   const unreadSettledCount = unreadTxCount('settled');
 
+  // How many unread updates belong to each product, so a product's own tab
+  // carries the count the way Domestic Transfers does.
+  //
+  // An admin's reply on an AED sale is filed under Pending or Unsettled, so
+  // on a phone it showed up on the bottom bar and nowhere else. A client
+  // sitting on the AED page, waiting for exactly that reply, had nothing on
+  // that page pointing at it. The notification carries the order id, and the
+  // order knows its product, which is enough to put the count on the tab.
+  //
+  // A plain object, not useMemo: everything from here down runs after the
+  // mobileAppLocked return above, where a hook would not be reached on every
+  // render. The lists are a handful of rows, so there is nothing to memoise.
+  const productIdByOrderId = {};
+  (buyOrders || []).forEach((o) => {
+    if (o?.id) productIdByOrderId[o.id] = o.productId;
+  });
+  (sellOrders || []).forEach((s) => {
+    if (s?.id) productIdByOrderId[s.id] = s.productId;
+  });
+  const unreadByProductId = {};
+  (notifications || []).forEach((n) => {
+    if (!n.unread) return;
+    const pid = productIdByOrderId[n.refId];
+    if (!pid) return;
+    unreadByProductId[pid] = (unreadByProductId[pid] || 0) + 1;
+  });
+  const unreadForProduct = (productId) => unreadByProductId[productId] || 0;
+
   // A small rose pill, the same one Domestic Transfers already used, so an
   // unread update reads the same wherever it appears.
   const renderUnreadPill = (count, extra = '') =>
@@ -2631,6 +2659,7 @@ export function ClientPortal({
                   >
                     {isStarred && <span className="text-gold-400">★</span>}
                     <span>{p.shortName || p.name}</span>
+                    {renderUnreadPill(unreadForProduct(p.id))}
                   </button>
                 );
               })}
@@ -2764,9 +2793,10 @@ export function ClientPortal({
                       <button
                         type="button"
                         onClick={() => navigateTo('product', p.id)}
-                        className="flex-1 text-left pr-3 py-2 text-xs font-bold uppercase truncate"
+                        className="flex-1 text-left pr-3 py-2 text-xs font-bold uppercase flex items-center gap-1.5 min-w-0"
                       >
-                        {p.name}
+                        <span className="truncate">{p.name}</span>
+                        {renderUnreadPill(unreadForProduct(p.id))}
                       </button>
                     </div>
                   );
