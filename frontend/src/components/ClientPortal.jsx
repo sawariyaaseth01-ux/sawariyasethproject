@@ -3057,7 +3057,7 @@ export function ClientPortal({
                   {showSaleCol && (
                     <div className="bg-white rounded-2xl border border-gold-500/40 p-4 shadow-sm space-y-3">
                       <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                        <h3 className="text-sm font-extrabold text-navy-900">💰 SALE COLUMN (My BUY Orders)</h3>
+                        <h3 className="text-sm font-extrabold text-navy-900">💰 MY BUY ORDERS</h3>
                         <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold">
                           {pendingBuys.length}
                         </span>
@@ -3180,7 +3180,7 @@ export function ClientPortal({
                   {showPurchaseCol && (
                     <div className="bg-white rounded-2xl border border-navy-800/30 p-4 shadow-sm space-y-3">
                       <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                        <h3 className="text-sm font-extrabold text-navy-900">🛒 PURCHASE COLUMN (My SELL Orders)</h3>
+                        <h3 className="text-sm font-extrabold text-navy-900">🛒 MY SELL ORDERS</h3>
                         <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-900 text-[11px] font-bold">
                           {pendingSells.length}
                         </span>
@@ -3508,7 +3508,7 @@ export function ClientPortal({
                   {showSaleCol && (
                     <div className="bg-white rounded-2xl border border-gold-500/40 p-4 shadow-sm space-y-3">
                       <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                        <h3 className="text-sm font-extrabold text-navy-900">💰 SALE COLUMN (My BUY Orders)</h3>
+                        <h3 className="text-sm font-extrabold text-navy-900">💰 MY BUY ORDERS</h3>
                         <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-900 text-[11px] font-bold">
                           {unsettledBuys.length}
                         </span>
@@ -3700,7 +3700,7 @@ export function ClientPortal({
                   {showPurchaseCol && (
                     <div className="bg-white rounded-2xl border border-navy-800/30 p-4 shadow-sm space-y-3">
                       <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                        <h3 className="text-sm font-extrabold text-navy-900">🛒 PURCHASE COLUMN (My SELL Orders)</h3>
+                        <h3 className="text-sm font-extrabold text-navy-900">🛒 MY SELL ORDERS</h3>
                         <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-900 text-[11px] font-bold">
                           {unsettledSells.length}
                         </span>
@@ -3734,7 +3734,7 @@ export function ClientPortal({
                   {showSaleCol && (
                     <div className="bg-white rounded-2xl border border-gold-500/40 p-4 shadow-sm space-y-3">
                       <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                        <h3 className="text-sm font-extrabold text-navy-900">💰 SALE COLUMN (My Completed Purchases)</h3>
+                        <h3 className="text-sm font-extrabold text-navy-900">💰 MY COMPLETED PURCHASES</h3>
                         <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[11px] font-bold">
                           {settledBuys.length}
                         </span>
@@ -3879,7 +3879,7 @@ export function ClientPortal({
                   {showPurchaseCol && (
                     <div className="bg-white rounded-2xl border border-navy-800/30 p-4 shadow-sm space-y-3">
                       <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                        <h3 className="text-sm font-extrabold text-navy-900">🛒 PURCHASE COLUMN (My SELL Orders)</h3>
+                        <h3 className="text-sm font-extrabold text-navy-900">🛒 MY SELL ORDERS</h3>
                         <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[11px] font-bold">
                           {settledSells.length}
                         </span>
