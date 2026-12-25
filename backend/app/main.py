@@ -46,12 +46,41 @@ app = FastAPI(
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
 
+# Which slice of the data a write path touches, so a browser can re-fetch that
+# much instead of its whole bootstrap. Order of the checks matters: the
+# order-level conversations live on the order row itself, so a path such as
+# /api/admin/domestic-transfers/DT-1/chat is an orders change, not a helpline
+# chat one, and the two helpline paths are therefore matched first.
+HELPLINE_CHAT_PATHS = ("/api/client/chat",)
+HELPLINE_CHAT_PREFIXES = ("/api/admin/chats/",)
+ORDER_PATH_MARKERS = ("/buy-orders", "/sell-orders", "/domestic-transfers")
+
+
+def topic_for_path(path: str) -> str:
+    """The narrowest topic that covers a write to ``path``.
+
+    Anything unrecognised is ``everything``, which is what every write used to
+    cost, so an endpoint added later is never left stale -- only as wasteful
+    as the old code was for all of them.
+    """
+    if path in HELPLINE_CHAT_PATHS or path.startswith(HELPLINE_CHAT_PREFIXES):
+        return "chat"
+    if any(marker in path for marker in ORDER_PATH_MARKERS):
+        return "orders"
+    return change_events.TOPIC_EVERYTHING
+
+
 class ChangeAnnouncer:
-    """Bump the change counter after any successful write to the API.
+    """Record a change after any successful write to the API.
 
     Doing this in one place means a newly added endpoint is covered
-    automatically and cannot forget to notify. The counter carries no detail
-    about what changed: browsers watching the event stream simply re-fetch.
+    automatically and cannot forget to notify.
+
+    The topic is worked out from the path. Whose data changed cannot be, so an
+    endpoint that knows says it, by setting ``request.state.change_client_id``
+    on the way through; the dictionary behind that lives in the ASGI scope,
+    which is why it is seeded below before the request is handled. Saying
+    nothing means everyone's, which is the old behaviour.
 
     This is written as plain ASGI middleware rather than with
     ``@app.middleware("http")`` on purpose. That decorator wraps every request
@@ -79,6 +108,9 @@ class ChangeAnnouncer:
             return
 
         status_code = 500
+        # Starlette's request.state reads this same dictionary, so anything the
+        # endpoint sets on it is readable here once the request is done.
+        state = scope.setdefault("state", {})
 
         async def send_wrapper(message):
             nonlocal status_code
@@ -88,7 +120,10 @@ class ChangeAnnouncer:
 
         await self.app(scope, receive, send_wrapper)
         if status_code < 400:
-            change_events.bump()
+            change_events.bump(
+                topic=topic_for_path(path),
+                client_id=state.get("change_client_id"),
+            )
 
 
 app.add_middleware(ChangeAnnouncer)

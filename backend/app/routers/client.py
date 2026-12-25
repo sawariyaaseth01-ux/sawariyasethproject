@@ -2,7 +2,7 @@ import re
 import uuid
 from datetime import timedelta
 from functools import partial
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 
 from app.auth import get_current_client, hash_secret
 from app.schemas import (
@@ -216,6 +216,23 @@ def mark_client_notifications_read(body: dict | None = None, client: dict = Depe
         notif_ids=notif_ids,
     )
     return {"notifications": get_activity_notifications(sb, target_role="client", client_id=client["id"])}
+
+
+@router.get("/notifications")
+def list_client_notifications(client: dict = Depends(get_current_client)):
+    """The bell on its own.
+
+    A narrow refresh -- chat, or orders -- still has to keep the bell honest,
+    because the same write that added a message also added a notification row.
+    Fetching that one list beside the slice costs a second query; re-fetching
+    the whole bootstrap for it used to cost a dozen.
+    """
+    sb = get_supabase()
+    return {
+        "notifications": get_activity_notifications(
+            sb, target_role="client", client_id=client["id"]
+        )
+    }
 
 
 @router.get("/orders")
@@ -1497,7 +1514,15 @@ def get_client_chat(client: dict = Depends(get_current_client)):
 
 
 @router.post("/chat")
-def post_client_chat(body: ChatPostRequest, client: dict = Depends(get_current_client)):
+def post_client_chat(
+    request: Request,
+    body: ChatPostRequest,
+    client: dict = Depends(get_current_client),
+):
+    # Only this client and the admin are looking at this thread. Saying so
+    # keeps the other clients' phones asleep instead of having every one of
+    # them re-fetch its whole bootstrap over a message it cannot see.
+    request.state.change_client_id = client["id"]
     sb = get_supabase()
     status_info = get_platform_status_dict()
     now_lbl = format_ist_short_time()

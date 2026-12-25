@@ -114,9 +114,15 @@ export function subscribeToChanges({ onChange }) {
             try {
               const payload = JSON.parse(dataLine.slice(5).trim());
               if (typeof payload.v === 'number') {
-                // The first frame only reports where the counter stands; the
-                // app has just loaded its data, so there is nothing to do.
-                if (lastVersion !== null && payload.v !== lastVersion) onChange();
+                // The first frame only reports where the log stands; the app
+                // has just loaded its data, so there is nothing to do.
+                if (lastVersion !== null && payload.v !== lastVersion) {
+                  // The server names what moved. An older server, or a frame
+                  // that somehow carries no topics, means we cannot tell, so
+                  // fall back to refreshing everything.
+                  const topics = Array.isArray(payload.topics) ? payload.topics : ['everything'];
+                  onChange(topics);
+                }
                 lastVersion = payload.v;
               }
             } catch {
@@ -181,6 +187,7 @@ export const api = {
 
   // Client
   getClientBootstrap: () => request('/api/client/bootstrap'),
+  getClientNotifications: () => request('/api/client/notifications'),
   clientHeartbeat: (source = 'Web Portal') =>
     request('/api/client/heartbeat', { method: 'POST', body: JSON.stringify({ source }) }),
   getStarred: () => request('/api/client/starred'),
@@ -365,6 +372,7 @@ export const api = {
   adminDeleteFlyer: (id) => request(`/api/admin/flyers/${id}`, { method: 'DELETE' }),
 
   adminListChats: () => request('/api/admin/chats'),
+  getAdminNotifications: () => request('/api/admin/notifications'),
   adminReplyChat: (clientCode, text) =>
     request(`/api/admin/chats/${clientCode}/reply`, { method: 'POST', body: JSON.stringify({ text }) }),
   adminMarkChatRead: (clientCode) => request(`/api/admin/chats/${clientCode}/mark-read`, { method: 'POST' }),

@@ -1,7 +1,7 @@
 import re
 import uuid
 from functools import partial
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 
 from app.auth import get_current_admin, hash_secret
 from app.schemas import (
@@ -112,6 +112,13 @@ def admin_bootstrap():
         "rateHistory": data["rateHistory"],
         "notifications": data["notifications"],
     }
+
+
+@router.get("/notifications")
+def list_admin_notifications():
+    """The bell on its own; see the client-side twin for why this exists."""
+    sb = get_supabase()
+    return {"notifications": get_activity_notifications(sb, target_role="admin")}
 
 
 @router.post("/notifications/mark-read")
@@ -1853,12 +1860,15 @@ def admin_list_chats():
 
 
 @router.post("/chats/{client_code}/reply")
-def admin_reply_chat(client_code: str, body: TextMessageRequest):
+def admin_reply_chat(request: Request, client_code: str, body: TextMessageRequest):
     sb = get_supabase()
     c_res = sb.table("clients").select("*").eq("code", client_code).limit(1).execute()
     if not c_res.data:
         raise HTTPException(status_code=404, detail="Client not found.")
     client = c_res.data[0]
+    # Addressed to one client, so only their phone and the admin's own screen
+    # need to hear about it.
+    request.state.change_client_id = client["id"]
     msg = {
         "id": f"MSG-{uuid.uuid4().hex[:8].upper()}",
         "client_id": client["id"],
@@ -1896,11 +1906,14 @@ def admin_reply_chat(client_code: str, body: TextMessageRequest):
 
 
 @router.post("/chats/{client_code}/mark-read")
-def admin_mark_chat_read(client_code: str):
+def admin_mark_chat_read(request: Request, client_code: str):
     sb = get_supabase()
     c_res = sb.table("clients").select("id").eq("code", client_code).limit(1).execute()
     if not c_res.data:
         raise HTTPException(status_code=404, detail="Client not found.")
+    # Clearing the admin's own unread marks changes nothing the client can
+    # see, but it is scoped all the same so no other client is woken by it.
+    request.state.change_client_id = c_res.data[0]["id"]
     sb.table("chat_messages").update({"unread_by_admin": False}).eq("client_id", c_res.data[0]["id"]).execute()
     return {"ok": True}
 

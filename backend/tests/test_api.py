@@ -3292,6 +3292,231 @@ class TestSSTWBackend(unittest.TestCase):
             {"createdAtFull": "", "movedAt": "", "tokenUploadedAt": "", "completedAt": ""},
         )
 
+    # ------------------------------------------------------------------
+    # Scoped change pushes
+    # ------------------------------------------------------------------
+
+    def test_a_change_says_what_moved_and_whose_it_is(self):
+        """The change log must carry a topic and an owner, not just a number.
+
+        One global counter meant any write woke every open tab, and each
+        answered by re-fetching its whole bootstrap. With twelve clients and
+        the admin online that was about a hundred and fifty database queries
+        for a single chat message, nearly all of them for rows nobody had
+        touched -- which is why the portal was quick when quiet and slow when
+        busy.
+        """
+        from app import events as change_events
+
+        change_events.reset_for_tests()
+
+        # Nothing recorded yet: nothing to report, and the answer is complete.
+        self.assertEqual(change_events.changes_since(0), (0, [], True))
+
+        change_events.bump(topic="chat", client_id="cli-uuid-1")
+        change_events.bump(topic="orders", client_id="cli-uuid-2")
+        change_events.bump()  # an ordinary write that named nothing
+
+        now, missed, complete = change_events.changes_since(0)
+        self.assertEqual(now, 3)
+        self.assertTrue(complete)
+        self.assertEqual(
+            missed,
+            [
+                ("chat", "cli-uuid-1"),
+                ("orders", "cli-uuid-2"),
+                (change_events.TOPIC_EVERYTHING, None),
+            ],
+        )
+
+        # A browser already up to date is told nothing.
+        self.assertEqual(change_events.changes_since(3), (3, [], True))
+        # One that saw the first two is told only about the third.
+        self.assertEqual(
+            change_events.changes_since(2),
+            (3, [(change_events.TOPIC_EVERYTHING, None)], True),
+        )
+
+        # A topic no browser can fetch is widened rather than sent as-is, so a
+        # mistake costs a full refresh instead of a screen that never updates.
+        change_events.bump(topic="something-new-and-unknown", client_id="cli-uuid-1")
+        _, missed, _ = change_events.changes_since(3)
+        self.assertEqual(missed, [(change_events.TOPIC_EVERYTHING, "cli-uuid-1")])
+
+    def test_a_browser_left_far_behind_is_told_to_refetch_everything(self):
+        """Past the end of the log the honest answer is "I do not know"."""
+        from app import events as change_events
+
+        change_events.reset_for_tests()
+        for _ in range(change_events.HISTORY_LIMIT + 50):
+            change_events.bump(topic="chat", client_id="cli-uuid-1")
+
+        # Version 1 has fallen off the back of the log.
+        now, _missed, complete = change_events.changes_since(1)
+        self.assertEqual(now, change_events.HISTORY_LIMIT + 50)
+        self.assertFalse(complete)
+
+        # Recent history is still answered exactly.
+        _, missed, complete = change_events.changes_since(now - 2)
+        self.assertTrue(complete)
+        self.assertEqual(len(missed), 2)
+
+    def test_one_clients_chat_does_not_wake_the_others(self):
+        """The saving itself: who each change is sent to."""
+        from app import events as change_events
+        from app.routers.events import topics_for_viewer
+
+        theirs = [("chat", "cli-uuid-1")]
+
+        # The client it belongs to fetches chat, and chat only.
+        self.assertEqual(
+            topics_for_viewer(theirs, True, "client", "cli-uuid-1"), ["chat"]
+        )
+        # Another client is not told at all -- no event, no fetch, no query.
+        self.assertEqual(topics_for_viewer(theirs, True, "client", "cli-uuid-2"), [])
+        # The admin panel shows every client, so the admin is always told.
+        self.assertEqual(topics_for_viewer(theirs, True, "admin", None), ["chat"])
+
+        # A change that is genuinely everyone's -- a rate, a flyer, the
+        # working hours -- reaches every client.
+        everyones = [(change_events.TOPIC_EVERYTHING, None)]
+        self.assertEqual(
+            topics_for_viewer(everyones, True, "client", "cli-uuid-2"),
+            [change_events.TOPIC_EVERYTHING],
+        )
+
+        # Several narrow topics at once come back together, de-duplicated.
+        self.assertEqual(
+            topics_for_viewer(
+                [("chat", "cli-uuid-1"), ("orders", "cli-uuid-1"), ("chat", None)],
+                True,
+                "client",
+                "cli-uuid-1",
+            ),
+            ["chat", "orders"],
+        )
+
+        # A full refresh already covers the narrow ones, so it replaces them
+        # rather than being sent alongside and fetching the same rows twice.
+        self.assertEqual(
+            topics_for_viewer(
+                [("chat", "cli-uuid-1"), (change_events.TOPIC_EVERYTHING, None)],
+                True,
+                "client",
+                "cli-uuid-1",
+            ),
+            [change_events.TOPIC_EVERYTHING],
+        )
+
+        # When the log could not say what was missed, everybody re-fetches.
+        self.assertEqual(
+            topics_for_viewer([], False, "client", "cli-uuid-2"),
+            [change_events.TOPIC_EVERYTHING],
+        )
+
+    def test_an_order_conversation_is_an_order_change_not_a_chat_one(self):
+        """The topic is read off the path, and two of them look alike.
+
+        The helpline chat is its own table. The per-order conversations live
+        on the order row, so a path ending in /chat under a transfer is an
+        orders change; sending it as "chat" would refresh the helpline thread
+        and leave the transfer itself stale on the screen.
+        """
+        from app.events import TOPIC_EVERYTHING
+        from app.main import topic_for_path
+
+        self.assertEqual(topic_for_path("/api/client/chat"), "chat")
+        self.assertEqual(topic_for_path("/api/admin/chats/CL-101/reply"), "chat")
+        self.assertEqual(topic_for_path("/api/admin/chats/CL-101/mark-read"), "chat")
+
+        for order_path in (
+            "/api/client/buy-orders",
+            "/api/client/buy-orders/ORD-1/receipt",
+            "/api/client/sell-orders/SELL-1/cancel",
+            "/api/admin/domestic-transfers/DT-1/chat",
+            "/api/admin/buy-orders/ORD-1/confirm-payment",
+        ):
+            self.assertEqual(topic_for_path(order_path), "orders", order_path)
+
+        # Everything else keeps the old cost: a full refresh for everyone.
+        for other in (
+            "/api/admin/clients/CL-101/toggle-lock",
+            "/api/admin/products/aed/rates",
+            "/api/admin/flyers",
+            "/api/auth/client/login",
+        ):
+            self.assertEqual(topic_for_path(other), TOPIC_EVERYTHING, other)
+
+    def test_posting_a_chat_records_a_chat_change_for_that_client_only(self):
+        """End to end: the request goes through, the log says chat and whose."""
+        from app import events as change_events
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+        ):
+            login = self.client.post(
+                "/api/auth/client/login",
+                json={"username": "Rameshwar Sharma", "password": "Password@123"},
+            )
+            self.assertEqual(login.status_code, 200, login.text)
+            ch = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+            change_events.reset_for_tests()
+            sent = self.client.post(
+                "/api/client/chat", headers=ch, json={"text": "Need the AED rate"}
+            )
+            self.assertEqual(sent.status_code, 200, sent.text)
+
+            _now, missed, complete = change_events.changes_since(0)
+            self.assertTrue(complete)
+            self.assertEqual(missed, [("chat", "cli-uuid-1")])
+
+            # The bell can be fetched on its own, which is what lets a chat
+            # refresh stay at two queries instead of a dozen.
+            bell = self.client.get("/api/client/notifications", headers=ch)
+            self.assertEqual(bell.status_code, 200, bell.text)
+            self.assertIsInstance(bell.json()["notifications"], list)
+
+    def test_an_ordinary_write_still_refreshes_everyone(self):
+        """Narrowing is opt-in, so an endpoint that says nothing is unchanged.
+
+        This is the safety property: a new endpoint added later cannot leave a
+        screen stale by forgetting to declare itself. The worst it can do is
+        be as wasteful as every endpoint used to be.
+        """
+        from app import events as change_events
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+        ):
+            login = self.client.post(
+                "/api/auth/admin/login",
+                json={"username": "admin", "password": "Admin@123"},
+            )
+            self.assertEqual(login.status_code, 200, login.text)
+            ah = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+            change_events.reset_for_tests()
+            res = self.client.post("/api/admin/attendance/mark-read", headers=ah)
+            self.assertEqual(res.status_code, 200, res.text)
+
+            _now, missed, _complete = change_events.changes_since(0)
+            self.assertEqual(missed, [(change_events.TOPIC_EVERYTHING, None)])
+            # And every client is woken by it, as before.
+            from app.routers.events import topics_for_viewer
+            self.assertEqual(
+                topics_for_viewer(missed, True, "client", "cli-uuid-2"),
+                [change_events.TOPIC_EVERYTHING],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

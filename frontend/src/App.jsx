@@ -41,6 +41,61 @@ const isClientLockRequired = () => {
 const clientLockReason = () =>
   isClientInactivityExpired() ? '1 Hr Inactivity' : 'App Reopened';
 
+// The slices the server can name in a live update, and the call that fetches
+// each one. Anything else it says -- "everything", or a topic a newer server
+// knows and this build does not -- means a full bootstrap.
+const SLICE_FETCHERS = {
+  chat: {
+    client: () => api.getClientChat(),
+    admin: () => api.adminListChats(),
+  },
+  orders: {
+    client: () => api.getClientOrders(),
+    admin: () => api.adminListOrders(),
+  },
+};
+
+/**
+ * Fetch only the slices that changed, as one bootstrap-shaped payload.
+ *
+ * This is the whole point of the change log on the server. A chat message
+ * used to make every open tab re-fetch its entire bootstrap -- about a dozen
+ * database queries each -- so with twelve clients and the admin online, one
+ * message cost roughly a hundred and fifty queries, and the portal slowed
+ * down precisely when it was busiest. Now the tabs that care fetch chat, and
+ * the rest are not woken at all.
+ *
+ * Notifications come with every slice because the write that added a message
+ * or moved an order also added the row behind the bell, and the bell is
+ * rebuilt from the server's list rather than guessed at.
+ *
+ * Returns null when the topics are not all ones we can fetch, which tells the
+ * caller to do the full bootstrap instead.
+ */
+async function fetchSlices(activeRole, topics) {
+  if (activeRole !== 'client' && activeRole !== 'admin') return null;
+  const wanted = [...new Set(topics)];
+  if (wanted.length === 0) return null;
+  if (!wanted.every((t) => SLICE_FETCHERS[t])) return null;
+
+  const jobs = wanted.map((t) => SLICE_FETCHERS[t][activeRole]());
+  jobs.push(activeRole === 'client' ? api.getClientNotifications() : api.getAdminNotifications());
+
+  const parts = await Promise.all(jobs);
+  const merged = {};
+  parts.forEach((part) => {
+    if (!part) return;
+    // Each endpoint already returns the field names the bootstrap uses, apart
+    // from the chat ones, which call the list "messages".
+    if (Array.isArray(part.messages)) merged.chatMessages = part.messages;
+    if (Array.isArray(part.buyOrders)) merged.buyOrders = part.buyOrders;
+    if (Array.isArray(part.sellOrders)) merged.sellOrders = part.sellOrders;
+    if (Array.isArray(part.domesticTransfers)) merged.domesticTransfers = part.domesticTransfers;
+    if (Array.isArray(part.notifications)) merged.notifications = part.notifications;
+  });
+  return merged;
+}
+
 export default function App() {
   const [booting, setBooting] = useState(true);
   const [role, setRole] = useState(''); // '' | 'client' | 'admin'
@@ -192,6 +247,17 @@ export default function App() {
     const incomingChats = data.chatMessages || [];
     const backendNotifs = Array.isArray(data.notifications) ? data.notifications : [];
 
+    // A live update now carries only the slice that moved, so this payload is
+    // not always the whole bootstrap. What is absent must be left alone
+    // rather than treated as empty: the comparisons above already no-op on an
+    // empty list, but the snapshot and the notification list below would
+    // otherwise be overwritten with nothing.
+    const hasBuys = Array.isArray(data.buyOrders);
+    const hasSells = Array.isArray(data.sellOrders);
+    const hasDts = Array.isArray(data.domesticTransfers);
+    const hasChat = Array.isArray(data.chatMessages);
+    const hasNotifs = Array.isArray(data.notifications);
+
     // Detect live order/token transitions across polling intervals (resilient even across server restarts)
     const derivedNew = [];
     const isSameSession = bootstrapInitializedRef.current && bootstrapRoleRef.current === activeRole;
@@ -336,12 +402,16 @@ export default function App() {
       }
     }
 
-    // Update snapshots
+    // Update snapshots, slice by slice. Replacing a key the payload did not
+    // carry would lose what the next comparison is measured against -- after
+    // a chat-only refresh every order would look newly arrived, and the admin
+    // would get a fresh "New BUY Order" alert for each one.
+    const prevSnapshot = prevStateRef.current;
     prevStateRef.current = {
-      buys: Object.fromEntries(incomingBuys.map((b) => [b.id, { status: b.status, paymentConfirmedByAdmin: b.paymentConfirmedByAdmin, originToken: Boolean(b.originToken), adminNote: b.adminNote, charges: b.charges, clientAgreed: b.clientAgreed, paymentReceiptUploaded: b.paymentReceiptUploaded, scannerUploaded: b.scannerUploaded, convoLen: b.aedConversation?.length || 0 }])),
-      sells: Object.fromEntries(incomingSells.map((s) => [s.id, { status: s.status, paymentConfirmedByAdmin: s.paymentConfirmedByAdmin, originToken: Boolean(s.originToken), adminNote: s.adminNote, charges: s.charges, clientAgreed: s.clientAgreed, paymentReceiptUploaded: s.paymentReceiptUploaded, convoLen: s.aedConversation?.length || 0 }])),
-      dts: Object.fromEntries(incomingDts.map((d) => [d.id, { status: d.status, paymentConfirmedByAdmin: d.paymentConfirmedByAdmin, originToken: Boolean(d.originToken), charges: d.charges, clientAgreed: d.clientAgreed, paymentReceiptUploaded: d.paymentReceiptUploaded, convoLen: d.conversation?.length || 0 }])),
-      chatCount: incomingChats.length,
+      buys: !hasBuys ? prevSnapshot.buys : Object.fromEntries(incomingBuys.map((b) => [b.id, { status: b.status, paymentConfirmedByAdmin: b.paymentConfirmedByAdmin, originToken: Boolean(b.originToken), adminNote: b.adminNote, charges: b.charges, clientAgreed: b.clientAgreed, paymentReceiptUploaded: b.paymentReceiptUploaded, scannerUploaded: b.scannerUploaded, convoLen: b.aedConversation?.length || 0 }])),
+      sells: !hasSells ? prevSnapshot.sells : Object.fromEntries(incomingSells.map((s) => [s.id, { status: s.status, paymentConfirmedByAdmin: s.paymentConfirmedByAdmin, originToken: Boolean(s.originToken), adminNote: s.adminNote, charges: s.charges, clientAgreed: s.clientAgreed, paymentReceiptUploaded: s.paymentReceiptUploaded, convoLen: s.aedConversation?.length || 0 }])),
+      dts: !hasDts ? prevSnapshot.dts : Object.fromEntries(incomingDts.map((d) => [d.id, { status: d.status, paymentConfirmedByAdmin: d.paymentConfirmedByAdmin, originToken: Boolean(d.originToken), charges: d.charges, clientAgreed: d.clientAgreed, paymentReceiptUploaded: d.paymentReceiptUploaded, convoLen: d.conversation?.length || 0 }])),
+      chatCount: hasChat ? incomingChats.length : prevSnapshot.chatCount,
     };
 
     if (!isSameSession) {
@@ -368,7 +438,10 @@ export default function App() {
     bootstrapInitializedRef.current = true;
     bootstrapRoleRef.current = activeRole;
 
-    setNotifications((prev) => {
+    // Rebuilt from the server's list, so it is only safe to touch when this
+    // payload actually carried one. Every narrow refresh fetches the bell
+    // alongside its slice for exactly this reason -- see refreshSlice below.
+    if (hasNotifs) setNotifications((prev) => {
       const existingDiffs = prev.filter((x) => String(x.id).startsWith('DIFF-'));
       const seenKeys = new Set(backendNotifs.map((n) => `${n.refId}:${n.eventType}:${n.title}`));
       // Keep the copy already in state ahead of a freshly derived one. A
@@ -400,15 +473,20 @@ export default function App() {
   }, [showToast]);
 
   const refreshData = useCallback(
-    async (activeRole) => {
+    async (activeRole, topics = null) => {
+      if (activeRole !== 'client' && activeRole !== 'admin') return;
       try {
-        if (activeRole === 'client') {
-          const data = await api.getClientBootstrap();
-          applyBootstrapPayload(data, 'client');
-        } else if (activeRole === 'admin') {
-          const data = await api.getAdminBootstrap();
-          applyBootstrapPayload(data, 'admin');
+        // A narrow refresh when the server named slices we can fetch, and the
+        // whole bootstrap otherwise -- including when it says "everything",
+        // which is what any write without a narrower topic still reports.
+        let data = topics ? await fetchSlices(activeRole, topics) : null;
+        if (!data) {
+          data =
+            activeRole === 'client'
+              ? await api.getClientBootstrap()
+              : await api.getAdminBootstrap();
         }
+        applyBootstrapPayload(data, activeRole);
       } catch (err) {
         if (err.status === 401) {
           // Say why. A client whose account has just been signed in on
@@ -526,7 +604,10 @@ export default function App() {
     if (!role) return undefined;
     let retryTimer = null;
 
-    const pull = () => {
+    // topics is what the server said moved, or null for a full refresh. The
+    // safety net below and the wake-up handlers pass nothing, so they stay a
+    // full refresh -- which is what makes them a safety net.
+    const pull = (topics = null) => {
       if (retryTimer) {
         clearTimeout(retryTimer);
         retryTimer = null;
@@ -535,14 +616,14 @@ export default function App() {
       if (busyRef.current !== 0) {
         // A write of our own is in flight. Re-check shortly so a change that
         // landed mid-write is not held back until the safety net fires.
-        retryTimer = setTimeout(pull, 1200);
+        retryTimer = setTimeout(() => pull(topics), 1200);
         return;
       }
-      refreshData(role);
+      refreshData(role, topics);
     };
 
-    const unsubscribe = subscribeToChanges({ onChange: pull });
-    const safetyNet = setInterval(pull, 30000);
+    const unsubscribe = subscribeToChanges({ onChange: (topics) => pull(topics) });
+    const safetyNet = setInterval(() => pull(null), 30000);
 
     return () => {
       unsubscribe();
