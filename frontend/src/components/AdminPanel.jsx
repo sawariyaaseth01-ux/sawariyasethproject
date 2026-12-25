@@ -1233,10 +1233,15 @@ export function AdminPanel({
             minimized={Boolean(minimizedPanels[`convo-${key}`])}
             onMinimize={() => setPanelMinimized(`convo-${key}`, true)}
             onMaximize={() => setPanelMinimized(`convo-${key}`, false)}
+            // An ordinary message carries no charge. This used to send
+            // whatever was still typed in the charge box above, so once the
+            // admin had quoted a city the backend stamped
+            // "[Extra Charge: Rs 1000]" onto the end of every later reply.
+            // The charge belongs to the quote button, which sends it.
             onSend={(txt) =>
               isBuy
-                ? onReplyBuyOrder(item.id, { charges: replyState.charges, admin_note: txt, quick_ask_city: false })
-                : onReplySellOrder(item.id, { charges: replyState.charges, admin_note: txt, quick_ask_city: false })
+                ? onReplyBuyOrder(item.id, { charges: '', admin_note: txt, quick_ask_city: false })
+                : onReplySellOrder(item.id, { charges: '', admin_note: txt, quick_ask_city: false })
             }
           />
         )}
@@ -1282,7 +1287,9 @@ export function AdminPanel({
                 ⚡ Ask City (Ex-Delhi)
               </button>
             )}
-            <button
+            <ActionButton
+              busyLabel="\u23f3 Sending..."
+              doneLabel="\u2705 Sent to Client"
               onClick={async () => {
                 const ok = isBuy
                   ? await onReplyBuyOrder(item.id, { charges: replyState.charges, admin_note: replyState.note, quick_ask_city: false })
@@ -1306,7 +1313,7 @@ export function AdminPanel({
               className="flex-1 px-4 py-1.5 rounded-xl gold-gradient text-navy-950 font-bold"
             >
               📤 Send to Client
-            </button>
+            </ActionButton>
           </div>
         </div>
 

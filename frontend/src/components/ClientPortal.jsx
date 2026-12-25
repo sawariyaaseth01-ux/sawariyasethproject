@@ -1660,12 +1660,23 @@ export function ClientPortal({
     );
     const cityState = aedCityInputs[item.id] || {};
     const rawDestForm = destTokenForms[key] || { city: isBuy ? item.pickupCity || 'Dubai (DXB)' : item.city || 'Jaipur' };
-    // Step 2B: start Amount at the quantity this order is for, so the client
-    // does not retype a figure the order already knows. Checking for undefined
-    // rather than falsiness means a client who deliberately clears the box
-    // keeps it clear instead of having the default snap back.
+    // Step 2B: start Amount at the figure this order is for, so the client
+    // does not retype something the order already knows. Checking for
+    // undefined rather than falsiness means a client who deliberately clears
+    // the box keeps it clear instead of having the default snap back.
+    //
+    // The two directions want opposite currencies, and a sell was getting the
+    // wrong one. On a BUY the client is collecting AED in Dubai, so the token
+    // they send is the AED they need. On a SELL they hand AED over in Dubai
+    // and are paid in India, so the token they send is the rupees they
+    // receive -- after the slab, and after the city or bank charge is taken
+    // off. It was showing the AED quantity instead, so a 5000 AED order read
+    // "5000" where it should have read the rupee payout.
+    const destPayoutInr = chargeCalc ? chargeCalc.totalAmount : item.totalInr;
     const defaultDestAmount = String(
-      isBuy ? item.quantity ?? '' : item.amountForeign ?? item.quantity ?? ''
+      isBuy
+        ? item.quantity ?? ''
+        : (Number(destPayoutInr) > 0 ? formatINR(destPayoutInr) : '')
     );
     const destForm =
       rawDestForm.amount === undefined ? { ...rawDestForm, amount: defaultDestAmount } : rawDestForm;
@@ -2031,13 +2042,17 @@ export function ClientPortal({
                             Check every digit. Admin pays to exactly these details. If anything is wrong,
                             tell Admin in the chat below instead of confirming.
                           </div>
-                          <button
-                            type="button"
+                          {/* Locked while it is in flight. This confirms where
+                              real money is sent, and a second press during a
+                              slow moment used to be possible. */}
+                          <ActionButton
+                            busyLabel="\u23f3 Confirming..."
+                            doneLabel="\u2705 Confirmed"
                             onClick={() => onConfirmSellBankDetails?.(item.id)}
                             className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold shadow transition"
                           >
                             ✅ OK, Make Payment in This Account
-                          </button>
+                          </ActionButton>
                         </>
                       )}
                     </>
@@ -2245,7 +2260,14 @@ export function ClientPortal({
         )}
         {/* The single charges / payment stream, directly under the charge card
             so the card reads as part of the same timeline. */}
-        {(item.adminNote || preConvo.length > 0) && (
+        {/* Always here, even before the admin has said anything. It used to
+            appear only once there was a note or a message to show, so a client
+            looking at their bank details had no box to raise a query in and
+            used the floating support chatbot instead -- which is a different
+            thread, and opened on their old chatbot messages. The step above
+            tells them to "tell Admin in the chat below", so the chat below
+            has to exist. */}
+        {(
           <OrderChatBox
             title={item.originToken ? '💬 Charges / Payment Conversation' : '💬 Chat with Admin (Charges / Payment)'}
             messages={preConvo}
