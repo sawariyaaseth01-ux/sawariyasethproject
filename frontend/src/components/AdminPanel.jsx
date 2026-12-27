@@ -2427,25 +2427,6 @@ export function AdminPanel({
                       <div className="grid grid-cols-2 gap-3">
                         <div>
                           <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
-                            BUY RATE (₹)
-                          </label>
-                          <input
-                            type="number"
-                            step="0.01"
-                            value={draft.buy}
-                            onChange={(e) =>
-                              setRateDrafts((r) => ({ ...r, [p.id]: { ...draft, buy: e.target.value } }))
-                            }
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                onUpdateProductRates(p.id, Number(draft.buy), Number(draft.sell));
-                              }
-                            }}
-                            className="no-spinner w-full px-3.5 py-2.5 border border-slate-200 bg-slate-50 rounded-xl font-mono font-extrabold text-lg text-navy-900 focus:outline-none focus:border-gold-500 focus:bg-white"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
                             SELL RATE (₹)
                           </label>
                           <input
@@ -2461,6 +2442,25 @@ export function AdminPanel({
                               }
                             }}
                             className="no-spinner w-full px-3.5 py-2.5 border border-slate-200 bg-slate-50 rounded-xl font-mono font-extrabold text-lg text-emerald-700 focus:outline-none focus:border-gold-500 focus:bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
+                            BUY RATE (₹)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={draft.buy}
+                            onChange={(e) =>
+                              setRateDrafts((r) => ({ ...r, [p.id]: { ...draft, buy: e.target.value } }))
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                onUpdateProductRates(p.id, Number(draft.buy), Number(draft.sell));
+                              }
+                            }}
+                            className="no-spinner w-full px-3.5 py-2.5 border border-slate-200 bg-slate-50 rounded-xl font-mono font-extrabold text-lg text-navy-900 focus:outline-none focus:border-gold-500 focus:bg-white"
                           />
                         </div>
                       </div>
@@ -2584,15 +2584,15 @@ export function AdminPanel({
 
                         <div className="grid grid-cols-2 gap-3">
                           <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                            <div className="text-[10px] font-bold text-slate-500 uppercase">BUY RATE (₹)</div>
-                            <div className="font-mono font-extrabold text-lg text-navy-900 mt-0.5">
-                              {Number(p.baseBuyRate)}
-                            </div>
-                          </div>
-                          <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200">
                             <div className="text-[10px] font-bold text-slate-500 uppercase">SELL RATE (₹)</div>
                             <div className="font-mono font-extrabold text-lg text-emerald-700 mt-0.5">
                               {Number(p.baseSellRate)}
+                            </div>
+                          </div>
+                          <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                            <div className="text-[10px] font-bold text-slate-500 uppercase">BUY RATE (₹)</div>
+                            <div className="font-mono font-extrabold text-lg text-navy-900 mt-0.5">
+                              {Number(p.baseBuyRate)}
                             </div>
                           </div>
                         </div>
@@ -2718,22 +2718,22 @@ export function AdminPanel({
                                   />
                                 </div>
                                 <div>
-                                  <label className="block font-semibold uppercase mb-1">BUY Rate</label>
-                                  <input
-                                    type="number"
-                                    step="0.01"
-                                    value={editProdDraft.baseBuyRate}
-                                    onChange={(e) => setEditProdDraft((d) => ({ ...d, baseBuyRate: e.target.value }))}
-                                    className="w-full px-2.5 py-1.5 border rounded-lg bg-white font-mono"
-                                  />
-                                </div>
-                                <div>
                                   <label className="block font-semibold uppercase mb-1">SELL Rate</label>
                                   <input
                                     type="number"
                                     step="0.01"
                                     value={editProdDraft.baseSellRate}
                                     onChange={(e) => setEditProdDraft((d) => ({ ...d, baseSellRate: e.target.value }))}
+                                    className="w-full px-2.5 py-1.5 border rounded-lg bg-white font-mono"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block font-semibold uppercase mb-1">BUY Rate</label>
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    value={editProdDraft.baseBuyRate}
+                                    onChange={(e) => setEditProdDraft((d) => ({ ...d, baseBuyRate: e.target.value }))}
                                     className="w-full px-2.5 py-1.5 border rounded-lg bg-white font-mono"
                                   />
                                 </div>
