@@ -38,11 +38,11 @@ def reset_in_process_fallbacks() -> None:
     _DT_CHAT_FALLBACK when the next test reused the same transfer id, so that
     test saw five messages where it had sent three. Tests call this in setUp.
     """
-    global _SYSTEM_OFFLINE_FALLBACK, _ACTIVITY_NOTIFS_TABLE_DISABLED
+    global _TRADING_PAUSED_FALLBACK, _ACTIVITY_NOTIFS_TABLE_DISABLED
     with _CACHE_LOCK:
         _TTL_CACHE.clear()
-    with _SYSTEM_OFFLINE_LOCK:
-        _SYSTEM_OFFLINE_FALLBACK = False
+    with _TRADING_PAUSED_LOCK:
+        _TRADING_PAUSED_FALLBACK = False
     with _PRODUCT_STOCK_SIDE_LOCK:
         _PRODUCT_STOCK_SIDE_FALLBACK.clear()
     with _ORDER_UNREAD_LOCK:
@@ -339,21 +339,6 @@ def resolve_issued_token_amount(
     return typed
 
 
-_SYSTEM_OFFLINE_LOCK = threading.Lock()
-_SYSTEM_OFFLINE_FALLBACK = False
-
-
-def set_system_offline_fallback(val: bool) -> None:
-    global _SYSTEM_OFFLINE_FALLBACK
-    with _SYSTEM_OFFLINE_LOCK:
-        _SYSTEM_OFFLINE_FALLBACK = bool(val)
-
-
-def get_system_offline_fallback() -> bool:
-    with _SYSTEM_OFFLINE_LOCK:
-        return _SYSTEM_OFFLINE_FALLBACK
-
-
 _TRADING_PAUSED_LOCK = threading.Lock()
 _TRADING_PAUSED_FALLBACK = False
 
@@ -401,7 +386,6 @@ def get_platform_status_dict() -> dict:
             "working_hours_end": "19:00",
             "working_days": [0, 1, 2, 3, 4, 5],
             "admin_after_hours_override": False,
-            "system_offline": False,
             "trading_paused": False,
             "supported_indian_cities": [
                 "Mumbai", "Delhi", "Jaipur", "Ahmedabad", "Surat",
@@ -420,37 +404,34 @@ def get_platform_status_dict() -> dict:
 
     is_working_hours = (dt.weekday() in working_days) and (start_t <= current_t <= end_t)
 
-    # Three switches, each answering its own question, in this order of
-    # authority:
+    # Two switches, each answering its own question. The schedule underneath
+    # them opens and closes the portal on its own; neither switch alters the
+    # saved hours, so tomorrow always begins exactly as the admin set it.
     #
-    #   1. system_offline  - the master. Nothing outranks it, and in
-    #                        particular the arrival of working hours cannot
-    #                        bring the site back up.
-    #   2. trading_paused  - the desk is shut for the moment. The schedule is
-    #                        untouched and tomorrow opens as usual.
-    #   3. override        - open outside the schedule, for a Sunday or an
+    #   1. trading_paused  - stop the desk during working hours. The schedule
+    #                        is untouched and tomorrow opens as usual.
+    #   2. override        - open outside working hours, for a Sunday or an
     #                        evening.
     #
-    # They used to be read as a pair, with the override allowed to clear the
-    # master. That is what let "Go Live" quietly undo "System Off".
-    system_offline = bool(
-        settings_row["system_offline"] if "system_offline" in settings_row else get_system_offline_fallback()
-    )
+    # The two never both matter: inside the hours only the pause has any
+    # effect, outside them only the override does.
+    #
+    # There was a third, a master "system offline" that outranked both and
+    # survived the arrival of working hours. The client dropped it: they stop
+    # the whole desk by suspending the rates instead. It is deliberately not
+    # read here any more, so a value left behind in the column cannot keep the
+    # portal shut.
     trading_paused = bool(
         settings_row["trading_paused"] if "trading_paused" in settings_row else get_trading_paused_fallback()
     )
-    # Each switch keeps its own position whatever the others are set to, so
-    # the panel shows the admin where they actually left every one of them.
+    # Each switch keeps its own position whatever the other is set to, so the
+    # panel shows the admin where they actually left both of them.
     override = bool(settings_row.get("admin_after_hours_override", False))
 
-    is_effectively_live = (
-        (not system_offline) and (not trading_paused) and (is_working_hours or override)
-    )
+    is_effectively_live = (not trading_paused) and (is_working_hours or override)
 
     day_label = dt.strftime("%a %I:%M %p IST")
-    if system_offline:
-        status_word = "System Offline"
-    elif trading_paused:
+    if trading_paused:
         status_word = "Trading Paused"
     elif override and not is_working_hours:
         status_word = "Live Override"
@@ -462,7 +443,6 @@ def get_platform_status_dict() -> dict:
     return {
         "isWorkingHours": is_working_hours,
         "adminAfterHoursOverride": override,
-        "systemOffline": system_offline,
         "tradingPaused": trading_paused,
         "isEffectivelyLive": is_effectively_live,
         "currentTimeLabel": f"{day_label} ({status_word})",
@@ -478,11 +458,6 @@ def get_platform_status_dict() -> dict:
 
 def require_platform_live() -> dict:
     status_info = get_platform_status_dict()
-    if status_info.get("systemOffline"):
-        raise HTTPException(
-            status_code=403,
-            detail="System is currently offline (paused by Admin). Trading & orders are temporarily closed.",
-        )
     # Its own wording. Told that they were outside operating hours in the
     # middle of the afternoon, a client would reasonably think the clock was
     # broken rather than that the desk had stopped.

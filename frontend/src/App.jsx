@@ -126,7 +126,6 @@ export default function App() {
   const [platformStatus, setPlatformStatus] = useState({
     isWorkingHours: true,
     adminAfterHoursOverride: false,
-    systemOffline: false,
     isEffectivelyLive: true,
     currentTimeLabel: 'IST',
     workingDays: [0, 1, 2, 3, 4, 5],
@@ -1211,21 +1210,6 @@ export default function App() {
                     ? '🚀 After-hours trading is ON — the desk is open outside business hours.'
                     : '🌙 After-hours trading is OFF — back to the normal schedule.',
                   'success'
-                );
-              }
-            )
-          }
-          onToggleSystemOffline={() =>
-            wrapAction(
-              () => api.toggleSystemOffline(),
-              null,
-              (r) => {
-                setPlatformStatus(r);
-                showToast(
-                  r.systemOffline
-                    ? '⛔ COMPLETE SYSTEM OFF. The site stays down even when business hours begin.'
-                    : '🟢 COMPLETE SYSTEM ON. The other two switches now apply as you left them.',
-                  r.systemOffline ? 'warning' : 'success'
                 );
               }
             )

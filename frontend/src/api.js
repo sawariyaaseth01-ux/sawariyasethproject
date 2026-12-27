@@ -323,11 +323,10 @@ export const api = {
 
   // Admin
   getAdminBootstrap: () => request('/api/admin/bootstrap'),
-  // The three platform switches. One endpoint each, so none of them can move
-  // another one behind the admin's back.
+  // The two platform switches. One endpoint each, so neither can move the
+  // other behind the admin's back.
   toggleTradingPause: () => request('/api/admin/platform/pause-trading', { method: 'POST' }),
   toggleAfterHoursOverride: () => request('/api/admin/platform/after-hours-override', { method: 'POST' }),
-  toggleSystemOffline: () => request('/api/admin/platform/go-offline', { method: 'POST' }),
   updateBusinessHours: (payload) =>
     request('/api/admin/platform/business-hours', { method: 'PUT', body: JSON.stringify(payload) }),
   updatePolicies: (payload) =>

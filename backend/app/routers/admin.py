@@ -40,7 +40,6 @@ from app.utils import (
     get_platform_status_dict,
     get_product_stock_sides,
     get_rate_history,
-    get_system_offline_fallback,
     get_trading_paused_fallback,
     mark_activity_notifications_read,
     mark_attendance_read,
@@ -61,7 +60,6 @@ from app.utils import (
     serialize_sell_order,
     set_flyer_placement_fallback,
     set_product_stock_sides_fallback,
-    set_system_offline_fallback,
     set_trading_paused_fallback,
     ttl_invalidate,
     tx_stamp,
@@ -163,8 +161,9 @@ def _write_platform_switch(sb, column: str, value: bool) -> dict:
 def toggle_after_hours_override():
     """Switch 2: open the desk outside the schedule, or stop doing so.
 
-    Turning this off returns the portal to its ordinary working hours. It does
-    not stop trading, and it does not touch the master switch.
+    Turning this off returns the portal to its ordinary working hours. It
+    neither stops trading nor changes the saved hours, so the portal still
+    opens and closes by itself exactly as the admin scheduled it.
     """
     sb = get_supabase()
     res = sb.table("platform_settings").select("*").eq("id", 1).limit(1).execute()
@@ -177,7 +176,7 @@ def toggle_trading_paused():
     """Switch 1: stop or restart trading inside working hours.
 
     The schedule is left alone, so tomorrow opens as usual. This is the one to
-    reach for when the desk has to stop for an hour, not the master switch.
+    reach for when the desk has to stop for an hour.
     """
     sb = get_supabase()
     res = sb.table("platform_settings").select("*").eq("id", 1).limit(1).execute()
@@ -186,22 +185,6 @@ def toggle_trading_paused():
     next_paused = not current
     set_trading_paused_fallback(next_paused)
     return _write_platform_switch(sb, "trading_paused", next_paused)
-
-
-@router.post("/platform/go-offline")
-def toggle_system_offline():
-    """Switch 3: the master. Nothing else may turn this one off.
-
-    While it is on the site stays down, and the arrival of working hours does
-    not bring it back.
-    """
-    sb = get_supabase()
-    res = sb.table("platform_settings").select("*").eq("id", 1).limit(1).execute()
-    row = res.data[0] if res.data else {}
-    current = bool(row["system_offline"] if "system_offline" in row else get_system_offline_fallback())
-    next_offline = not current
-    set_system_offline_fallback(next_offline)
-    return _write_platform_switch(sb, "system_offline", next_offline)
 
 
 @router.put("/platform/business-hours")
