@@ -722,12 +722,21 @@ class TestSSTWBackend(unittest.TestCase):
         self.assertEqual([r["id"] for r in self.store["buy_orders"]], ["ORD-NEW-MON"])
         self.assertEqual([r["id"] for r in self.store["sell_orders"]], ["SELL-NEW-MON"])
 
-    def test_single_button_toggles_system_live_and_offline(self):
-        """One master switch: live -> offline -> live, whatever the schedule says."""
+    def test_three_switches_each_answer_their_own_question(self):
+        """One switch per question, and the master outranks the other two.
+
+        This replaces a test of the old single master button. That button set
+        two settings at once, which is what the admin asked us to undo: they
+        could not say "closed today but open normally tomorrow" without also
+        saying something about the schedule.
+        """
         from datetime import datetime
         from zoneinfo import ZoneInfo
         from app.utils import ttl_invalidate
+        import app.utils as utils
         ttl_invalidate()
+        utils.set_system_offline_fallback(False)
+        utils.set_trading_paused_fallback(False)
 
         self.store["platform_settings"] = [
             {
@@ -737,6 +746,7 @@ class TestSSTWBackend(unittest.TestCase):
                 "working_days": [0, 1, 2, 3, 4, 5],
                 "admin_after_hours_override": False,
                 "system_offline": False,
+                "trading_paused": False,
                 "supported_indian_cities": ["Delhi"],
             }
         ]
@@ -746,7 +756,7 @@ class TestSSTWBackend(unittest.TestCase):
             patch("app.auth.get_supabase", return_value=self.fake_sb),
             patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
             patch("app.utils.get_supabase", return_value=self.fake_sb),
-            # Sunday 09:00 IST: outside business hours, so the system starts closed.
+            # Sunday 09:00 IST: outside business hours, so it starts closed.
             patch("app.utils.now_ist", return_value=datetime(2026, 12, 20, 9, 0, tzinfo=ZoneInfo("Asia/Kolkata"))),
         ):
             adm = self.client.post("/api/auth/admin/login", json={"username": "admin", "password": "Admin@123"}).json()
@@ -755,28 +765,99 @@ class TestSSTWBackend(unittest.TestCase):
             closed = self.client.get("/api/platform/status").json()
             self.assertFalse(closed["isEffectivelyLive"])
 
-            # One press opens everything, even on a Sunday
-            live = self.client.post("/api/admin/platform/toggle-live", headers=ah)
-            self.assertEqual(live.status_code, 200)
-            live_body = live.json()
-            self.assertTrue(live_body["isEffectivelyLive"])
-            self.assertTrue(live_body["adminAfterHoursOverride"])
-            self.assertFalse(live_body["systemOffline"])
-
-            # The next press stops everything
+            # Switch 2 opens the desk on a Sunday, and says so by itself.
             ttl_invalidate()
-            off = self.client.post("/api/admin/platform/toggle-live", headers=ah)
-            self.assertEqual(off.status_code, 200)
-            off_body = off.json()
-            self.assertFalse(off_body["isEffectivelyLive"])
-            self.assertTrue(off_body["systemOffline"])
-            self.assertFalse(off_body["adminAfterHoursOverride"])
+            live = self.client.post("/api/admin/platform/after-hours-override", headers=ah).json()
+            self.assertTrue(live["isEffectivelyLive"])
+            self.assertTrue(live["adminAfterHoursOverride"])
+            self.assertFalse(live["systemOffline"])
+            self.assertFalse(live["tradingPaused"])
 
-            # And a third press brings it back live
+            # Switch 1 stops the desk without disturbing switch 2's position.
             ttl_invalidate()
-            again = self.client.post("/api/admin/platform/toggle-live", headers=ah).json()
-            self.assertTrue(again["isEffectivelyLive"])
-            self.assertFalse(again["systemOffline"])
+            paused = self.client.post("/api/admin/platform/pause-trading", headers=ah).json()
+            self.assertFalse(paused["isEffectivelyLive"])
+            self.assertTrue(paused["tradingPaused"])
+            self.assertTrue(paused["adminAfterHoursOverride"], "switch 1 must not move switch 2")
+
+            ttl_invalidate()
+            resumed = self.client.post("/api/admin/platform/pause-trading", headers=ah).json()
+            self.assertTrue(resumed["isEffectivelyLive"])
+
+            # Switch 3 beats switch 2, and switch 2 cannot undo it.
+            ttl_invalidate()
+            off = self.client.post("/api/admin/platform/go-offline", headers=ah).json()
+            self.assertTrue(off["systemOffline"])
+            self.assertFalse(off["isEffectivelyLive"])
+
+            ttl_invalidate()
+            still_off = self.client.post("/api/admin/platform/after-hours-override", headers=ah).json()
+            self.assertTrue(still_off["systemOffline"], "only switch 3 clears switch 3")
+            self.assertFalse(still_off["isEffectivelyLive"])
+
+            ttl_invalidate()
+            back = self.client.post("/api/admin/platform/go-offline", headers=ah).json()
+            self.assertFalse(back["systemOffline"])
+
+    def test_a_shut_down_system_does_not_wake_up_when_business_hours_begin(self):
+        """The admin's words: if the system is off, working hours must not revive it.
+
+        Switched off on a Sunday morning, then the clock moved to Monday
+        inside business hours. Nothing about the schedule may bring the site
+        back; only the master switch does that.
+        """
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from app.utils import ttl_invalidate
+        import app.utils as utils
+        ttl_invalidate()
+        utils.set_system_offline_fallback(False)
+        utils.set_trading_paused_fallback(False)
+
+        self.store["platform_settings"] = [
+            {
+                "id": 1,
+                "working_hours_start": "11:30",
+                "working_hours_end": "19:00",
+                "working_days": [0, 1, 2, 3, 4, 5],
+                "admin_after_hours_override": False,
+                "system_offline": False,
+                "trading_paused": False,
+                "supported_indian_cities": ["Delhi"],
+            }
+        ]
+
+        common = (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+        )
+        for p in common:
+            p.start()
+        try:
+            adm = self.client.post("/api/auth/admin/login", json={"username": "admin", "password": "Admin@123"}).json()
+            ah = {"Authorization": f"Bearer {adm['access_token']}"}
+
+            # Sunday morning: switch the whole system off.
+            with patch("app.utils.now_ist", return_value=datetime(2026, 12, 20, 9, 0, tzinfo=ZoneInfo("Asia/Kolkata"))):
+                ttl_invalidate()
+                off = self.client.post("/api/admin/platform/go-offline", headers=ah).json()
+                self.assertTrue(off["systemOffline"])
+
+            # Monday, the middle of business hours. Still down.
+            with patch("app.utils.now_ist", return_value=datetime(2026, 12, 21, 14, 0, tzinfo=ZoneInfo("Asia/Kolkata"))):
+                ttl_invalidate()
+                monday = self.client.get("/api/platform/status").json()
+                self.assertTrue(monday["isWorkingHours"], "it really is inside business hours")
+                self.assertTrue(monday["systemOffline"])
+                self.assertFalse(
+                    monday["isEffectivelyLive"],
+                    "business hours must not revive a system the admin switched off",
+                )
+        finally:
+            for p in common:
+                p.stop()
 
     def test_partial_out_of_stock_selling_vs_purchasing(self):
         from datetime import datetime
@@ -3523,6 +3604,123 @@ class TestSSTWBackend(unittest.TestCase):
                 topics_for_viewer(missed, True, "client", "cli-uuid-2"),
                 [change_events.TOPIC_EVERYTHING],
             )
+
+    def _platform_patches(self):
+        from unittest.mock import patch as _p
+        return (
+            _p("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            _p("app.auth.get_supabase", return_value=self.fake_sb),
+            _p("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            _p("app.utils.get_supabase", return_value=self.fake_sb),
+        )
+
+    def _admin_auth(self):
+        tok = self.client.post(
+            "/api/auth/admin/login",
+            json={"username": "admin", "password": "Admin@123"},
+        ).json()["access_token"]
+        return {"Authorization": f"Bearer {tok}"}
+
+    def test_opening_after_hours_no_longer_cancels_the_master_switch(self):
+        """Switch 2 must not move switch 3.
+
+        The admin shut the whole system down, then opened the desk for one
+        evening. The after-hours button wrote system_offline = False while it
+        was at it, so the master switch came back on without ever being
+        touched, and the site returned during the next working hours. That is
+        the fault the admin reported.
+        """
+        from app import utils
+
+        self.store["platform_settings"] = [{
+            "id": 1,
+            "working_hours_start": "00:00",
+            "working_hours_end": "23:59",
+            "working_days": [0, 1, 2, 3, 4, 5, 6],
+            "admin_after_hours_override": False,
+            "system_offline": False,
+            "trading_paused": False,
+        }]
+        utils.ttl_invalidate("platform_settings")
+        utils.set_system_offline_fallback(False)
+        utils.set_trading_paused_fallback(False)
+
+        patches = self._platform_patches()
+        for p in patches:
+            p.start()
+        try:
+            ah = self._admin_auth()
+
+            # Switch 3 off: the whole system is down.
+            res = self.client.post("/api/admin/platform/go-offline", headers=ah).json()
+            self.assertTrue(res["systemOffline"])
+            self.assertFalse(res["isEffectivelyLive"])
+
+            # Now open the desk after hours. This must NOT revive the system.
+            res = self.client.post("/api/admin/platform/after-hours-override", headers=ah).json()
+            self.assertTrue(res["adminAfterHoursOverride"], "switch 2 should have moved")
+            self.assertTrue(res["systemOffline"], "switch 2 must not clear switch 3")
+            self.assertFalse(res["isEffectivelyLive"], "the site must stay down")
+
+            # It is inside working hours here, and it still must not be live.
+            self.assertTrue(res["isWorkingHours"])
+            self.assertFalse(res["isEffectivelyLive"])
+
+            # Only switch 3 itself brings it back.
+            res = self.client.post("/api/admin/platform/go-offline", headers=ah).json()
+            self.assertFalse(res["systemOffline"])
+            self.assertTrue(res["isEffectivelyLive"])
+        finally:
+            for p in patches:
+                p.stop()
+
+    def test_pausing_trading_leaves_the_business_hours_alone(self):
+        """Switch 1 stops the desk without touching the schedule.
+
+        The admin asked for this to be separate from the master switch: a
+        pause they can use mid-afternoon, after which tomorrow opens as usual.
+        """
+        from app import utils
+
+        self.store["platform_settings"] = [{
+            "id": 1,
+            "working_hours_start": "00:00",
+            "working_hours_end": "23:59",
+            "working_days": [0, 1, 2, 3, 4, 5, 6],
+            "admin_after_hours_override": False,
+            "system_offline": False,
+            "trading_paused": False,
+        }]
+        utils.ttl_invalidate("platform_settings")
+        utils.set_system_offline_fallback(False)
+        utils.set_trading_paused_fallback(False)
+
+        patches = self._platform_patches()
+        for p in patches:
+            p.start()
+        try:
+            ah = self._admin_auth()
+
+            res = self.client.post("/api/admin/platform/pause-trading", headers=ah).json()
+            self.assertTrue(res["tradingPaused"])
+            self.assertFalse(res["isEffectivelyLive"], "trading must stop")
+            # The schedule is untouched and the master is still on.
+            self.assertTrue(res["isWorkingHours"], "business hours are unchanged")
+            self.assertFalse(res["systemOffline"], "pausing is not a shutdown")
+            self.assertIn("Trading Paused", res["currentTimeLabel"])
+
+            # A client who tries to trade is told why, not that the clock is
+            # outside business hours.
+            with self.assertRaises(Exception) as caught:
+                utils.require_platform_live()
+            self.assertIn("paused by Admin", str(caught.exception))
+
+            res = self.client.post("/api/admin/platform/pause-trading", headers=ah).json()
+            self.assertFalse(res["tradingPaused"])
+            self.assertTrue(res["isEffectivelyLive"])
+        finally:
+            for p in patches:
+                p.stop()
 
     def test_a_rate_update_is_filed_under_the_month_it_happened(self):
         """Rate history is never purged, so it is read month by month.

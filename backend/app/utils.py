@@ -354,6 +354,21 @@ def get_system_offline_fallback() -> bool:
         return _SYSTEM_OFFLINE_FALLBACK
 
 
+_TRADING_PAUSED_LOCK = threading.Lock()
+_TRADING_PAUSED_FALLBACK = False
+
+
+def set_trading_paused_fallback(val: bool) -> None:
+    global _TRADING_PAUSED_FALLBACK
+    with _TRADING_PAUSED_LOCK:
+        _TRADING_PAUSED_FALLBACK = bool(val)
+
+
+def get_trading_paused_fallback() -> bool:
+    with _TRADING_PAUSED_LOCK:
+        return _TRADING_PAUSED_FALLBACK
+
+
 _DAY_ABBRS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 
@@ -387,6 +402,7 @@ def get_platform_status_dict() -> dict:
             "working_days": [0, 1, 2, 3, 4, 5],
             "admin_after_hours_override": False,
             "system_offline": False,
+            "trading_paused": False,
             "supported_indian_cities": [
                 "Mumbai", "Delhi", "Jaipur", "Ahmedabad", "Surat",
                 "Indore", "Bhopal", "Udaipur", "Chittorgarh", "Jodhpur",
@@ -403,16 +419,40 @@ def get_platform_status_dict() -> dict:
     current_t = dt.time()
 
     is_working_hours = (dt.weekday() in working_days) and (start_t <= current_t <= end_t)
+
+    # Three switches, each answering its own question, in this order of
+    # authority:
+    #
+    #   1. system_offline  - the master. Nothing outranks it, and in
+    #                        particular the arrival of working hours cannot
+    #                        bring the site back up.
+    #   2. trading_paused  - the desk is shut for the moment. The schedule is
+    #                        untouched and tomorrow opens as usual.
+    #   3. override        - open outside the schedule, for a Sunday or an
+    #                        evening.
+    #
+    # They used to be read as a pair, with the override allowed to clear the
+    # master. That is what let "Go Live" quietly undo "System Off".
     system_offline = bool(
         settings_row["system_offline"] if "system_offline" in settings_row else get_system_offline_fallback()
     )
-    override = False if system_offline else bool(settings_row.get("admin_after_hours_override", False))
-    is_effectively_live = False if system_offline else (is_working_hours or override)
+    trading_paused = bool(
+        settings_row["trading_paused"] if "trading_paused" in settings_row else get_trading_paused_fallback()
+    )
+    # Each switch keeps its own position whatever the others are set to, so
+    # the panel shows the admin where they actually left every one of them.
+    override = bool(settings_row.get("admin_after_hours_override", False))
+
+    is_effectively_live = (
+        (not system_offline) and (not trading_paused) and (is_working_hours or override)
+    )
 
     day_label = dt.strftime("%a %I:%M %p IST")
     if system_offline:
         status_word = "System Offline"
-    elif override:
+    elif trading_paused:
+        status_word = "Trading Paused"
+    elif override and not is_working_hours:
         status_word = "Live Override"
     elif is_working_hours:
         status_word = "Open"
@@ -423,6 +463,7 @@ def get_platform_status_dict() -> dict:
         "isWorkingHours": is_working_hours,
         "adminAfterHoursOverride": override,
         "systemOffline": system_offline,
+        "tradingPaused": trading_paused,
         "isEffectivelyLive": is_effectively_live,
         "currentTimeLabel": f"{day_label} ({status_word})",
         "workingDays": working_days,
@@ -441,6 +482,14 @@ def require_platform_live() -> dict:
         raise HTTPException(
             status_code=403,
             detail="System is currently offline (paused by Admin). Trading & orders are temporarily closed.",
+        )
+    # Its own wording. Told that they were outside operating hours in the
+    # middle of the afternoon, a client would reasonably think the clock was
+    # broken rather than that the desk had stopped.
+    if status_info.get("tradingPaused"):
+        raise HTTPException(
+            status_code=403,
+            detail="Trading is paused by Admin right now. Please try again shortly.",
         )
     if not status_info["isEffectivelyLive"]:
         raise HTTPException(

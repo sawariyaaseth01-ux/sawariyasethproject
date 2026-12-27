@@ -42,7 +42,7 @@ export function AdminPanel({
   onMarkNotificationsRead,
   onToggleAfterHoursOverride,
   onToggleSystemOffline,
-  onTogglePlatformLive,
+  onToggleTradingPause,
   onUpdateBusinessHours,
   onUpdatePolicies,
   onUpdateProductRates,
@@ -754,6 +754,124 @@ export function AdminPanel({
       })}
     </div>
   );
+
+  /**
+   * The three platform switches, drawn the same way wherever they appear.
+   *
+   * There used to be two of these on the rates screen and a third, different
+   * one on the business-hours screen that wrote both of their settings at
+   * once. Three buttons for two settings, disagreeing with each other. This
+   * is one panel, used in both places, with one switch per question:
+   *
+   *   1. Trading during business hours - stop or restart the desk now.
+   *   2. After business hours          - open outside the schedule.
+   *   3. Complete system               - the master; nothing else clears it.
+   */
+  const renderPlatformSwitches = (compact = false) => {
+    const paused = Boolean(platformStatus.tradingPaused);
+    const override = Boolean(platformStatus.adminAfterHoursOverride);
+    const offline = Boolean(platformStatus.systemOffline);
+    const inHours = Boolean(platformStatus.isWorkingHours);
+    const live = Boolean(platformStatus.isEffectivelyLive);
+
+    const switches = [
+      {
+        key: 'pause',
+        n: '1',
+        title: 'TRADING DURING BUSINESS HOURS',
+        on: !paused,
+        onLabel: '🟢 TRADING IS ON — Tap to Stop',
+        offLabel: '⏸ TRADING IS STOPPED — Tap to Start',
+        note: paused
+          ? 'Stopped by you. Business hours are unchanged, so tomorrow opens as usual.'
+          : 'Running normally inside business hours. Tap to halt trading right now.',
+        onClick: onToggleTradingPause,
+      },
+      {
+        key: 'override',
+        n: '2',
+        title: 'AFTER BUSINESS HOURS',
+        on: override,
+        onLabel: '🚀 OPEN AFTER HOURS — Tap to Close',
+        offLabel: '🌙 CLOSED AFTER HOURS — Tap to Open',
+        note: override
+          ? 'The desk is open outside business hours, including Sunday.'
+          : 'Normal: the portal follows the saved business hours only.',
+        onClick: onToggleAfterHoursOverride,
+      },
+      {
+        key: 'master',
+        n: '3',
+        title: 'COMPLETE SYSTEM',
+        on: !offline,
+        onLabel: '🟢 SYSTEM IS ON — Tap to Shut Down',
+        offLabel: '⛔ SYSTEM IS OFF — Tap to Turn On',
+        note: offline
+          ? 'Everything is down and stays down — business hours will NOT bring it back.'
+          : 'Master switch. Turning it off overrides switches 1 and 2 completely.',
+        onClick: onToggleSystemOffline,
+        master: true,
+      },
+    ];
+
+    return (
+      <div className={`grid grid-cols-1 ${compact ? 'sm:grid-cols-3' : 'lg:grid-cols-3'} gap-2.5`}>
+        {switches.map((s) => {
+          // The master switch being off is the headline, so it stays red even
+          // though its own "on" position is the safe one.
+          const danger = s.master ? !s.on : !s.on;
+          return (
+            <div
+              key={s.key}
+              className={`rounded-xl border p-2.5 flex flex-col gap-1.5 ${
+                danger ? 'bg-rose-50 border-rose-300' : 'bg-emerald-50 border-emerald-300'
+              }`}
+            >
+              <div className="flex items-center gap-1.5">
+                <span className="w-4 h-4 rounded-full bg-navy-900 text-gold-300 text-[9px] font-extrabold flex items-center justify-center shrink-0">
+                  {s.n}
+                </span>
+                <span className="text-[10px] font-extrabold uppercase tracking-wide text-navy-900">
+                  {s.title}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={s.onClick}
+                className={`w-full px-3 py-2 rounded-lg font-extrabold text-[11px] shadow transition ${
+                  danger
+                    ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                }`}
+              >
+                {s.on ? s.onLabel : s.offLabel}
+              </button>
+              <span className="text-[10px] leading-snug text-slate-600">{s.note}</span>
+            </div>
+          );
+        })}
+        {/* What the three switches add up to, so the admin never has to work
+            it out from their positions. */}
+        <div
+          className={`sm:col-span-3 lg:col-span-3 rounded-xl border px-3 py-2 text-[11px] font-bold ${
+            live ? 'bg-emerald-100 border-emerald-400 text-emerald-900' : 'bg-rose-100 border-rose-400 text-rose-900'
+          }`}
+        >
+          {live
+            ? '🟢 RIGHT NOW: clients CAN trade.'
+            : `⛔ RIGHT NOW: clients CANNOT trade — ${
+                offline
+                  ? 'the complete system is off (switch 3).'
+                  : paused
+                  ? 'trading is stopped (switch 1).'
+                  : inHours
+                  ? 'outside business hours.'
+                  : 'outside business hours, and switch 2 is closed.'
+              }`}
+        </div>
+      </div>
+    );
+  };
 
   const renderCompactRowList = (items, emptyText, getMeta, onViewItemRaw) => {
     // Opening an order always refetches, so the detail view is never a stale copy
@@ -2211,8 +2329,9 @@ export function AdminPanel({
           {/* 1. UPDATE RATES */}
           {activeModule === 'update-rates' && (
             <div className="space-y-4">
-              {/* Working Hours & Quick Go Live / Go Offline Bar */}
-              <div className="bg-white rounded-2xl border border-gold-500/40 px-5 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
+              {/* The three platform switches, same panel as the business
+                  hours screen so the two can never disagree. */}
+              <div className="bg-white rounded-2xl border border-gold-500/40 px-5 py-3 shadow-sm space-y-2.5 text-xs">
                 <div className="flex flex-wrap items-center gap-2.5">
                   <span className="text-slate-700">
                     <strong>Business Hours:</strong>{' '}
@@ -2222,6 +2341,8 @@ export function AdminPanel({
                     className={`px-2.5 py-0.5 rounded-full font-bold text-[11px] ${
                       platformStatus.systemOffline
                         ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                        : platformStatus.tradingPaused
+                        ? 'bg-amber-100 text-amber-900 border border-amber-300'
                         : platformStatus.adminAfterHoursOverride
                         ? 'bg-amber-100 text-amber-900 border border-amber-300'
                         : platformStatus.isEffectivelyLive
@@ -2232,53 +2353,7 @@ export function AdminPanel({
                     {platformStatus.currentTimeLabel}
                   </span>
                 </div>
-                {/* Two switches, not one. The single master button could not
-                    say which of the two different things it was about to do,
-                    and the fear was that turning it off would shut the whole
-                    site down. These are separate controls with separate
-                    endpoints, and each one states underneath what it does. */}
-                <div className="flex flex-wrap items-stretch gap-2.5">
-                  <div className="flex flex-col gap-1 max-w-[260px]">
-                    <button
-                      onClick={onToggleAfterHoursOverride}
-                      className={`px-4 py-2 rounded-xl font-extrabold text-xs shadow transition ${
-                        platformStatus.adminAfterHoursOverride
-                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                          : 'bg-navy-900 hover:bg-navy-800 text-gold-300'
-                      }`}
-                    >
-                      {platformStatus.adminAfterHoursOverride
-                        ? '🚀 OPEN NOW IS ON — Tap to Turn Off'
-                        : '🚀 Go Live / Open Everything Now'}
-                    </button>
-                    <span className="text-[10px] leading-snug text-slate-600">
-                      Open trading immediately even on a Sunday or after hours.
-                      {platformStatus.adminAfterHoursOverride
-                        ? ' Turning this off returns the portal to its normal schedule; it does not stop trading.'
-                        : ''}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-col gap-1 max-w-[260px]">
-                    <button
-                      onClick={onToggleSystemOffline}
-                      className={`px-4 py-2 rounded-xl font-extrabold text-xs shadow transition ${
-                        platformStatus.systemOffline
-                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                          : 'bg-rose-600 hover:bg-rose-700 text-white'
-                      }`}
-                    >
-                      {platformStatus.systemOffline
-                        ? '🟢 Bring Everything Back Online'
-                        : '⛔ Go Offline / Stop Everything Now'}
-                    </button>
-                    <span className="text-[10px] leading-snug text-slate-600">
-                      {platformStatus.systemOffline
-                        ? 'Status: ⛔ STOPPED — all trading is halted right now.'
-                        : 'Stop all trading immediately during working hours. Status: 🟢 Now Online — Working Hours Active.'}
-                    </span>
-                  </div>
-                </div>
+                {renderPlatformSwitches(true)}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -5413,9 +5488,9 @@ export function AdminPanel({
           {activeModule === 'working-hours' && (() => {
             const isOverride = Boolean(platformStatus.adminAfterHoursOverride);
             const isOffline = Boolean(platformStatus.systemOffline);
+            const isPaused = Boolean(platformStatus.tradingPaused);
             const isLive = Boolean(platformStatus.isEffectivelyLive);
             const isRegularOpen = Boolean(platformStatus.isWorkingHours);
-            const isLiveNow = Boolean(platformStatus.isEffectivelyLive);
             const dayDefs = [
               { idx: 0, short: 'Mon', full: 'Monday' },
               { idx: 1, short: 'Tue', full: 'Tuesday' },
@@ -5440,7 +5515,7 @@ export function AdminPanel({
                 </h2>
 
                 <div
-                  className={`rounded-2xl border-2 p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
+                  className={`rounded-2xl border-2 p-5 shadow-sm space-y-4 ${
                     isLive ? 'bg-emerald-50 border-emerald-400' : 'bg-rose-50 border-rose-300'
                   }`}
                 >
@@ -5450,7 +5525,9 @@ export function AdminPanel({
                         className={`px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wide ${
                           isOffline
                             ? 'bg-rose-700 text-white'
-                            : isOverride
+                            : isPaused
+                            ? 'bg-amber-600 text-white'
+                            : isOverride && !isRegularOpen
                             ? 'bg-amber-500 text-navy-950'
                             : isLive
                             ? 'bg-emerald-600 text-white'
@@ -5458,9 +5535,11 @@ export function AdminPanel({
                         }`}
                       >
                         {isOffline
-                          ? '⛔ SYSTEM OFFLINE (Paused by Admin)'
-                          : isOverride
-                          ? '⚡ LIVE OVERRIDE ACTIVE (Sunday / After-Hours Open)'
+                          ? '⛔ COMPLETE SYSTEM OFF (Switch 3)'
+                          : isPaused
+                          ? '⏸ TRADING STOPPED (Switch 1)'
+                          : isOverride && !isRegularOpen
+                          ? '⚡ OPEN AFTER HOURS (Switch 2)'
                           : isRegularOpen
                           ? '🟢 WEBSITE LIVE (Regular Business Hours)'
                           : '⛔ WEBSITE CLOSED (Day Off / After Hours)'}
@@ -5475,25 +5554,7 @@ export function AdminPanel({
                     </div>
                   </div>
 
-                  <div className="flex flex-col items-stretch gap-1.5 shrink-0">
-                    <button
-                      onClick={onTogglePlatformLive}
-                      className={`px-6 py-4 rounded-2xl font-extrabold text-sm sm:text-base shadow-lg transition ${
-                        isLiveNow
-                          ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                          : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                      }`}
-                    >
-                      {isLiveNow
-                        ? '⛔ GO OFFLINE — Stop Everything Now'
-                        : '🚀 GO LIVE — Open Everything Now'}
-                    </button>
-                    <span className="text-[11px] text-slate-600 text-center max-w-[18rem] leading-relaxed">
-                      {isLiveNow
-                        ? 'One switch. Stops all trading immediately, even inside business hours.'
-                        : 'One switch. Opens trading immediately, even on a Sunday or after hours.'}
-                    </span>
-                  </div>
+                  {renderPlatformSwitches(false)}
                 </div>
 
                 {/* BUSINESS HOURS Editor: Day / Timing (IST) / Save */}

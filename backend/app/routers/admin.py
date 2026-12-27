@@ -41,6 +41,7 @@ from app.utils import (
     get_product_stock_sides,
     get_rate_history,
     get_system_offline_fallback,
+    get_trading_paused_fallback,
     mark_activity_notifications_read,
     mark_attendance_read,
     parse_hhmm,
@@ -61,6 +62,7 @@ from app.utils import (
     set_flyer_placement_fallback,
     set_product_stock_sides_fallback,
     set_system_offline_fallback,
+    set_trading_paused_fallback,
     ttl_invalidate,
     tx_stamp,
     update_dt_with_unread,
@@ -138,62 +140,68 @@ def admin_mark_notifications_read(body: dict | None = None):
     return {"notifications": get_activity_notifications(sb, target_role="admin")}
 
 
-@router.post("/platform/after-hours-override")
-def toggle_after_hours_override():
-    sb = get_supabase()
-    res = sb.table("platform_settings").select("*").eq("id", 1).limit(1).execute()
-    current = bool(res.data[0].get("admin_after_hours_override", False)) if res.data else False
-    next_override = not current
-    set_system_offline_fallback(False)
+def _write_platform_switch(sb, column: str, value: bool) -> dict:
+    """Move one switch and leave the other two exactly where the admin left them.
+
+    Each of these used to write its neighbours' columns too. That is what let
+    "Go Live" clear "System Off": the admin shut the system down, opened the
+    desk for one evening, and the master switch went off with it without ever
+    being touched.
+    """
     try:
-        sb.table("platform_settings").update({
-            "admin_after_hours_override": next_override,
-            "system_offline": False,
-        }).eq("id", 1).execute()
+        sb.table("platform_settings").update({column: value}).eq("id", 1).execute()
     except Exception:
-        sb.table("platform_settings").update({"admin_after_hours_override": next_override}).eq("id", 1).execute()
+        # The column is not in the table yet. The in-process fallback keeps
+        # the switch working until the migration is run, and the caller has
+        # already set it.
+        pass
     ttl_invalidate("platform_settings")
     return get_platform_status_dict()
 
 
+@router.post("/platform/after-hours-override")
+def toggle_after_hours_override():
+    """Switch 2: open the desk outside the schedule, or stop doing so.
+
+    Turning this off returns the portal to its ordinary working hours. It does
+    not stop trading, and it does not touch the master switch.
+    """
+    sb = get_supabase()
+    res = sb.table("platform_settings").select("*").eq("id", 1).limit(1).execute()
+    current = bool(res.data[0].get("admin_after_hours_override", False)) if res.data else False
+    return _write_platform_switch(sb, "admin_after_hours_override", not current)
+
+
+@router.post("/platform/pause-trading")
+def toggle_trading_paused():
+    """Switch 1: stop or restart trading inside working hours.
+
+    The schedule is left alone, so tomorrow opens as usual. This is the one to
+    reach for when the desk has to stop for an hour, not the master switch.
+    """
+    sb = get_supabase()
+    res = sb.table("platform_settings").select("*").eq("id", 1).limit(1).execute()
+    row = res.data[0] if res.data else {}
+    current = bool(row["trading_paused"] if "trading_paused" in row else get_trading_paused_fallback())
+    next_paused = not current
+    set_trading_paused_fallback(next_paused)
+    return _write_platform_switch(sb, "trading_paused", next_paused)
+
+
 @router.post("/platform/go-offline")
 def toggle_system_offline():
+    """Switch 3: the master. Nothing else may turn this one off.
+
+    While it is on the site stays down, and the arrival of working hours does
+    not bring it back.
+    """
     sb = get_supabase()
     res = sb.table("platform_settings").select("*").eq("id", 1).limit(1).execute()
     row = res.data[0] if res.data else {}
     current = bool(row["system_offline"] if "system_offline" in row else get_system_offline_fallback())
     next_offline = not current
     set_system_offline_fallback(next_offline)
-    updates: dict = {"admin_after_hours_override": False}
-    try:
-        sb.table("platform_settings").update({**updates, "system_offline": next_offline}).eq("id", 1).execute()
-    except Exception:
-        sb.table("platform_settings").update(updates).eq("id", 1).execute()
-    ttl_invalidate("platform_settings")
-    return get_platform_status_dict()
-
-
-@router.post("/platform/toggle-live")
-def toggle_platform_live():
-    """Single master switch: one button that puts the whole system live or offline.
-
-    Live  -> system_offline = False, after-hours override ON  (open regardless of schedule)
-    Offline -> system_offline = True, after-hours override OFF (closed regardless of schedule)
-    """
-    sb = get_supabase()
-    status_info = get_platform_status_dict()
-    going_offline = bool(status_info["isEffectivelyLive"])
-
-    set_system_offline_fallback(going_offline)
-    updates = {"admin_after_hours_override": not going_offline}
-    try:
-        sb.table("platform_settings").update(
-            {**updates, "system_offline": going_offline}
-        ).eq("id", 1).execute()
-    except Exception:
-        sb.table("platform_settings").update(updates).eq("id", 1).execute()
-    ttl_invalidate("platform_settings")
-    return get_platform_status_dict()
+    return _write_platform_switch(sb, "system_offline", next_offline)
 
 
 @router.put("/platform/business-hours")

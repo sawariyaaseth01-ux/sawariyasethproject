@@ -1185,31 +1185,47 @@ export default function App() {
           onMarkNotificationsRead={(target = null) =>
             applyNotificationsRead(target, api.adminMarkNotificationsRead)
           }
+          onToggleTradingPause={() =>
+            wrapAction(
+              () => api.toggleTradingPause(),
+              null,
+              (r) => {
+                setPlatformStatus(r);
+                showToast(
+                  r.tradingPaused
+                    ? '⏸ Trading STOPPED. Business hours are unchanged — tomorrow opens as usual.'
+                    : '▶ Trading RESTARTED for the current business hours.',
+                  r.tradingPaused ? 'warning' : 'success'
+                );
+              }
+            )
+          }
           onToggleAfterHoursOverride={() =>
             wrapAction(
               () => api.toggleAfterHoursOverride(),
-              '✅ Updated Website Go Live status.',
-              (r) => setPlatformStatus(r)
+              null,
+              (r) => {
+                setPlatformStatus(r);
+                showToast(
+                  r.adminAfterHoursOverride
+                    ? '🚀 After-hours trading is ON — the desk is open outside business hours.'
+                    : '🌙 After-hours trading is OFF — back to the normal schedule.',
+                  'success'
+                );
+              }
             )
           }
           onToggleSystemOffline={() =>
             wrapAction(
               () => api.toggleSystemOffline(),
-              '✅ Updated System Offline status.',
-              (r) => setPlatformStatus(r)
-            )
-          }
-          onTogglePlatformLive={() =>
-            wrapAction(
-              () => api.togglePlatformLive(),
               null,
               (r) => {
                 setPlatformStatus(r);
                 showToast(
-                  r.isEffectivelyLive
-                    ? '🟢 System is now LIVE — clients can trade.'
-                    : '⛔ System is now OFFLINE — all trading stopped.',
-                  r.isEffectivelyLive ? 'success' : 'warning'
+                  r.systemOffline
+                    ? '⛔ COMPLETE SYSTEM OFF. The site stays down even when business hours begin.'
+                    : '🟢 COMPLETE SYSTEM ON. The other two switches now apply as you left them.',
+                  r.systemOffline ? 'warning' : 'success'
                 );
               }
             )
