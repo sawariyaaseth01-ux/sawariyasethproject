@@ -1354,19 +1354,16 @@ def list_published_faqs(_client: dict = Depends(get_current_client)):
 
 # ---------------- CHATBOT ----------------
 
-# Every greeting opens with this, whatever follows it. The thread is deduped
-# by this prefix rather than by the whole sentence, because the off-hours
-# greeting now quotes the working hours and so changes whenever the admin
-# edits them; matching on the full text would stop recognising yesterday's.
+# The chatbot no longer greets anybody on its own: it opens empty and says
+# nothing until the client writes. This prefix is kept only to recognise the
+# greetings already sitting in today's threads so they can be cleared out.
 GREETING_PREFIX = "Hello, welcome to SSTW Helpline."
 
-# What the client is pointed at before a representative picks the thread up.
+# What the client is pointed at when they open with a bare hello.
 FAQ_PROMPT = (
     "Please visit our FAQ section. If your question/answer is not there, then please come back "
     "to us and we will help you out."
 )
-
-GREETING_WORKING_HOURS = f"{GREETING_PREFIX} {FAQ_PROMPT}"
 
 
 def off_hours_notice(window: str) -> str:
@@ -1382,10 +1379,6 @@ def off_hours_notice(window: str) -> str:
         "In case of an emergency you can leave your WhatsApp number here, and our admin will "
         "contact you on it as soon as your message is seen."
     )
-
-
-def greeting_off_hours(window: str) -> str:
-    return f"{GREETING_PREFIX} {off_hours_notice(window)}"
 
 
 _GREETING_WORDS = (
@@ -1453,65 +1446,46 @@ def _fetch_chat_rows(sb, client_id: str) -> list:
     )
 
 
-def _drop_duplicate_greetings(sb, rows: list) -> list:
-    """Keep a single opening greeting and delete any extras.
+def _drop_opening_greetings(sb, rows: list) -> list:
+    """Clear out any automatic opening greeting, including older ones.
 
-    The greeting is created on first read, and two readers can race: /bootstrap
-    calls this same function while the chat panel calls GET /chat directly, so
-    both can see an empty thread and both insert. Every reader collapses the
-    duplicates, and each picks the same survivor, so concurrent cleanups agree.
+    This used to keep one and delete the extras, because the greeting was
+    written on first read and two readers could race. Nothing writes one any
+    more, so the job is simply to remove what is already there: a client who
+    opened the chat earlier today would otherwise keep seeing yesterday's
+    behaviour until midnight.
+
+    Only the opening greeting matches. The out-of-hours reply a client gets
+    after writing begins "Our representatives will be available", not with
+    this prefix, so it is left alone.
     """
-    greetings = [
-        r for r in rows
+    stale_ids = {
+        str(r.get("id"))
+        for r in rows
         if r.get("sender") == "bot"
         and (
             (r.get("text") or "").startswith(GREETING_PREFIX)
             or (r.get("text") or "") in LEGACY_GREETINGS
         )
-    ]
-    if len(greetings) < 2:
+    }
+    if not stale_ids:
         return rows
-    greetings.sort(key=lambda r: (str(r.get("created_at") or ""), str(r.get("id") or "")))
-    extra_ids = {str(r.get("id")) for r in greetings[1:]}
-    for dup_id in extra_ids:
+    for stale_id in stale_ids:
         try:
-            sb.table("chat_messages").delete().eq("id", dup_id).execute()
+            sb.table("chat_messages").delete().eq("id", stale_id).execute()
         except Exception:
             pass
-    return [r for r in rows if str(r.get("id")) not in extra_ids]
+    return [r for r in rows if str(r.get("id")) not in stale_ids]
 
 
 @router.get("/chat")
 def get_client_chat(client: dict = Depends(get_current_client)):
     sb = get_supabase()
+    # An empty thread stays empty. The chatbot used to write a welcome message
+    # the moment a client opened it; the client asked for that paragraph gone,
+    # so nothing is said until they write something themselves.
     rows = _fetch_chat_rows(sb, client["id"])
-    if not rows:
-        status_info = get_platform_status_dict()
-        greeting = (
-            GREETING_WORKING_HOURS
-            if status_info["isWorkingHours"]
-            else greeting_off_hours(status_info.get("workingHoursWindow") or "")
-        )
-        msg = {
-            "id": f"MSG-{uuid.uuid4().hex[:8].upper()}",
-            "client_id": client["id"],
-            "client_name": client["username"],
-            "source": "Website",
-            "sender": "bot",
-            "text": greeting,
-            "timestamp_label": format_ist_short_time(),
-            "unread_by_admin": False,
-            # Stamped here rather than left to the database default, so the
-            # greeting is unambiguously part of today's thread that the query
-            # above is filtered to.
-            "created_at": now_ist().isoformat(),
-        }
-        sb.table("chat_messages").insert(msg).execute()
-        # Re-read rather than trusting the local insert: a concurrent reader may
-        # have inserted its own greeting in the meantime.
-        rows = _fetch_chat_rows(sb, client["id"])
-
-    rows = _drop_duplicate_greetings(sb, rows)
+    rows = _drop_opening_greetings(sb, rows)
 
     return {
         "messages": [

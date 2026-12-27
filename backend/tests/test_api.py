@@ -1079,9 +1079,9 @@ class TestSSTWBackend(unittest.TestCase):
             self.assertNotIn("message from three days ago", texts)
             self.assertNotIn("reply from yesterday", texts)
 
-            # An empty thread today is greeted afresh, so the client opens on a
-            # clean chatbot rather than on nothing at all.
-            self.assertEqual(len(texts), 1)
+            # Today's thread opens genuinely empty. It used to be greeted
+            # afresh each morning; the client asked for that paragraph gone.
+            self.assertEqual(texts, [])
 
             # Sending today puts the message in today's thread, and only it.
             sent = self.client.post("/api/client/chat", headers=ch, json={"text": "today's question"})
@@ -1164,17 +1164,23 @@ class TestSSTWBackend(unittest.TestCase):
             for t in bot:
                 if "available in working hours only" in t:
                     self.assertNotIn("11:30 AM to 7:00 PM", t)
-            # The greeting on an opened thread still carries the prefix the
-            # duplicate-collapsing relies on.
+            # Nothing welcomes the client any more: every bot line present is
+            # a reply to what they wrote, never an opening greeting.
             self.assertTrue(all(isinstance(t, str) for t in bot))
-            self.assertIsInstance(GREETING_PREFIX, str)
+            self.assertFalse(
+                any(t.startswith(GREETING_PREFIX) for t in bot),
+                f"the chatbot must not greet on its own: {bot}",
+            )
 
-    def test_chat_greeting_appears_only_once_even_if_inserted_twice(self):
-        """The opening greeting must never show twice.
+    def test_the_chatbot_opens_empty_and_clears_any_greeting_already_there(self):
+        """Nothing is said until the client writes.
 
-        /bootstrap and GET /chat both create it when the thread is empty, so two
-        overlapping reads can each insert one. Any read collapses the extras.
+        This replaces a test that the opening greeting appeared exactly once.
+        The client asked for that paragraph gone altogether, so the rule is now
+        that it never appears at all - and that a greeting already sitting in
+        today's thread is cleared out rather than lingering until midnight.
         """
+        from app import utils
         from app.routers.client import GREETING_PREFIX
 
         with (
@@ -1191,54 +1197,48 @@ class TestSSTWBackend(unittest.TestCase):
             self.assertEqual(login.status_code, 200, login.text)
             ch = {"Authorization": f"Bearer {login.json()['access_token']}"}
 
-            def greeting_count(messages):
-                # Matched on the opening phrase, not the whole sentence: the
-                # off-hours greeting quotes the working hours, so its text
-                # changes whenever the admin edits them.
-                return sum(
-                    1 for m in messages
-                    if m["sender"] == "bot" and m["text"].startswith(GREETING_PREFIX)
-                )
-
+            # Opening the chat writes nothing at all.
             first = self.client.get("/api/client/chat", headers=ch)
             self.assertEqual(first.status_code, 200, first.text)
-            self.assertEqual(greeting_count(first.json()["messages"]), 1)
-            original = list(self.store["chat_messages"])
-            self.assertEqual(len(original), 1)
+            self.assertEqual(first.json()["messages"], [], "the chatbot must open empty")
+            self.assertEqual(self.store["chat_messages"], [], "and must not write a row")
 
-            # Simulate the losing side of the race: a second identical greeting row.
-            twin = dict(original[0])
-            twin["id"] = "MSG-DUPLICATE"
-            # A second later than the real one, in the same thread and the same
-            # day. The losing side of a race inserts its greeting moments after
-            # the winner, and the client's thread only ever shows today, so a
-            # fixed past date here would be a duplicate they could never see.
-            twin["created_at"] = (
-                datetime.fromisoformat(original[0]["created_at"]) + timedelta(seconds=1)
-            ).isoformat()
-            self.store["chat_messages"].append(twin)
-            self.assertEqual(len(self.store["chat_messages"]), 2)
-
-            # Reading collapses it, and the duplicate row is actually deleted.
-            second = self.client.get("/api/client/chat", headers=ch)
-            self.assertEqual(second.status_code, 200, second.text)
-            self.assertEqual(greeting_count(second.json()["messages"]), 1)
-            self.assertEqual(len(self.store["chat_messages"]), 1)
-            self.assertNotEqual(self.store["chat_messages"][0]["id"], "MSG-DUPLICATE")
-
-            # Bootstrap, the other creator, also returns exactly one.
+            # Bootstrap, the other reader, does not write one either.
             boot = self.client.get("/api/client/bootstrap", headers=ch)
             self.assertEqual(boot.status_code, 200, boot.text)
-            self.assertEqual(greeting_count(boot.json()["chatMessages"]), 1)
+            self.assertEqual(boot.json()["chatMessages"], [])
+            self.assertEqual(self.store["chat_messages"], [])
 
-            # A real client message is never treated as a duplicate.
+            # A greeting left over from before the change - a client who had
+            # already opened the chat earlier today - is cleared on next read.
+            stale = {
+                "id": "MSG-STALE",
+                "client_id": self.store["clients"][0]["id"],
+                "client_name": "Rameshwar Sharma",
+                "source": "Website",
+                "sender": "bot",
+                "text": GREETING_PREFIX + " Our representatives will be available in working hours only.",
+                "timestamp_label": "10:00 AM",
+                "unread_by_admin": False,
+                "created_at": utils.now_ist().isoformat(),
+            }
+            self.store["chat_messages"].append(stale)
+
+            after = self.client.get("/api/client/chat", headers=ch)
+            self.assertEqual(after.status_code, 200, after.text)
+            self.assertEqual(after.json()["messages"], [], "the old greeting must be cleared")
+            self.assertEqual(self.store["chat_messages"], [], "and the row actually deleted")
+
+            # A real client message is never mistaken for a greeting.
             sent = self.client.post(
                 "/api/client/chat", headers=ch, json={"text": "Hi, I want to BUY GBP."}
             )
             self.assertEqual(sent.status_code, 200, sent.text)
             msgs = sent.json()["messages"]
-            self.assertEqual(greeting_count(msgs), 1)
             self.assertTrue(any(m["text"] == "Hi, I want to BUY GBP." for m in msgs))
+            self.assertFalse(
+                any(m["sender"] == "bot" and m["text"].startswith(GREETING_PREFIX) for m in msgs)
+            )
 
     def test_lock_moves_client_out_of_active_and_unlock_restores_login(self):
         """Lock -> client cannot log in and shows as Locked. Unlock -> Active and can log in again."""
