@@ -327,6 +327,18 @@ export const api = {
   // other behind the admin's back.
   toggleTradingPause: () => request('/api/admin/platform/pause-trading', { method: 'POST' }),
   toggleAfterHoursOverride: () => request('/api/admin/platform/after-hours-override', { method: 'POST' }),
+
+  // Web Push. The public key is fetched rather than bundled so that rotating
+  // the keypair never means rebuilding the site.
+  getPushPublicKey: () => request('/api/push/public-key'),
+  clientSubscribePush: (body) =>
+    request('/api/push/client/subscribe', { method: 'POST', body: JSON.stringify(body) }),
+  clientUnsubscribePush: (body) =>
+    request('/api/push/client/unsubscribe', { method: 'POST', body: JSON.stringify(body) }),
+  adminSubscribePush: (body) =>
+    request('/api/push/admin/subscribe', { method: 'POST', body: JSON.stringify(body) }),
+  adminUnsubscribePush: (body) =>
+    request('/api/push/admin/unsubscribe', { method: 'POST', body: JSON.stringify(body) }),
   updateBusinessHours: (payload) =>
     request('/api/admin/platform/business-hours', { method: 'PUT', body: JSON.stringify(payload) }),
   updatePolicies: (payload) =>

@@ -3,6 +3,7 @@ import { useChatAutoScroll } from '../utils/useChatAutoScroll';
 import { useFlyerMarqueeSpeed } from '../utils/useFlyerMarqueeSpeed';
 import { seenNotificationIds, unreadTxCountFor } from '../utils/notificationScope';
 import { TxTimestamps } from './TxTimestamps';
+import { PushToggle } from './PushToggle';
 import {
   copyTextToClipboard,
   decodeQrFromFile,
@@ -3533,6 +3534,8 @@ export function ClientPortal({
                         </button>
                       )}
                     </div>
+                    {/* One tap, once per device: alerts on a locked phone. */}
+                    <PushToggle role="client" onToast={showToast} />
                     <div className="flex flex-wrap gap-2 text-xs font-bold">
                       {[
                         { id: 'active', label: `🔔 Active (${unreadNotifCount})` },

@@ -411,6 +411,34 @@ CREATE INDEX IF NOT EXISTS idx_activity_notifications_target ON public.activity_
 -- back to an in-process list that each restart emptied.
 GRANT ALL PRIVILEGES ON public.activity_notifications TO service_role;
 
+-- 17. Web Push subscriptions
+--
+-- One row per browser, on one device. The endpoint is the push service's
+-- address for that browser, so it is the identity of a subscription and
+-- therefore the primary key: re-subscribing the same browser overwrites its
+-- row instead of adding a second, which would notify the device twice.
+--
+-- client_id cascades, so deleting a client takes their devices with them and
+-- no orphaned row can be pushed to afterwards.
+CREATE TABLE IF NOT EXISTS public.push_subscriptions (
+    endpoint TEXT PRIMARY KEY,
+    role TEXT NOT NULL CHECK (role IN ('client', 'admin')),
+    client_id UUID REFERENCES public.clients(id) ON DELETE CASCADE,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    user_agent TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_push_subscriptions_target ON public.push_subscriptions(role, client_id);
+
+-- Granted here as well as in the blanket grant below, for the same reason
+-- activity_notifications is: this table arrives by a migration that runs
+-- after that grant, so without this line service_role would have no
+-- privileges on it and every subscription would fall back to an in-process
+-- list that each restart empties.
+GRANT ALL PRIVILEGES ON public.push_subscriptions TO service_role;
+
 -- 16. Row Level Security & Service Role Permissions
 GRANT USAGE ON SCHEMA public TO postgres, anon, authenticated, service_role;
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;

@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fastapi.testclient import TestClient  # noqa: E402
 from app.auth import hash_secret, verify_secret  # noqa: E402
 from app.main import app  # noqa: E402
+from app import utils  # noqa: E402
 
 
 class FakeQuery:
@@ -20,6 +21,7 @@ class FakeQuery:
         self._op = "select"
         self._payload = None
         self._limit = None
+        self._on_conflict = None
 
     def select(self, *_args, **_kwargs):
         self._op = "select"
@@ -33,6 +35,12 @@ class FakeQuery:
     def update(self, payload):
         self._op = "update"
         self._payload = payload
+        return self
+
+    def upsert(self, payload, on_conflict=None):
+        self._op = "upsert"
+        self._payload = payload
+        self._on_conflict = on_conflict
         return self
 
     def delete(self):
@@ -107,6 +115,21 @@ class FakeQuery:
                 rows.append(copy_item)
                 inserted.append(copy_item)
             return type("Res", (), {"data": inserted})()
+        if self._op == "upsert":
+            items = self._payload if isinstance(self._payload, list) else [self._payload]
+            key = self._on_conflict or "id"
+            written = []
+            for item in items:
+                copy_item = dict(item)
+                existing = next((r for r in rows if r.get(key) == copy_item.get(key)), None)
+                if existing is not None:
+                    existing.update(copy_item)
+                    written.append(existing)
+                else:
+                    copy_item.setdefault("id", f"id-{len(rows) + 1}")
+                    rows.append(copy_item)
+                    written.append(copy_item)
+            return type("Res", (), {"data": written})()
         if self._op == "update":
             updated = []
             for r in rows:
@@ -4093,6 +4116,254 @@ class TestSSTWBackend(unittest.TestCase):
             _now, missed, complete = change_events.changes_since(0)
             self.assertTrue(complete)
             self.assertEqual(missed, [(change_events.TOPIC_EVERYTHING, None)])
+
+
+    # ------------------------------------------------------------------
+    # Web Push: the bell notification carried on to a device that is not
+    # looking at the screen. The scoping tests matter most - one client's
+    # orders must never buzz another client's phone.
+    # ------------------------------------------------------------------
+
+    def _push_keys(self):
+        """Stand-in settings with a keypair, so push counts as configured."""
+        class _S:
+            vapid_public_key = "TEST-PUBLIC-KEY-NOT-REAL"
+            vapid_private_key = "TEST-PRIVATE-KEY-NOT-REAL"
+            vapid_subject = "mailto:admin@sstt.live"
+        return _S()
+
+    class _Inline:
+        """Runs the fan-out on this thread so a test can assert on it."""
+        def submit(self, fn):
+            fn()
+            return None
+
+    def _seed_devices(self):
+        self.store["push_subscriptions"] = [
+            {"endpoint": "https://push/clientA", "role": "client", "client_id": "cli-uuid-1",
+             "p256dh": "kA", "auth": "aA", "user_agent": "A"},
+            {"endpoint": "https://push/clientB", "role": "client", "client_id": "cli-uuid-2",
+             "p256dh": "kB", "auth": "aB", "user_agent": "B"},
+            {"endpoint": "https://push/admin", "role": "admin", "client_id": None,
+             "p256dh": "kZ", "auth": "aZ", "user_agent": "Z"},
+        ]
+
+    def test_push_stays_off_until_a_keypair_is_configured(self):
+        """With no VAPID keys the app behaves exactly as it did before."""
+        from app import push as push_service
+
+        class _NoKeys:
+            vapid_public_key = ""
+            vapid_private_key = ""
+            vapid_subject = "mailto:admin@sstt.live"
+
+        # Set explicitly rather than trusting the machine: a developer's own
+        # backend/.env may well hold real keys.
+        with patch.object(push_service, "get_settings", lambda: _NoKeys()):
+            res = self.client.get("/api/push/public-key")
+            self.assertEqual(res.status_code, 200)
+            body = res.json()
+            self.assertFalse(body["enabled"])
+            self.assertEqual(body["publicKey"], "")
+            self.assertFalse(push_service.push_configured())
+
+            # And a notification recorded now must not try to send anything.
+            self._seed_devices()
+            sent = []
+            with patch.object(push_service, "_send_one", lambda *a, **k: sent.append(a)):
+                utils.record_activity_notification(
+                    self.fake_sb, target_role="client", client_id="cli-uuid-1",
+                    title="x", message="y",
+                )
+            self.assertEqual(sent, [], "no keys must mean no push attempt")
+
+    def test_a_client_notification_only_reaches_that_clients_own_devices(self):
+        """The whole point: a phone hears about its own account and no other."""
+        from app import push as push_service
+
+        self._seed_devices()
+        sent = []
+        with (
+            patch.object(push_service, "get_settings", self._push_keys),
+            patch.object(push_service, "_SENDER", self._Inline()),
+            patch.object(push_service, "_send_one", lambda sb, row, payload: sent.append(row["endpoint"])),
+        ):
+            utils.record_activity_notification(
+                self.fake_sb,
+                target_role="client",
+                client_id="cli-uuid-1",
+                title="Token issued",
+                message="Your token is ready",
+                target_view="usdt-purchase",
+            )
+
+        self.assertEqual(sent, ["https://push/clientA"])
+        self.assertNotIn("https://push/clientB", sent, "another client must never be notified")
+        self.assertNotIn("https://push/admin", sent, "the admin must not get a client's notification")
+
+    def test_an_admin_notification_never_reaches_a_client_device(self):
+        from app import push as push_service
+
+        self._seed_devices()
+        sent = []
+        with (
+            patch.object(push_service, "get_settings", self._push_keys),
+            patch.object(push_service, "_SENDER", self._Inline()),
+            patch.object(push_service, "_send_one", lambda sb, row, payload: sent.append(row["endpoint"])),
+        ):
+            utils.record_activity_notification(
+                self.fake_sb, target_role="admin", client_name="CL-101",
+                title="New SELL request", message="SELL-3002",
+            )
+        self.assertEqual(sent, ["https://push/admin"])
+
+    def test_the_push_payload_carries_the_section_to_open(self):
+        """Tapping the notification must land on the right screen."""
+        from app import push as push_service
+        import json as _json
+
+        self._seed_devices()
+        captured = []
+        with (
+            patch.object(push_service, "get_settings", self._push_keys),
+            patch.object(push_service, "_SENDER", self._Inline()),
+            patch.object(push_service, "_send_one", lambda sb, row, payload: captured.append(payload)),
+        ):
+            utils.record_activity_notification(
+                self.fake_sb, target_role="client", client_id="cli-uuid-1",
+                title="Scanner received", message="Admin has your scanner",
+                target_view="aed-purchase", category="sell",
+            )
+        self.assertEqual(len(captured), 1)
+        payload = _json.loads(captured[0])
+        self.assertEqual(payload["targetView"], "aed-purchase")
+        self.assertEqual(payload["title"], "Scanner received")
+        self.assertEqual(payload["body"], "Admin has your scanner")
+        self.assertEqual(payload["role"], "client")
+
+    def test_a_subscription_the_browser_has_thrown_away_deletes_itself(self):
+        """410 Gone is permanent, so the row must not linger for ever."""
+        from app import push as push_service
+        from pywebpush import WebPushException
+
+        self._seed_devices()
+
+        def _gone(*_a, **_k):
+            exc = WebPushException("gone")
+            exc.response = type("R", (), {"status_code": 410})()
+            raise exc
+
+        with (
+            patch.object(push_service, "get_settings", self._push_keys),
+            patch.object(push_service, "_SENDER", self._Inline()),
+            patch.object(push_service, "webpush", _gone),
+        ):
+            utils.record_activity_notification(
+                self.fake_sb, target_role="client", client_id="cli-uuid-1",
+                title="x", message="y",
+            )
+
+        left = [r["endpoint"] for r in self.store["push_subscriptions"]]
+        self.assertNotIn("https://push/clientA", left, "a dead subscription must be removed")
+        self.assertIn("https://push/clientB", left, "the others must be untouched")
+
+    def test_a_timeout_keeps_the_subscription_for_next_time(self):
+        """Only 404/410 are fatal: a blip must not unsubscribe a live phone."""
+        from app import push as push_service
+
+        self._seed_devices()
+        with (
+            patch.object(push_service, "get_settings", self._push_keys),
+            patch.object(push_service, "_SENDER", self._Inline()),
+            patch.object(push_service, "webpush", lambda *a, **k: (_ for _ in ()).throw(TimeoutError("slow"))),
+        ):
+            utils.record_activity_notification(
+                self.fake_sb, target_role="client", client_id="cli-uuid-1",
+                title="x", message="y",
+            )
+        left = [r["endpoint"] for r in self.store["push_subscriptions"]]
+        self.assertIn("https://push/clientA", left)
+
+    def test_a_device_registers_against_its_own_account_only(self):
+        """The client id comes from the token, never from the request body."""
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.push.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+        ):
+            self.store["clients"][0]["first_login_completed"] = True
+            login = self.client.post(
+                "/api/auth/client/login",
+                json={"username": "CL-101", "password": "Password@123", "pin": "2580"},
+            )
+            self.assertEqual(login.status_code, 200, login.text)
+            headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+            body = {
+                "endpoint": "https://push.example.com/this-one-phone",
+                "p256dh": "public-key-material",
+                "auth": "auth-secret",
+                "user_agent": "Android",
+            }
+            res = self.client.post("/api/push/client/subscribe", headers=headers, json=body)
+            self.assertEqual(res.status_code, 200, res.text)
+
+            rows = self.store["push_subscriptions"]
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["role"], "client")
+            self.assertEqual(rows[0]["client_id"], "cli-uuid-1")
+
+            # Tapping the button again is the same device, not a second one.
+            self.client.post("/api/push/client/subscribe", headers=headers, json=body)
+            self.assertEqual(
+                len(self.store["push_subscriptions"]), 1,
+                "re-subscribing one browser must not notify it twice",
+            )
+
+            # And signing out forgets it.
+            off = self.client.post(
+                "/api/push/client/unsubscribe", headers=headers,
+                json={"endpoint": body["endpoint"]},
+            )
+            self.assertEqual(off.status_code, 200)
+            self.assertEqual(self.store["push_subscriptions"], [])
+
+    def test_one_client_cannot_silence_another_clients_phone(self):
+        from app import push as push_service
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.push.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+        ):
+            self._seed_devices()
+            self.store["clients"][0]["first_login_completed"] = True
+            login = self.client.post(
+                "/api/auth/client/login",
+                json={"username": "CL-101", "password": "Password@123", "pin": "2580"},
+            )
+            headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+            # cli-uuid-1 aiming at cli-uuid-2's device.
+            res = self.client.post(
+                "/api/push/client/unsubscribe", headers=headers,
+                json={"endpoint": "https://push/clientB"},
+            )
+            self.assertEqual(res.status_code, 200)
+            left = [r["endpoint"] for r in self.store["push_subscriptions"]]
+            self.assertIn("https://push/clientB", left, "another client's device must survive")
+
+    def test_subscribing_needs_a_login(self):
+        body = {
+            "endpoint": "https://push.example.com/stranger",
+            "p256dh": "public-key-material",
+            "auth": "auth-secret",
+        }
+        self.assertEqual(self.client.post("/api/push/client/subscribe", json=body).status_code, 401)
+        self.assertEqual(self.client.post("/api/push/admin/subscribe", json=body).status_code, 401)
+
 
 
 if __name__ == "__main__":

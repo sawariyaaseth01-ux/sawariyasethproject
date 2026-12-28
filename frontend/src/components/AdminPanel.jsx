@@ -18,6 +18,7 @@ import {
 } from '../utils/helpers';
 import { ActionButton } from './ActionButton';
 import { NOTIFICATION_SOUNDS, playNotificationSound } from '../utils/notificationSound';
+import { PushToggle } from './PushToggle';
 import { ModalShell } from './Modals';
 import { OrderChatBox } from './OrderChatBox';
 import { RateHistoryTable } from './RateHistoryTable';
@@ -6122,6 +6123,17 @@ export function AdminPanel({
           {activeModule === 'notification-sound' && (
             <div className="space-y-4 max-w-2xl">
               <h2 className="text-xl font-bold text-navy-900 uppercase">17. NOTIFICATION SOUND</h2>
+              {/* The sound below only plays while this page is open. This
+                  switch is what reaches the phone with the app closed. */}
+              <div className="bg-white rounded-2xl border border-gold-500/40 p-5 shadow-sm space-y-3 text-xs">
+                <div>
+                  <div className="font-bold text-navy-900 text-sm">Device Notifications</div>
+                  <p className="text-slate-500 mt-0.5">
+                    Alerts the phone or laptop even when S$TT is closed. Turn this on once on each device you use.
+                  </p>
+                </div>
+                <PushToggle role="admin" onToast={showToast} />
+              </div>
               <div className="bg-white rounded-2xl border border-gold-500/40 p-5 shadow-sm space-y-4 text-xs">
                 <div>
                   <div className="font-bold text-navy-900 text-sm">Alert Sound Preference</div>

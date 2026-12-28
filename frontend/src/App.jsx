@@ -14,6 +14,7 @@ import { BrandLogo } from './components/BrandLogo';
 import { ClientPortal } from './components/ClientPortal';
 import { ImageReviewModal, MobileAppDownloadModal, PhotoViewerModal, SevenFieldTokenModal } from './components/Modals';
 import { playNotificationSound } from './utils/notificationSound';
+import { disablePush, resumePush } from './utils/pushNotifications';
 
 const CLIENT_LAST_ACTIVE_KEY = 'sstt_client_last_activity';
 const CLIENT_PIN_LOCKED_KEY = 'sstt_client_pin_locked';
@@ -720,9 +721,22 @@ export default function App() {
     };
   }, [role, clientUser, mobileAppLocked, isMobileViewport]);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    const leavingRole = role;
     if (role === 'client' && getStoredToken()) {
       api.clientLogout().catch(() => {});
+    }
+    // Stop this device being notified about an account it can no longer
+    // open. Done while the token is still here so the server forgets the
+    // device too, and time-boxed so a slow service worker cannot hold up
+    // signing out.
+    try {
+      await Promise.race([
+        disablePush(leavingRole),
+        new Promise((resolve) => setTimeout(resolve, 1500)),
+      ]);
+    } catch (err) {
+      // Signing out must never fail because of a notification.
     }
     clearAuthSession();
     localStorage.removeItem(CLIENT_LAST_ACTIVE_KEY);
@@ -751,6 +765,7 @@ export default function App() {
       const source = isMobileViewport ? 'Mobile App' : 'Web Portal';
       const res = await api.clientLogin({ ...payload, source });
       setAuthSession(res.access_token, 'client');
+      resumePush('client');
       setClientUser(res.client);
       setRole('client');
       if (res.client.firstLoginCompleted && !res.client.mustChangePassword) {
@@ -772,6 +787,7 @@ export default function App() {
       const source = isMobileViewport ? 'Mobile App' : 'Web Portal';
       const res = await api.clientPinLogin(pin, source);
       setAuthSession(res.access_token, 'client');
+      resumePush('client');
       touchClientActivity();
       setMobileAppLocked(false);
       setClientUser(res.client);
@@ -797,6 +813,11 @@ export default function App() {
       setAuthSession(res.access_token, 'admin');
       setAdminUser(res.admin);
       setRole('admin');
+      // Permission outlives a logout but the server row may not, so a device
+      // that already agreed is quietly re-registered instead of being asked
+      // again. Nothing is prompted here: resumePush returns at once unless
+      // permission was granted previously.
+      resumePush('admin');
       showToast('✅ Admin Panel unlocked.', 'success');
       loadPortalData('admin');
     } catch (err) {

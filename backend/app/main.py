@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app import events as change_events
 from app.config import get_settings
-from app.routers import admin, auth, client, events, public
+from app.routers import admin, auth, client, events, public, push
 from app.utils import run_weekly_sunday_purge_if_due
 
 settings = get_settings()
@@ -144,6 +144,7 @@ app.include_router(public.router)
 app.include_router(client.router)
 app.include_router(admin.router)
 app.include_router(events.router)
+app.include_router(push.router)
 
 
 @app.get("/api/health")

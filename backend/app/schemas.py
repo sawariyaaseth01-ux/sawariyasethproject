@@ -243,3 +243,21 @@ class FaqSaveRequest(BaseModel):
     category: str = "General"
     sort_order: int = 1
     is_published: bool = True
+
+
+class PushSubscribeRequest(BaseModel):
+    """One browser, on one device, asking to be told about notifications.
+
+    These three values come straight from the browser's own
+    PushSubscription: the endpoint is the push service's address for this
+    device, and the two keys are what the payload is encrypted to.
+    """
+
+    endpoint: str = Field(..., min_length=20)
+    p256dh: str = Field(..., min_length=10)
+    auth: str = Field(..., min_length=4)
+    user_agent: str = ""
+
+
+class PushUnsubscribeRequest(BaseModel):
+    endpoint: str = Field(..., min_length=20)

@@ -7,6 +7,7 @@ import uuid
 from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 
+from app import push as push_service
 from app.supabase_client import get_supabase
 
 _CACHE_LOCK = threading.Lock()
@@ -45,6 +46,9 @@ def reset_in_process_fallbacks() -> None:
         _TRADING_PAUSED_FALLBACK = False
     with _PRODUCT_STOCK_SIDE_LOCK:
         _PRODUCT_STOCK_SIDE_FALLBACK.clear()
+    # Subscribed devices are kept in process too when the table is missing,
+    # so one test's phone would still be listening in the next.
+    push_service.reset_for_tests()
     with _ORDER_UNREAD_LOCK:
         _ORDER_UNREAD_FALLBACK.clear()
     with _FLYER_PLACEMENT_LOCK:
@@ -1373,18 +1377,30 @@ def record_activity_notification(
         "unread": True,
         "created_at_label": _format_today_ist_label(),
     }
+    stored = None
     if not _ACTIVITY_NOTIFS_TABLE_DISABLED:
         try:
             inserted = sb.table("activity_notifications").insert(row).execute().data
             if inserted:
-                return _serialize_activity_notification(inserted[0])
+                stored = _serialize_activity_notification(inserted[0])
         except Exception as exc:
             if _activity_notifs_table_missing(exc):
                 _ACTIVITY_NOTIFS_TABLE_DISABLED = True
-    with _ACTIVITY_NOTIFS_LOCK:
-        _ACTIVITY_NOTIFS_FALLBACK.insert(0, row)
-        del _ACTIVITY_NOTIFS_FALLBACK[400:]
-    return _serialize_activity_notification(row)
+    if stored is None:
+        with _ACTIVITY_NOTIFS_LOCK:
+            _ACTIVITY_NOTIFS_FALLBACK.insert(0, row)
+            del _ACTIVITY_NOTIFS_FALLBACK[400:]
+        stored = _serialize_activity_notification(row)
+
+    # The same notification, on to the device itself, so it is seen with the
+    # app closed. This is deliberately the last thing that happens and it
+    # cannot fail loudly: the bell above is already saved, and a push that
+    # does not go out must never turn into a failed order.
+    try:
+        push_service.fan_out(sb, stored)
+    except Exception:
+        pass
+    return stored
 
 
 def get_activity_notifications(

@@ -17,6 +17,15 @@ class Settings(BaseSettings):
     admin_default_username: str = "admin"
     admin_default_password: str = "Admin@123"
 
+    # Web Push. Unset means the app behaves exactly as it did before: the
+    # bell and its chime still work, nothing reaches a closed phone. The
+    # private key is a secret and belongs in backend/.env locally and in
+    # Render's environment in production - never in this repo, which is
+    # public.
+    vapid_public_key: str = ""
+    vapid_private_key: str = ""
+    vapid_subject: str = "mailto:admin@sstt.live"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
