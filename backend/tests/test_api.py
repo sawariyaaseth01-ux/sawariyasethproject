@@ -1643,6 +1643,87 @@ class TestSSTWBackend(unittest.TestCase):
             )
             self.assertEqual(no_holder.status_code, 400)
 
+    def test_a_upi_payout_notifies_the_aed_sale_section_not_the_chatbot(self):
+        """The client's complaint: "admin ko chat bot ka hi notification aa rha, naa ki aed sale section mein".
+
+        The Bank / UPI box on the AED sell screen used to post into the
+        support chat: it showed the whole chatbot thread back to the client,
+        and the admin was told about it in Chatbot Logs. Sending UPI details
+        is a sell request, so it must raise a sell notification pointing at
+        the AED sale section, and must not write to the chat thread at all.
+        """
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from app.utils import ttl_invalidate
+        ttl_invalidate()
+
+        self.store["platform_settings"] = [{
+            "id": 1,
+            "working_hours_start": "00:00",
+            "working_hours_end": "23:59",
+            "working_days": [0, 1, 2, 3, 4, 5, 6],
+            "admin_after_hours_override": True,
+            "supported_indian_cities": ["Delhi"],
+        }]
+        self.store["products"] = [{
+            "id": "aed", "name": "AED (DHIRAM)", "short_name": "AED (DHIRAM)",
+            "is_live": True, "buy_enabled": True, "sell_enabled": True,
+            "buy_suspended": False, "sell_suspended": False,
+            "selling_out_of_stock": False, "purchasing_out_of_stock": False,
+            "base_buy_rate": 27.10, "base_sell_rate": 26.70, "sort_order": 1,
+        }]
+        self.store["product_slabs"] = [{
+            "id": "ass1", "product_id": "aed", "side": "sell", "label": "SLAB 1",
+            "min_qty": 1000, "max_qty": 50000, "range_text": "1,000 - 50,000",
+            "offset_value": 0.0, "sort_order": 1,
+        }]
+        self.store["clients"][0]["first_login_completed"] = True
+        self.store["chat_messages"] = []
+        self.store["activity_notifications"] = []
+
+        with (
+            patch("app.routers.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.auth.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.admin.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.client.get_supabase", return_value=self.fake_sb),
+            patch("app.routers.public.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.get_supabase", return_value=self.fake_sb),
+            patch("app.utils.now_ist", return_value=datetime(2026, 12, 21, 14, 0, tzinfo=ZoneInfo("Asia/Kolkata"))),
+        ):
+            cli = self.client.post("/api/auth/client/pin-login", json={"pin": "2580"}).json()
+            ch = {"Authorization": f"Bearer {cli['access_token']}"}
+
+            res = self.client.post(
+                "/api/client/sell-orders",
+                headers=ch,
+                json={
+                    "product_id": "aed", "slab_id": "ass1", "quantity": 5000,
+                    "settlement_mode": "Bank / UPI Transfer",
+                    "upi_details": "rameshwar@okhdfcbank",
+                },
+            )
+            self.assertEqual(res.status_code, 200, res.text)
+            order = res.json()["order"]
+            self.assertEqual(order["upiDetails"], "rameshwar@okhdfcbank")
+
+            notes = self.store["activity_notifications"]
+            self.assertTrue(notes, "the admin must be told about it")
+            note = notes[-1]
+
+            # Where the admin is sent. This is the whole complaint.
+            self.assertEqual(note["target_view"], "aed-purchase")
+            self.assertEqual(note["category"], "sell")
+            self.assertNotEqual(note["target_view"], "chatbot-logs")
+            self.assertNotIn("Help Chat", note["title"])
+            # And it points at the order, so opening it shows the UPI details.
+            self.assertEqual(note["ref_id"], order["id"])
+
+            # Nothing was written into the support chat thread.
+            self.assertEqual(
+                self.store["chat_messages"], [],
+                "a UPI payout must not open the chatbot",
+            )
+
     def test_bank_payout_send_details_confirm_and_auto_complete(self):
         """Bank payout: Send to Customer -> client confirms -> receipt upload completes."""
         from datetime import datetime

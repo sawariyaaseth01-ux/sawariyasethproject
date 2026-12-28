@@ -55,7 +55,10 @@ export function OrderChatBox({
   };
 
   return (
-    <div className="p-2.5 rounded-xl bg-white border border-amber-300 space-y-2 text-xs">
+    // text-navy-900 on a white box: the panels this is dropped into often set
+    // text-white on their container, and anything in here without a colour of
+    // its own would inherit it and vanish.
+    <div className="p-2.5 rounded-xl bg-white border border-amber-300 space-y-2 text-xs text-navy-900">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="font-bold text-navy-900 flex flex-wrap items-center gap-1.5">
           <span>{title}</span>
@@ -131,7 +134,12 @@ export function OrderChatBox({
                   if (e.key === 'Enter') handleSend();
                 }}
                 placeholder={placeholder}
-                className="flex-1 px-2.5 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:border-gold-500"
+                // text-navy-900 is not decoration. This box is dropped into
+                // panels that set text-white on their container, and the
+                // field has a near-white background, so without a colour of
+                // its own the client types white on white and cannot see a
+                // word of it.
+                className="flex-1 px-2.5 py-1.5 border border-slate-200 rounded-lg bg-slate-50 text-navy-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-gold-500"
               />
               <button
                 type="button"

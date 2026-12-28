@@ -152,6 +152,7 @@ export function ClientPortal({
   const [aedSellQty, setAedSellQty] = useState('');
   // Sell payout — Option 1: cash in an Indian city
   const [aedCashCity, setAedCashCity] = useState('');
+  const [aedUpiNote, setAedUpiNote] = useState('');
   // Sell payout — Option 2: bank account / UPI
   // Bank / UPI payout is arranged with Admin over chat now, so the client
   // portal no longer collects account fields. Orders that already carry bank
@@ -594,12 +595,6 @@ export function ClientPortal({
     setAedSellQty('');
   }, [openSlabKey]);
 
-  // Admin support thread, shaped for <OrderChatBox />
-  const supportChatMessages = (chatMessages || []).map((m) => ({
-    sender: m.sender === 'admin' ? 'Admin' : m.sender === 'user' ? 'You' : 'Support Desk',
-    text: m.text,
-  }));
-
   // Two-way seen sync. Opening a section counts as having seen the
   // notifications that pointed at it, so the bell stops advertising updates
   // the client has already read in place. This watches activeView rather than
@@ -1021,10 +1016,22 @@ export function ClientPortal({
           return false;
         }
         payload.city = city;
+      } else {
+        // Bank or UPI. Whatever the client writes here is the payout
+        // destination, so it travels on the order itself rather than into
+        // the support chat: that is what puts the Admin's notification in
+        // this section instead of in Chatbot Logs.
+        const note = aedUpiNote.trim();
+        if (!note) {
+          showToast('⚠️ Please type your UPI ID or bank account details for the Admin.', 'error');
+          return false;
+        }
+        payload.upi_details = note;
       }
 
       const ok = await onCreateSellOrder(payload);
       if (!ok) return false;
+      setAedUpiNote('');
       setActiveView('pending');
       setTxSubTab('purchase');
       return true;
@@ -1663,20 +1670,39 @@ export function ClientPortal({
                   displayed rate. To get money in your Indian account, chat with admin for further
                   details.
                 </div>
-                {/* One place to talk to the Admin on this screen. There were
-                    two boxes here, both reading the same support thread and
-                    both sending through the same handler, so a client saw
-                    their own message appear twice over and could not tell
-                    which one the Admin was answering. No Minimize / Maximize
-                    either: this is where the conversation starts, so it is
-                    not a window to put away. */}
-                <OrderChatBox
-                  title="📨 Send your query to Admin"
-                  messages={supportChatMessages}
-                  placeholder="Type your query for the Admin..."
-                  buttonLabel="Send to Admin"
-                  onSend={(txt) => onPostChat(txt, isMobile ? 'Mobile App' : 'Website')}
-                />
+                {/* A message box for this sale, and nothing else.
+                    It used to be a chat box wired to the support chatbot: it
+                    showed the whole support thread, so sending a UPI detail
+                    made the chatbot appear inside this panel, and the Admin
+                    was notified in Chatbot Logs rather than here. It also
+                    inherited this panel's white text onto a white field, so
+                    the client could not see what they were typing.
+                    Now it sends an AED SELL request the same way the city box
+                    above does, and the conversation carries on in the order. */}
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-semibold text-sky-200">
+                    Your UPI ID or bank account details
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={aedUpiNote}
+                    onChange={(e) => setAedUpiNote(e.target.value)}
+                    placeholder="e.g. name@upi — or your account number, IFSC, bank and account holder name"
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-navy-800/90 border border-sky-400/40 text-white placeholder:text-slate-400 focus:outline-none focus:border-sky-300 resize-y"
+                  />
+                  <ActionButton
+                    onClick={() => submitAedSellRequest('Bank / UPI Transfer')}
+                    busyLabel="⏳ Sending to Admin..."
+                    doneLabel="✅ Sent to Admin"
+                    className="w-full px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-navy-950 font-extrabold text-xs shadow transition"
+                  >
+                    📤 Send to Admin
+                  </ActionButton>
+                  <div className="text-[10px] text-slate-400 leading-relaxed">
+                    This goes to the Admin as an AED SELL request. You will find it under Pending,
+                    and the two of you carry on the conversation there.
+                  </div>
+                </div>
               </div>
             </div>
           </div>
